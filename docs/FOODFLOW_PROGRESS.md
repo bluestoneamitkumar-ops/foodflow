@@ -57,3 +57,10 @@ Original project folder `D:\Townside Cafe` and its `_backups` are untouched.
 - Passcode `7788` (old default in a settings migration) treated as a default/weak passcode; UI hints removed.
 - APIs: `GET /api/platform/overview`, `POST /api/platform/cafes/:id/status`, `POST /api/platform/cafes/:id/extend-trial`, `GET /api/platform/audit`, `GET /api/owner/overview` (`backend/platform_console.js`; UI `admin/platform-console.js`).
 - Tests: console/dashboard API 9/9, console browser walkthrough 6/6 (desktop + phone), and all earlier suites rerun: auth 18/18, tenancy 8/8, security 13/13, SaaS 10/10, finance 11/11, Townside E2E 9/9, second business E2E 7/7, smoke crawl 0 new 5xx.
+
+## Phase 4a — Multi-tenant proof + professional redesign (branch `phase3-console`, 2026-12-03)
+- **Cross-tenant attack test over every API** (`scripts/test_cross_tenant_all_apis.js`): signs in as a second business and calls all 373 `/api` routes with real Townside ids and hostile bodies, fingerprints every Townside table before/after, scans every GET for Townside markers. It found 3 real leaks (resend-verification matched a Townside user row by session id; shared festival themes exposed Townside ownership/branding; mail subject said Townside) — all fixed; now 0 findings. The public business directory (`/api/cafes`) is intentionally public.
+- **Professional redesign, same features**: `admin/foodflow-ui.css|js` (sidebar with line icons, tidy top bar, cards/tables/forms/buttons/modals, POS, mobile) and `app/foodflow-app.css` (customer QR app). Light by default, dark still available. Each business's own theme colour becomes its brand colour in both the portal and the customer app (`--ff-brand`).
+- Bug found by the redesign work: role-hidden menu items must keep inline `display:none` (guarded by a browser test: business owner never sees the Master Portal item).
+- Bug fixed: Reports "Qty sold" showed `undefined` (API sends `qty`).
+- Not done yet: dark theme polish, receipt/print styling, welcome page, Super Admin console visual pass on phone.

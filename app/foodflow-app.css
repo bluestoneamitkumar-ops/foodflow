@@ -1,0 +1,110 @@
+/* =====================================================================
+   FoodFlow — customer app (QR menu / ordering) professional light design.
+   Re-maps the app's variables so every screen follows the new palette, then fixes the few
+   hard-coded dark surfaces. The business's own brand colour is applied as --ff-brand by app.js.
+   ===================================================================== */
+:root {
+  --ff-brand: #f97316;
+  --ff-brand-600: color-mix(in srgb, var(--ff-brand) 86%, #000);
+  --ff-brand-50: color-mix(in srgb, var(--ff-brand) 10%, transparent);
+  --ff-brand-100: color-mix(in srgb, var(--ff-brand) 18%, transparent);
+  --ff-ink: #0f172a;
+
+  --green-dark: #f4f5f9;
+  --green-mid: #ffffff;
+  --green-card: #ffffff;
+  --green-card2: #f8fafc;
+  --green-accent: #16a34a;
+  --green-light: #16a34a;
+  --gold: var(--ff-brand);
+  --gold-light: var(--ff-brand-600);
+  --gold-dark: var(--ff-brand-600);
+  --cream: #0f172a;
+  --text: #0f172a;
+  --text2: #475569;
+  --text3: #8794a8;
+  --border: #e4e7ee;
+  --border-green: #e4e7ee;
+  --shadow: 0 4px 14px rgba(15, 23, 42, .08), 0 1px 3px rgba(15, 23, 42, .06);
+  --grad-gold: linear-gradient(135deg, var(--ff-brand), var(--ff-brand-600));
+}
+
+html, body { background: var(--green-dark) !important; color: var(--text) !important; font-family: 'Inter', 'Plus Jakarta Sans', system-ui, sans-serif !important; -webkit-font-smoothing: antialiased; }
+#app { background: var(--green-dark) !important; }
+h1, h2, h3, .sec-title, .section-title, [class*="title"] { font-family: 'Inter', 'Plus Jakarta Sans', system-ui, sans-serif !important; letter-spacing: -.01em; }
+
+/* top bar + nav */
+#topbar { background: rgba(255, 255, 255, .92) !important; border-bottom: 1px solid var(--border) !important; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+#topbar * { color: var(--ff-ink); }
+#nav { background: #fff !important; border-top: 1px solid var(--border) !important; border-radius: 18px 18px 0 0 !important; box-shadow: 0 -6px 22px rgba(15, 23, 42, .08) !important; backdrop-filter: none !important; }
+.ni { color: var(--text3) !important; }
+.ni.on { color: var(--ff-brand) !important; }
+.ni .ico { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+.ni.on .ico { background: var(--ff-brand) !important; color: #fff !important; border-color: transparent !important; box-shadow: 0 8px 18px color-mix(in srgb, var(--ff-brand) 35%, transparent) !important; }
+.ni.on::after { display: none !important; }
+
+/* buttons: brand fill, white text */
+.btn.primary, .dc-add-btn, .dc-step, .cart-fab, .fab, [class*="place-order"], button.primary {
+  background: var(--ff-brand) !important; color: #fff !important; box-shadow: 0 6px 16px color-mix(in srgb, var(--ff-brand) 32%, transparent) !important; border: 0 !important;
+}
+.dc-step *, .dc-step button { color: #fff !important; }
+.btn.secondary { background: var(--ff-brand-50) !important; color: var(--ff-brand-600) !important; border: 1px solid var(--ff-brand-100) !important; }
+.btn { border-radius: 12px !important; font-weight: 700 !important; }
+
+/* search, chips, cards */
+.srch, .search-wrap, .srch-box { background: #fff !important; border: 1px solid var(--border) !important; box-shadow: var(--shadow) !important; }
+.srch input, input, textarea, select { color: var(--text) !important; }
+input::placeholder, textarea::placeholder { color: var(--text3) !important; }
+.srch-mic { background: var(--ff-brand-50) !important; color: var(--ff-brand) !important; border: 0 !important; }
+.fchip { background: #fff !important; border: 1px solid var(--border) !important; color: var(--text2) !important; }
+.fchip.on { background: var(--ff-brand) !important; border-color: var(--ff-brand) !important; color: #fff !important; }
+.dc, .dish-card, .cafe-pill, .cat-card, .order-card, .offer-card, .rev-card, .review-card, .menu-row { background: #fff !important; border: 1px solid var(--border) !important; box-shadow: var(--shadow) !important; color: var(--text) !important; }
+.dc-time, .dc-fav { background: rgba(15, 23, 42, .72) !important; color: #fff !important; border: 0 !important; }
+.dc-price-pill { background: var(--ff-brand-50) !important; color: var(--ff-brand-600) !important; border: 0 !important; }
+.dc-bestseller { background: var(--ff-brand) !important; color: #fff !important; }
+.cafe-row-on { background: var(--ff-brand-50) !important; border-color: var(--ff-brand) !important; }
+.cafe-pill img { border: 1px solid var(--border) !important; }
+
+/* hero */
+.hero-card { background: linear-gradient(135deg, var(--ff-brand), var(--ff-brand-600)) !important; border: 0 !important; color: #fff !important; box-shadow: 0 14px 30px color-mix(in srgb, var(--ff-brand) 30%, transparent) !important; }
+.hero-card * { color: #fff; }
+.hero-img { border: 3px solid rgba(255, 255, 255, .7) !important; }
+.hero-card .btn, .hero-card button { background: #fff !important; color: var(--ff-brand-600) !important; box-shadow: none !important; }
+
+/* offers / promo banners built with inline dark gradients */
+[style*="linear-gradient"][style*="245,200,66"], [style*="linear-gradient"][style*="7,26,16"], [style*="linear-gradient"][style*="12,43,24"] { background: linear-gradient(135deg, var(--ff-brand), var(--ff-brand-600)) !important; color: #fff !important; }
+
+/* sheets, modals, toasts */
+.sheet, .modal-card, .modal-content, .drawer, .bottom-sheet { background: #fff !important; color: var(--text) !important; border: 1px solid var(--border) !important; box-shadow: 0 -10px 40px rgba(15, 23, 42, .18) !important; }
+.toast, #toast, .toast-msg { background: var(--ff-ink) !important; color: #fff !important; border: 0 !important; border-radius: 12px !important; box-shadow: 0 10px 30px rgba(15, 23, 42, .3) !important; }
+
+/* generic dark overlays and borders from the old theme */
+[style*="rgba(7,26,16"], [style*="rgba(7, 26, 16"], [style*="rgba(12,38,22"], [style*="rgba(10,38,23"] { background-color: #fff !important; color: var(--text) !important; }
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: #cfd5e1; border-radius: 6px; }
+
+@media (min-width: 900px) {
+  #app { max-width: 480px; margin: 0 auto; box-shadow: 0 0 0 1px var(--border), 0 20px 60px rgba(15, 23, 42, .12); }
+  html, body { background: #e9ecf3 !important; }
+}
+
+/* ── Round 2: text that was hard-coded white for the old dark theme ── */
+.loc-val, .srch-box input, .sh h2, .dc-name, .inp, .pos-tile-n, .otpi, .topp-card .tl, .notif-t, .addr-title, select.inp option { color: var(--text) !important; }
+.inp, .otpi { background: #fff !important; border: 1.5px solid var(--border) !important; }
+.inp:focus, .otpi:focus { border-color: var(--ff-brand) !important; box-shadow: 0 0 0 3px var(--ff-brand-100); }
+select.inp option { background: #fff !important; }
+.sh h2 { font-weight: 800; }
+.tk { background: var(--ff-ink) !important; color: #fff !important; border: 0 !important; }
+.tk.er { background: #b91c1c !important; }
+.btn.green { background: #16a34a !important; border: 0 !important; color: #fff !important; }
+.hero-card, .hero-card * { color: #fff !important; }
+.hero-card .btn, .hero-card button, .hero-card .hero-cta { color: var(--ff-brand-600) !important; }
+.hero-card [class*="price"], .hero-card [class*="tag"] { color: #fff !important; }
+[style*="color:#fff"]:not(.btn):not(.hero-card *):not(.dc-step *):not(.dc-add-btn):not(.ni *):not(.tk):not(.nb),
+[style*="color: #fff"]:not(.btn):not(.hero-card *):not(.dc-step *):not(.dc-add-btn):not(.ni *):not(.tk):not(.nb),
+[style*="color:white"]:not(.btn):not(.hero-card *):not(.dc-step *):not(.tk) { color: var(--text) !important; }
+[style*="var(--cream)"], [style*="var(--gold-light)"] { color: var(--text) !important; }
+.srch { background: #fff !important; }
+#topbar .avatar-btn, #topbar .tb-btn, #topbar button { background: #fff !important; border: 1px solid var(--border) !important; color: var(--text) !important; }
+.loc-lbl, .loc-sub { color: var(--text3) !important; }
+.ni.on > :not(.ico):not(.nb), .ni.on .nl { color: var(--ff-brand-600) !important; font-weight: 800 !important; }

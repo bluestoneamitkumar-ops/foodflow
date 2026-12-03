@@ -80,6 +80,11 @@ async function main() {
         assert(/Business overview/i.test(text), 'overview heading missing');
         assert(/Sales today/i.test(text) && /₹\s?450|₹[\d,]+/.test(text), `sales figure missing: ${text.slice(0, 200)}`);
         assert(/Finish setting up|Best sellers|Low stock/i.test(text), 'no action cards rendered');
+        // The look-and-feel layer must never reveal role-gated navigation to a business owner
+        const master = await page.evaluate(() => { const b = document.querySelector('.master-portal-nav-btn'); return b ? getComputedStyle(b).display : 'missing'; });
+        assert.strictEqual(master, 'none', 'Master Portal nav is visible to a business owner (' + master + ')');
+        const iconCount = await page.locator('#sidebar-nav .nav-item .ff-ico').count();
+        assert(iconCount >= 15, 'sidebar icons missing: ' + iconCount);
         await page.screenshot({ path: path.join(OUT, `owner_overview_${vp.width}.png`) });
         await ctx.close();
       }

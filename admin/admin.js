@@ -12284,7 +12284,7 @@ async function loadReports() {
         prodTbody.innerHTML = prodRes.slice(0, 10).map(p => `
           <tr>
             <td><b>${p.name}</b></td>
-            <td>${p.qty_sold}</td>
+            <td>${p.qty_sold ?? p.qty ?? 0}</td>
             <td><b>₹${Number(p.revenue).toLocaleString('en-IN')}</b></td>
             <td style="color:var(--green-light)">₹${Number(p.profit || (p.revenue * 0.55)).toFixed(2)}</td>
           </tr>

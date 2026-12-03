@@ -19,7 +19,7 @@
   }
 
   function toggleUiTheme() {
-    const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+    const cur = document.documentElement.getAttribute('data-theme') || 'light';
     applyUiTheme(cur === 'light' ? 'dark' : 'light');
   }
 
@@ -49,7 +49,7 @@
       if (typeof notify === 'function') notify(`🏪 Active branch switched`);
     });
 
-    applyUiTheme(localStorage.getItem(THEME_KEY) || 'dark');
+    applyUiTheme(localStorage.getItem(THEME_KEY) || 'light');
     if (window.TownsideOfflinePOS) window.TownsideOfflinePOS.updateSyncBadge();
   }
 
