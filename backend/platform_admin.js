@@ -18,6 +18,7 @@ const security = require('./security');
 const totp = require('./totp');
 const lockout = require('./lockout');
 const envConfig = require('./config/env');
+const { platformAudit, initPlatformAuditSchema } = require('./platform_console');
 
 const PLATFORM_SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 const CHALLENGE_TTL_MS = 5 * 60 * 1000;
@@ -95,8 +96,10 @@ function issueChallenge(db, adminId, purpose, pendingSecretEnc = null) {
   return raw;
 }
 
-function setupPlatformAdminRoutes(app, db, auditLog) {
+function setupPlatformAdminRoutes(app, db) {
   initPlatformAdminSchema(db);
+  initPlatformAuditSchema(db);
+  const audit = (req, email, action, detail) => { req._auditEmail = email; platformAudit(db, req, action, null, detail); };
   lockout.initLockoutSchema(db);
   const mfaKey = envConfig.authSecret;
 
@@ -123,7 +126,7 @@ function setupPlatformAdminRoutes(app, db, auditLog) {
     const check = security.verifySecret(password, admin ? admin.password_hash : 'scrypt$00$00');
     if (!admin || admin.status !== 'active' || !check.valid) {
       const f = lockout.recordFailure(db, lockKey);
-      if (typeof auditLog === 'function') auditLog(null, email, 'PLATFORM_LOGIN_FAILED', 'security', null, null, null, `Failed Super Admin password attempt for ${email}`, 'Platform Auth');
+      audit(req, email, 'PLATFORM_LOGIN_FAILED', `Failed Super Admin password attempt for ${email}`);
       if (f.locked) return res.status(423).json({ success: false, locked: true, error: `Account temporarily locked. Retry in ${f.retryAfterSec}s.` });
       return genericFail(res);
     }
@@ -176,7 +179,7 @@ function setupPlatformAdminRoutes(app, db, auditLog) {
       db.prepare('UPDATE platform_auth_challenges SET attempts = attempts + 1 WHERE token_hash = ?').run(ch.token_hash);
       if (ch.attempts + 1 >= 5) db.prepare('DELETE FROM platform_auth_challenges WHERE token_hash = ?').run(ch.token_hash);
       const f = lockout.recordFailure(db, lockKey);
-      if (typeof auditLog === 'function') auditLog(null, admin.email, 'PLATFORM_MFA_FAILED', 'security', null, null, null, 'Failed Super Admin MFA code', 'Platform Auth');
+      audit(req, admin.email, 'PLATFORM_MFA_FAILED', 'Failed Super Admin MFA code');
       if (f.locked) return res.status(423).json({ success: false, locked: true, error: `Account temporarily locked. Retry in ${f.retryAfterSec}s.` });
       return genericFail(res);
     }
@@ -198,7 +201,7 @@ function setupPlatformAdminRoutes(app, db, auditLog) {
       req,
       platformAdmin: true
     });
-    if (typeof auditLog === 'function') auditLog(null, admin.email, 'PLATFORM_LOGIN_SUCCESS', 'security', null, null, null, `Super Admin ${admin.email} signed in with MFA`, 'Platform Auth');
+    audit(req, admin.email, 'PLATFORM_LOGIN_SUCCESS', `Super Admin ${admin.email} signed in with MFA`);
     return res.json({ success: true, token: sess.token, session_id: sess.sessionId, user: sess.user, expires_at: sess.expiresAt });
   });
 
@@ -213,7 +216,7 @@ function setupPlatformAdminRoutes(app, db, auditLog) {
     if (weak) return res.status(400).json({ success: false, error: weak });
     db.prepare('UPDATE platform_admins SET password_hash = ?, password_changed_at = ? WHERE id = ?').run(security.hashSecret(next), Date.now(), admin.id);
     const revoked = security.revokePlatformAdminSessions(db, admin.id, req.authSession?.sessionId);
-    if (typeof auditLog === 'function') auditLog(null, admin.email, 'PLATFORM_PASSWORD_CHANGED', 'security', null, null, null, `Super Admin password changed; ${revoked} other session(s) revoked`, 'Platform Auth');
+    audit(req, admin.email, 'PLATFORM_PASSWORD_CHANGED', `Super Admin password changed; ${revoked} other session(s) revoked`);
     return res.json({ success: true, revoked_sessions: revoked });
   });
 
@@ -222,7 +225,7 @@ function setupPlatformAdminRoutes(app, db, auditLog) {
     const key = String(req.body?.key || '').trim();
     if (!key) return res.status(400).json({ success: false, error: 'Lock key is required.' });
     lockout.adminUnlock(db, key);
-    if (typeof auditLog === 'function') auditLog(null, req.authUser.email, 'ACCOUNT_UNLOCKED', 'security', null, null, null, `Unlocked ${key}`, 'Platform Auth');
+    audit(req, req.authUser.email, 'ACCOUNT_UNLOCKED', `Unlocked ${key}`);
     return res.json({ success: true });
   });
 

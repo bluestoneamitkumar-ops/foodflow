@@ -3324,7 +3324,7 @@ function switchSection(sectionId) {
       'theme-studio': '🎨 Visual &amp; Theme Studio (ChatGPT / AI Assets)',
       'visual-customizer': '🎨 Visual Media, Icons &amp; Multi-Color Theme Studio',
       settings: 'Cafe Settings &amp; Configuration',
-      'master-portal': '👑 Townside Cafe — Master Enterprise Hub',
+      'master-portal': '👑 FoodFlow Super Admin Console',
     };
     const titleEl = document.getElementById('page-title');
     if (titleEl) titleEl.innerHTML = titles[sectionId] || 'Townside Cafe';
@@ -12805,7 +12805,7 @@ async function loadSettings() {
       document.getElementById('passcode-active-status').innerHTML = s.passcode_enabled ? '<span style="color:#4ade80">● 4-Digit Protection Enabled</span>' : '<span style="color:#f87171">○ Passcode Disabled</span>';
     }
     if (document.getElementById('set-manager_passcode')) {
-      document.getElementById('set-manager_passcode').value = s.manager_passcode || '7788';
+      document.getElementById('set-manager_passcode').value = '';
     }
     if (typeof loadStaffPasscodes === 'function') {
       loadStaffPasscodes();
@@ -25659,11 +25659,11 @@ async function loadMasterPortal() {
     const gwEl = document.getElementById('master-stat-gateway');
     const badgeEl = document.getElementById('master-cafe-count-badge');
 
-    if (totEl) totEl.textContent = 'Townside Cafe';
-    if (actEl) actEl.innerHTML = '🟢 Operational';
+    if (totEl) totEl.textContent = String((data.stats && data.stats.total_cafes) || masterCafesList.length);
+    if (actEl) actEl.textContent = String((data.stats && data.stats.active_cafes) || 0);
     if (volEl) volEl.textContent = `₹${Number(data.stats.total_platform_volume || 0).toFixed(2)}`;
     if (gwEl) gwEl.innerHTML = data.stats.gateway_connected ? '🟢 Connected' : '🔴 Offline';
-    if (badgeEl) badgeEl.textContent = '1';
+    if (badgeEl) badgeEl.textContent = String((data.stats && data.stats.active_cafes) || 0);
 
     updateFleetCityFilters(masterCafesList);
     renderMasterCafesGrid(masterCafesList);

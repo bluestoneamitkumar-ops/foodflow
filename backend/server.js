@@ -284,6 +284,7 @@ setupAuthRoutes(app, db, waGateway, broadcast, auditLog);
 
 // ── FoodFlow Platform Super Admin (separate account, email + password + mandatory TOTP MFA) ──
 require('./platform_admin').setupPlatformAdminRoutes(app, db, auditLog);
+require('./platform_console').setupPlatformConsoleRoutes(app, db, { getEffectiveSubscription: require('./saas_routes').getEffectiveSubscription });
 
 // ── Customer accounts (PIN login/registration, order history) ──
 customerAuthHelpers = setupCustomerAuthRoutes(app, db, auditLog);

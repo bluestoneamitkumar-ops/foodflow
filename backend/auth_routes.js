@@ -820,8 +820,7 @@ _Antigravity Multi - Cafe SaaS Platform_`;
 
       res.json({
         success: true,
-        creator: 'Amit Kumar',
-        platform_name: 'Antigravity Multi-Cafe SaaS Engine',
+        platform_name: 'FoodFlow',
         stats: {
           total_cafes: allCafes.length,
           active_cafes: allCafes.filter(c => c.status === 'active').length,
@@ -952,8 +951,11 @@ _Antigravity Multi - Cafe SaaS Platform_`;
       const targetCafe = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId);
       if (!targetCafe) return res.status(404).json({ error: 'Cafe not found' });
 
-      db.prepare('DELETE FROM cafes WHERE id = ?').run(cafeId);
-      res.json({ success: true, message: `Cafe "${targetCafe.name}" successfully deleted from fleet.` });
+      // Never hard-delete a business: its orders, customers and accounts stay intact and can be restored.
+      db.prepare("UPDATE cafes SET status = 'archived' WHERE id = ?").run(cafeId);
+      security.revokeCafeSessions(db, cafeId);
+      require('./platform_console').platformAudit(db, req, 'BUSINESS_ARCHIVED', cafeId, { via: 'DELETE /api/master/cafes', name: targetCafe.name });
+      res.json({ success: true, archived: true, message: `Business "${targetCafe.name}" archived. Its data is kept and it can be reactivated.` });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
@@ -969,7 +971,13 @@ _Antigravity Multi - Cafe SaaS Platform_`;
       for (const cafe of allCafes) {
         if (cafe.phone && typeof waGateway.sendTextMessage === 'function') {
           try {
-            await waGateway.sendTextMessage(cafe.phone, `👑 * ANTIGRAVITY SAAS FLEET BROADCAST *\n\nDear Owner of * ${ cafe.name }*, \n\n${ message.trim() } \n\n— Platform Creator Amit Kumar`);
+            await waGateway.sendTextMessage(cafe.phone, `*FoodFlow update*
+
+Dear owner of *${cafe.name}*,
+
+${message.trim()}
+
+— FoodFlow team`);
             sentCount++;
           } catch (e) {
             console.warn(`Broadcast failed for ${ cafe.name }: `, e.message);

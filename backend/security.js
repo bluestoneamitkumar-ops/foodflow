@@ -389,7 +389,7 @@ const DEFAULT_PASSWORD_CANDIDATES = (u) => {
 };
 
 // Passcodes that were shipped as defaults or are trivially guessable.
-const WEAK_PASSCODES = new Set(['9988', '2026', '1234', '0000', '1111', '123456', '000000', '111111', '654321', '123123', '112233', '121212', '999999', '888888', '12345678']);
+const WEAK_PASSCODES = new Set(['9988', '7788', '2026', '1234', '0000', '1111', '123456', '000000', '111111', '654321', '123123', '112233', '121212', '999999', '888888', '12345678']);
 
 function validatePasscode(pin) {
   const p = String(pin ?? '').trim();
@@ -405,7 +405,7 @@ function validatePasscode(pin) {
 
 // Cafes still protected by a shipped default passcode (e.g. 9988) lose passcode login until the
 // owner signs in with WhatsApp OTP (or the Super Admin sets a new passcode).
-const DEFAULT_PASSCODES = ['9988', '2026', '1234', '0000'];
+const DEFAULT_PASSCODES = ['9988', '7788', '2026', '1234', '0000'];
 const isDefaultPasscodeHash = (h) => !!h && String(h).startsWith('scrypt$') && DEFAULT_PASSCODES.some(pw => verifySecret(pw, h).valid);
 
 function disableDefaultPasscodes(db) {
@@ -1051,7 +1051,7 @@ function getRequiredPermissionForRequest(req) {
   if (p.startsWith('/api/expenses') || p.startsWith('/api/expense-categories') || p.startsWith('/api/cash-reconciliation')) {
     return 'expenses';
   }
-  if (p.startsWith('/api/reports/')) return 'reports';
+  if (p.startsWith('/api/reports/') || p.startsWith('/api/owner/')) return 'reports';
   if (p.startsWith('/api/inventory') || p.startsWith('/api/suppliers') || p.startsWith('/api/purchase-orders')) {
     return isRead ? 'inventory:read' : 'inventory';
   }
@@ -1125,7 +1125,7 @@ function createTenantAndAuthMiddleware({ db, tenantStorage, getCustomerFromReq }
       }
 
       const memberCafe = db.prepare('SELECT * FROM cafes WHERE id = ?').get(session.cafeId) || session.cafe;
-      if (!memberCafe || memberCafe.status === 'deleted' || memberCafe.status === 'suspended') {
+      if (!memberCafe || ['deleted', 'suspended', 'archived'].includes(memberCafe.status)) {
         return res.status(403).json({ error: 'Cafe tenant is inactive or unavailable' });
       }
       req.cafe = memberCafe;
