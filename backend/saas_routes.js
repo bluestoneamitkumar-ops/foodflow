@@ -473,7 +473,8 @@ function setupSaasRoutes(app, deps) {
   });
 
   app.post('/api/auth/resend-verification', security.requireAuth, async (req, res) => {
-    const user = db.prepare('SELECT id, email, name, cafe_id FROM users WHERE id = ?').get(req.authUser.id);
+    // Session ids from passcode logins are not users-table ids: only ever match a user of the SAME business
+    const user = db.prepare('SELECT id, email, name, cafe_id FROM users WHERE id = ? AND cafe_id = ?').get(req.authUser.id, req.cafeId);
     if (!user || !user.email) return res.status(404).json({ error: 'User email not found' });
     const verifyToken = security.generateOpaqueToken(24);
     db.prepare('INSERT INTO email_verification_tokens (user_id, email, token_hash, expires_at) VALUES (?, ?, ?, ?)')
@@ -481,7 +482,7 @@ function setupSaasRoutes(app, deps) {
     await notifySvc.sendEmail(db, {
       cafeId: user.cafe_id || req.cafeId,
       to: user.email,
-      subject: 'Verify your Townside SaaS email',
+      subject: `Verify your ${req.cafe && req.cafe.name ? req.cafe.name : 'FoodFlow'} email`,
       text: `Verification token: ${verifyToken}`
     });
     res.json({

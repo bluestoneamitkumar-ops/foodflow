@@ -8036,11 +8036,23 @@ app.get('/api/reports/branch-comparison', (req, res) => {
 
 
 // ── Theme Engine (versioned & AI Dynamic Unlimited) ──
+// The 18 built-in festival presets are a shared library that was authored for Townside.
+// Other businesses get them re-labelled with their own name and never see Townside's ownership.
+function themeForTenant(row, cafeId) {
+  if (!row || row.cafe_id === cafeId) return row;
+  const brand = tenantBrandName(cafeId);
+  const out = { ...row, cafe_id: 'system' };
+  for (const k of ['config', 'name', 'css']) {
+    if (typeof out[k] === 'string') out[k] = out[k].replace(/Townside Cafe/g, () => brand).replace(/Townside Classic/g, () => brand + ' Classic').replace(/TOWNSIDE/g, () => brand.toUpperCase());
+  }
+  return out;
+}
+
 app.get('/api/themes', (req, res) => {
   try {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const rows = db.prepare('SELECT id, cafe_id, name, slug, occasion, status, config, created_at, updated_at FROM themes WHERE cafe_id = ? OR id <= 18 ORDER BY id ASC').all(cafeId);
-    res.json(rows);
+    res.json(rows.map(r => themeForTenant(r, cafeId)));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -8050,9 +8062,10 @@ app.get('/api/themes/:id', (req, res, next) => {
   if (req.params.id === 'category-overrides') return next();
   try {
     const cafeId = req.cafeId || getActiveCafeId('townside');
-    const theme = db.prepare('SELECT * FROM themes WHERE id = ? AND (cafe_id = ? OR id <= 18)').get(req.params.id, cafeId);
+    let theme = db.prepare('SELECT * FROM themes WHERE id = ? AND (cafe_id = ? OR id <= 18)').get(req.params.id, cafeId);
     if (!theme) return res.status(404).json({ error: 'Theme not found' });
-    res.json(theme);
+    theme = themeForTenant(theme, cafeId);
+    res.json(themeForTenant(theme, cafeId));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -8297,8 +8310,9 @@ app.post('/api/themes/:id/apply', (req, res) => {
   try {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const s = getCafeSettings(cafeId);
-    const theme = db.prepare('SELECT * FROM themes WHERE id = ? AND (cafe_id = ? OR id <= 18)').get(req.params.id, cafeId);
+    let theme = db.prepare('SELECT * FROM themes WHERE id = ? AND (cafe_id = ? OR id <= 18)').get(req.params.id, cafeId);
     if (!theme) return res.status(404).json({ error: 'Theme not found' });
+    theme = themeForTenant(theme, cafeId);
 
     let cfg = {};
     try { cfg = JSON.parse(theme.config); } catch (_) { }
@@ -8649,8 +8663,9 @@ app.post('/api/themes', (req, res) => {
 app.post('/api/themes/:id/apply-category', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { category_id, actor_name, actor_id } = req.body;
-  const theme = db.prepare('SELECT * FROM themes WHERE id = ? AND (cafe_id = ? OR id <= 18)').get(req.params.id, cafeId);
+  let theme = db.prepare('SELECT * FROM themes WHERE id = ? AND (cafe_id = ? OR id <= 18)').get(req.params.id, cafeId);
   if (!theme) return res.status(404).json({ error: 'Theme not found' });
+  theme = themeForTenant(theme, cafeId);
   if (!category_id) return res.status(400).json({ error: 'category_id required' });
   const cat = db.prepare('SELECT id FROM categories WHERE id = ? AND cafe_id = ?').get(category_id, cafeId);
   if (!cat) return res.status(404).json({ error: 'Category not found' });
@@ -8670,8 +8685,9 @@ app.post('/api/themes/:id/apply-category', (req, res) => {
 app.post('/api/themes/:id/apply-all', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { actor_name, actor_id } = req.body;
-  const theme = db.prepare('SELECT * FROM themes WHERE id = ? AND (cafe_id = ? OR id <= 18)').get(req.params.id, cafeId);
+  let theme = db.prepare('SELECT * FROM themes WHERE id = ? AND (cafe_id = ? OR id <= 18)').get(req.params.id, cafeId);
   if (!theme) return res.status(404).json({ error: 'Theme not found' });
+  theme = themeForTenant(theme, cafeId);
   const categories = db.prepare('SELECT id FROM categories WHERE cafe_id = ?').all(cafeId);
   let applied = 0;
   for (const c of categories) {
