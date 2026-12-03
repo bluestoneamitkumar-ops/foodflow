@@ -204,6 +204,15 @@ async function main() {
       assert.strictEqual(r.status, 403, `Manager must not change the owner passcode, got ${r.status}`);
     });
 
+    await test('Old default passcode 9988 no longer unlocks in-app protected actions (settings + tenant JSON scrubbed)', async () => {
+      const s = db.prepare('SELECT manager_passcode_hash FROM settings WHERE id = 1').get();
+      assert(!s.manager_passcode_hash || !security.verifySecret('9988', s.manager_passcode_hash).valid, 'settings row still accepts 9988');
+      const r = await req('POST', '/api/auth/verify-passcode', { headers: auth(ownerToken), body: { passcode: '9988', module: 'menu' } });
+      assert(!(r.json && r.json.authorized), `9988 must not authorise in-app actions: ${r.text}`);
+      const t = await req('POST', '/api/auth/transfer-rights', { headers: auth(ownerToken), body: { current_passcode: '9988', new_passcode: 'Hijack-Pass-77' } });
+      assert.strictEqual(t.status, 403, `transfer-rights with 9988 must fail, got ${t.status}`);
+    });
+
     await test('Account lockout: 5 wrong passcodes lock the account even for the right passcode, across IPs', async () => {
       const phone = OWNER_PHONE;
       for (let i = 0; i < 5; i++) {

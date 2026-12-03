@@ -404,27 +404,43 @@ function validatePasscode(pin) {
 
 // Cafes still protected by a shipped default passcode (e.g. 9988) lose passcode login until the
 // owner signs in with WhatsApp OTP (or the Super Admin sets a new passcode).
+const DEFAULT_PASSCODES = ['9988', '2026', '1234', '0000'];
+const isDefaultPasscodeHash = (h) => !!h && String(h).startsWith('scrypt$') && DEFAULT_PASSCODES.some(pw => verifySecret(pw, h).valid);
+
 function disableDefaultPasscodes(db) {
   ensureCol(db, 'cafes', 'passcode_reset_required INTEGER DEFAULT 0');
   let n = 0;
+  // 1. cafes table (used by phone + passcode login)
   for (const c of db.prepare("SELECT id, manager_passcode_hash FROM cafes WHERE manager_passcode_hash LIKE 'scrypt$%'").all()) {
-    if (['9988', '2026', '1234', '0000'].some(pw => verifySecret(pw, c.manager_passcode_hash).valid)) {
+    if (isDefaultPasscodeHash(c.manager_passcode_hash)) {
       db.prepare('UPDATE cafes SET manager_passcode_hash = NULL, passcode_reset_required = 1 WHERE id = ?').run(c.id);
-      try { db.prepare("UPDATE settings SET manager_passcode_hash = NULL WHERE cafe_id = ? OR (id = 1 AND ? = 'townside')").run(c.id, c.id); } catch (_) { }
-      try {
-        const row = db.prepare('SELECT settings_json FROM cafe_settings WHERE cafe_id = ?').get(c.id);
-        if (row) {
-          const parsed = JSON.parse(row.settings_json || '{}');
-          delete parsed.manager_passcode_hash;
-          parsed.manager_passcode = '[HASHED]';
-          db.prepare('UPDATE cafe_settings SET settings_json = ? WHERE cafe_id = ?').run(JSON.stringify(parsed), c.id);
-        }
-      } catch (_) { }
       n++;
     }
   }
+  // 2. Primary settings row (Townside; used by in-app passcode checks)
+  try {
+    const s = db.prepare('SELECT manager_passcode_hash FROM settings WHERE id = 1').get();
+    if (s && isDefaultPasscodeHash(s.manager_passcode_hash)) {
+      db.prepare('UPDATE settings SET manager_passcode_hash = NULL WHERE id = 1').run();
+      try { db.prepare("UPDATE cafes SET passcode_reset_required = 1 WHERE id = 'townside' AND manager_passcode_hash IS NULL").run(); } catch (_) { }
+      n++;
+    }
+  } catch (_) { }
+  // 3. Per-tenant JSON settings
+  try {
+    for (const row of db.prepare('SELECT cafe_id, settings_json FROM cafe_settings').all()) {
+      let parsed = {};
+      try { parsed = JSON.parse(row.settings_json || '{}'); } catch (_) { continue; }
+      if (isDefaultPasscodeHash(parsed.manager_passcode_hash)) {
+        delete parsed.manager_passcode_hash;
+        parsed.manager_passcode = '[HASHED]';
+        db.prepare('UPDATE cafe_settings SET settings_json = ? WHERE cafe_id = ?').run(JSON.stringify(parsed), row.cafe_id);
+        n++;
+      }
+    }
+  } catch (_) { }
   for (const st of db.prepare("SELECT id, passcode_hash FROM staff WHERE passcode_hash LIKE 'scrypt$%'").all()) {
-    if (['9988', '2026', '1234', '0000'].some(pw => verifySecret(pw, st.passcode_hash).valid)) {
+    if (isDefaultPasscodeHash(st.passcode_hash)) {
       db.prepare('UPDATE staff SET passcode_hash = NULL WHERE id = ?').run(st.id);
       n++;
     }
