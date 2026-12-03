@@ -175,8 +175,8 @@ function consumeRateLimit(key, maxHits = 10, windowMs = 60 * 1000) {
 }
 
 function getClientIp(req) {
-  const fwd = req.headers?.['x-forwarded-for'];
-  if (fwd) return String(fwd).split(',')[0].trim();
+  // req.ip honours app.set('trust proxy', N): only the hops we trust are used, so a client
+  // cannot bypass rate limits by sending its own X-Forwarded-For header.
   return req.ip || req.socket?.remoteAddress || 'unknown';
 }
 
@@ -325,10 +325,9 @@ function initSecuritySchemaAndMigrate(db) {
       if (plain && plain !== '[HASHED]') {
         const hashed = isHashedSecret(c.manager_passcode_hash) ? c.manager_passcode_hash : hashSecret(plain);
         updCafe.run(hashed, '[HASHED]', c.id);
-      } else if (!c.manager_passcode_hash) {
-        // Default safe initial hash only if missing
-        updCafe.run(hashSecret('9988'), '[HASHED]', c.id);
       }
+      // FoodFlow: no default passcode is ever assigned. A cafe without a passcode cannot use
+      // passcode login until the owner sets one after OTP/password sign-in.
     }
 
     // Migrate primary settings.manager_passcode -> manager_passcode_hash & scrub plaintext
@@ -339,8 +338,8 @@ function initSecuritySchemaAndMigrate(db) {
         const hashed = isHashedSecret(sRow.manager_passcode_hash) ? sRow.manager_passcode_hash : hashSecret(plain);
         db.prepare('UPDATE settings SET manager_passcode_hash = ?, manager_passcode = ? WHERE id = 1').run(hashed, '[HASHED]');
       } else if (!sRow.manager_passcode_hash) {
-        const townsideHash = db.prepare("SELECT manager_passcode_hash FROM cafes WHERE id = 'townside'").get()?.manager_passcode_hash || hashSecret('9988');
-        db.prepare('UPDATE settings SET manager_passcode_hash = ?, manager_passcode = ? WHERE id = 1').run(townsideHash, '[HASHED]');
+        const townsideHash = db.prepare("SELECT manager_passcode_hash FROM cafes WHERE id = 'townside'").get()?.manager_passcode_hash || null;
+        if (townsideHash) db.prepare('UPDATE settings SET manager_passcode_hash = ?, manager_passcode = ? WHERE id = 1').run(townsideHash, '[HASHED]');
       }
     }
 
@@ -372,14 +371,108 @@ function initSecuritySchemaAndMigrate(db) {
         updStaff.run(hashed, '[HASHED]', st.id);
       }
     }
+    disableDefaultCredentialAccounts(db);
+    disableDefaultPasscodes(db);
+    applySessionSecurityEpoch(db);
   } catch (err) {
     console.warn('[Security] Schema migration warning:', err.message);
   }
 }
 
+// Known default / demo passwords shipped by earlier versions. Accounts still using one are
+// disabled (cannot log in) until reset by the owner or Super Admin.
+const DEFAULT_PASSWORD_CANDIDATES = (u) => {
+  const local = String(u.email || '').split('@')[0].toLowerCase();
+  const role = String(u.role || '').toLowerCase();
+  return [...new Set([local + '123', local + '@123', role + '123', 'admin123', 'password', '123456', '12345678', 'admin', 'townside', 'townside123'])];
+};
+
+// Passcodes that were shipped as defaults or are trivially guessable.
+const WEAK_PASSCODES = new Set(['9988', '2026', '1234', '0000', '1111', '123456', '000000', '111111', '654321', '123123', '112233', '121212', '999999', '888888', '12345678']);
+
+function validatePasscode(pin) {
+  const p = String(pin ?? '').trim();
+  if (p.length < 6) return 'Passcode must be at least 6 characters.';
+  if (p.length > 32) return 'Passcode must be at most 32 characters.';
+  if (WEAK_PASSCODES.has(p) || new Set(p).size === 1) return 'This passcode is too easy to guess. Choose another.';
+  if (/^[0-9]+$/.test(p)) {
+    const asc = '0123456789012345678901234567890123', desc = '9876543210987654321098765432109876';
+    if (asc.includes(p) || desc.includes(p)) return 'Sequential passcodes are not allowed.';
+  }
+  return null;
+}
+
+// Cafes still protected by a shipped default passcode (e.g. 9988) lose passcode login until the
+// owner signs in with WhatsApp OTP (or the Super Admin sets a new passcode).
+function disableDefaultPasscodes(db) {
+  ensureCol(db, 'cafes', 'passcode_reset_required INTEGER DEFAULT 0');
+  let n = 0;
+  for (const c of db.prepare("SELECT id, manager_passcode_hash FROM cafes WHERE manager_passcode_hash LIKE 'scrypt$%'").all()) {
+    if (['9988', '2026', '1234', '0000'].some(pw => verifySecret(pw, c.manager_passcode_hash).valid)) {
+      db.prepare('UPDATE cafes SET manager_passcode_hash = NULL, passcode_reset_required = 1 WHERE id = ?').run(c.id);
+      try { db.prepare("UPDATE settings SET manager_passcode_hash = NULL WHERE cafe_id = ? OR (id = 1 AND ? = 'townside')").run(c.id, c.id); } catch (_) { }
+      try {
+        const row = db.prepare('SELECT settings_json FROM cafe_settings WHERE cafe_id = ?').get(c.id);
+        if (row) {
+          const parsed = JSON.parse(row.settings_json || '{}');
+          delete parsed.manager_passcode_hash;
+          parsed.manager_passcode = '[HASHED]';
+          db.prepare('UPDATE cafe_settings SET settings_json = ? WHERE cafe_id = ?').run(JSON.stringify(parsed), c.id);
+        }
+      } catch (_) { }
+      n++;
+    }
+  }
+  for (const st of db.prepare("SELECT id, passcode_hash FROM staff WHERE passcode_hash LIKE 'scrypt$%'").all()) {
+    if (['9988', '2026', '1234', '0000'].some(pw => verifySecret(pw, st.passcode_hash).valid)) {
+      db.prepare('UPDATE staff SET passcode_hash = NULL WHERE id = ?').run(st.id);
+      n++;
+    }
+  }
+  if (n) console.warn(`[Security] Removed ${n} default passcode(s). Owners must set a new passcode after OTP sign-in.`);
+  return n;
+}
+
+function disableDefaultCredentialAccounts(db) {
+  ensureCol(db, 'users', 'must_reset_password INTEGER DEFAULT 0');
+  ensureCol(db, 'users', 'disabled_reason TEXT');
+  const rows = db.prepare("SELECT id, email, role, password FROM users WHERE password LIKE 'scrypt$%'").all();
+  const upd = db.prepare("UPDATE users SET password = ?, must_reset_password = 1, disabled_reason = 'default_credentials' WHERE id = ?");
+  let disabled = 0;
+  for (const u of rows) {
+    if (DEFAULT_PASSWORD_CANDIDATES(u).some(pw => verifySecret(pw, u.password).valid)) {
+      upd.run('!disabled:default-credentials', u.id);
+      disabled++;
+    }
+  }
+  if (disabled) console.warn(`[Security] Disabled ${disabled} account(s) that still used a default password. Reset required.`);
+  return disabled;
+}
+
+// One-time revocation of every pre-FoodFlow session plus any Super Admin session that was not
+// issued to a platform_admins account (e.g. old phone-number based "superadmin" sessions).
+const SESSION_EPOCH = 'foodflow-security-1';
+function applySessionSecurityEpoch(db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS platform_secrets (key TEXT PRIMARY KEY, value TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`);
+  const now = Date.now();
+  const cur = db.prepare("SELECT value FROM platform_secrets WHERE key = 'session_epoch'").get();
+  if (!cur || cur.value !== SESSION_EPOCH) {
+    const r = db.prepare('UPDATE auth_sessions SET revoked_at = ? WHERE revoked_at IS NULL').run(now);
+    try { db.prepare('DELETE FROM customer_sessions').run(); } catch (_) { }
+    db.prepare("INSERT INTO platform_secrets (key, value) VALUES ('session_epoch', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(SESSION_EPOCH);
+    console.warn(`[Security] Session epoch ${SESSION_EPOCH}: revoked ${r.changes} existing staff/owner session(s). Everyone signs in again.`);
+  }
+  db.prepare(`UPDATE auth_sessions SET revoked_at = ? WHERE revoked_at IS NULL AND (role = 'superadmin' OR user_json LIKE '%"is_super_admin":true%') AND user_json NOT LIKE '%"platform_admin_id":%'`).run(now);
+}
+
 // ── 6. Session Lifecycle & Lookup ──
 
-function createSessionRecord(db, { user, cafe = null, ttlMs = SESSION_TTL_MS, req = null }) {
+function createSessionRecord(db, { user, cafe = null, ttlMs = SESSION_TTL_MS, req = null, platformAdmin = false }) {
+  const requestedRole = String(user.role || 'staff').toLowerCase();
+  if (!platformAdmin && (requestedRole === 'superadmin' || user.is_super_admin)) {
+    // Defence in depth: only platform_admin.js may mint Super Admin sessions.
+    throw new Error('Refusing to create Super Admin session outside the platform admin login');
+  }
   const token = generateOpaqueToken(32);
   const tokenHash = hashToken(token);
   const storageKey = `h:${tokenHash.slice(0, 32)}`;
@@ -392,8 +485,9 @@ function createSessionRecord(db, { user, cafe = null, ttlMs = SESSION_TTL_MS, re
     name: user.name,
     email: user.email || '',
     phone: user.phone || '',
-    role: String(user.role || 'staff').toLowerCase(),
-    is_super_admin: Boolean(user.is_super_admin || String(user.role || '').toLowerCase() === 'superadmin'),
+    role: requestedRole,
+    is_super_admin: Boolean(platformAdmin),
+    ...(platformAdmin ? { platform_admin_id: user.platform_admin_id } : {}),
     cafe_id: user.cafe_id || cafe?.id || 'townside',
     cafe_name: user.cafe_name || cafe?.name || ''
   };
@@ -455,7 +549,17 @@ function verifySessionToken(db, rawToken) {
     const user = JSON.parse(row.user_json || '{}');
     const cafe = row.cafe_json ? JSON.parse(row.cafe_json) : null;
     const role = String(user.role || row.role || 'staff').toLowerCase();
-    const isSuperAdmin = Boolean(user.is_super_admin || role === 'superadmin');
+    let isSuperAdmin = false;
+    if (user.platform_admin_id) {
+      // Re-validate against platform_admins on every request (disabled admin = no access)
+      let adminRow = null;
+      try { adminRow = db.prepare("SELECT id FROM platform_admins WHERE id = ? AND status = 'active'").get(user.platform_admin_id); } catch (_) { }
+      if (!adminRow) return null;
+      isSuperAdmin = true;
+    } else if (user.is_super_admin || role === 'superadmin') {
+      // Legacy/forged Super Admin session without a platform account: reject outright
+      return null;
+    }
     const cafeId = user.cafe_id || row.cafe_id || cafe?.id || 'townside';
     try {
       db.prepare('UPDATE auth_sessions SET last_seen_at = ? WHERE token = ?').run(now, row.token);
@@ -473,6 +577,18 @@ function verifySessionToken(db, rawToken) {
   } catch (_) {
     return null;
   }
+}
+
+function revokePlatformAdminSessions(db, adminId, exceptSessionId = null) {
+  const res = db.prepare(`UPDATE auth_sessions SET revoked_at = ? WHERE revoked_at IS NULL AND user_json LIKE ? AND (? IS NULL OR id != ?)`)
+    .run(Date.now(), `%"platform_admin_id":${Number(adminId)}%`, exceptSessionId, exceptSessionId);
+  return res.changes;
+}
+
+function revokeCafeSessions(db, cafeId, exceptSessionId = null) {
+  const res = db.prepare('UPDATE auth_sessions SET revoked_at = ? WHERE revoked_at IS NULL AND cafe_id = ? AND (? IS NULL OR id != ?) AND user_json NOT LIKE \'%"platform_admin_id":%\'')
+    .run(Date.now(), cafeId, exceptSessionId, exceptSessionId);
+  return res.changes;
 }
 
 function revokeSessionByToken(db, rawToken) {
@@ -791,7 +907,8 @@ function isPublicOrCustomerHandledEndpoint(req) {
     '/api/auth/accept-invite',
     '/api/auth/submit-lead',
     '/api/auth/request-qr',
-    '/api/rider/login', '/api/rider/apply'
+    '/api/rider/login', '/api/rider/apply',
+    '/api/platform/auth/login', '/api/platform/auth/verify-mfa'
   ].includes(p)) return 'public';
 
   if (m === 'GET' && ['/api/auth/gateway-status', '/api/auth/session', '/api/health', '/api/saas/plans'].includes(p)) return 'public';
@@ -862,7 +979,7 @@ function getRequiredPermissionForRequest(req) {
   const p = fullRequestPath(req);
   const isRead = (m === 'GET' || m === 'HEAD');
 
-  if (p.startsWith('/api/master/')) return 'superadmin_only';
+  if (p.startsWith('/api/master/') || p.startsWith('/api/platform/')) return 'superadmin_only';
   if (p.startsWith('/api/backup')) {
     if (
       p === '/api/backup/restore' ||
@@ -1133,6 +1250,12 @@ function requirePermission(perm) {
 }
 
 module.exports = {
+  validatePasscode,
+  disableDefaultPasscodes,
+  revokePlatformAdminSessions,
+  revokeCafeSessions,
+  disableDefaultCredentialAccounts,
+  applySessionSecurityEpoch,
   SESSION_TTL_MS,
   CUSTOMER_SESSION_TTL_MS,
   OTP_TTL_MS,

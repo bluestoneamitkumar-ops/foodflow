@@ -24,6 +24,9 @@ const PORT = 5099;
 const BASE = `http://127.0.0.1:${PORT}`;
 const TMP_DB = path.join(os.tmpdir(), `townside_phase0_test_${Date.now()}.db`);
 
+const OWNER_PW = 'Owner#Test-2026!';
+const CASHIER_PW = 'Cashier#Test-2026!';
+const TEST_PIN = 'Tz48151623';
 let passed = 0;
 let failed = 0;
 
@@ -92,6 +95,17 @@ async function main() {
   const srcDb = new Database(path.join(ROOT, 'backend', 'cafe.db'), { readonly: true });
   await srcDb.backup(TMP_DB);
   srcDb.close();
+
+  // FoodFlow: default credentials are disabled at boot, so give the test accounts strong
+  // passwords BEFORE the server starts (they are preserved because they are not defaults).
+  {
+    const security = require(path.join(ROOT, 'backend', 'security.js'));
+    const pre = new Database(TMP_DB);
+    pre.prepare('UPDATE users SET password = ? WHERE email = ?').run(security.hashSecret(OWNER_PW), 'admin@townsidecafe.in');
+    pre.prepare('UPDATE users SET password = ? WHERE email = ?').run(security.hashSecret(CASHIER_PW), 'cashier@townsidecafe.in');
+    pre.prepare("UPDATE cafes SET manager_passcode = ? WHERE id = 'townside'").run(TEST_PIN);
+    pre.close();
+  }
 
   const child = spawn(process.execPath, [path.join(ROOT, 'backend', 'server.js')], {
     cwd: ROOT,
@@ -167,12 +181,12 @@ async function main() {
       const users = testDb.prepare('SELECT email, password FROM users').all();
       assert(users.length >= 1, 'Expected seeded users');
       for (const u of users) {
-        assert(String(u.password).startsWith('scrypt$'), `User ${u.email} password not scrypt-hashed`);
+        assert(String(u.password).startsWith('scrypt$') || String(u.password).startsWith('!disabled:'), `User ${u.email} password not scrypt-hashed or disabled`);
       }
       const cafes = testDb.prepare('SELECT id, manager_passcode, manager_passcode_hash FROM cafes').all();
       for (const c of cafes) {
-        assert.strictEqual(c.manager_passcode, '[HASHED]', `Cafe ${c.id} plaintext passcode still present`);
-        assert(String(c.manager_passcode_hash).startsWith('scrypt$'), `Cafe ${c.id} missing scrypt passcode hash`);
+        assert(c.manager_passcode === '[HASHED]' || c.manager_passcode === null, `Cafe ${c.id} plaintext passcode still present`);
+        assert(c.manager_passcode_hash === null || String(c.manager_passcode_hash).startsWith('scrypt$'), `Cafe ${c.id} passcode hash is not scrypt`);
       }
       const rawSess = testDb.prepare("SELECT COUNT(*) as c FROM auth_sessions WHERE token_hash IS NULL OR token NOT LIKE 'h:%'").get().c;
       assert.strictEqual(rawSess, 0, 'Found unhashed legacy auth_sessions rows');
@@ -227,7 +241,7 @@ async function main() {
     });
 
     // Login as Townside Owner, Cashier, and prepare Tenant B
-    const loginOwner = await req('POST', '/api/auth/login', { body: { email: 'admin@townsidecafe.in', password: 'admin123' } });
+    const loginOwner = await req('POST', '/api/auth/login', { body: { email: 'admin@townsidecafe.in', password: OWNER_PW } });
     assert.strictEqual(loginOwner.status, 200, `Owner login failed: ${loginOwner.text}`);
     const ownerToken = loginOwner.json.token;
     assert(ownerToken && !ownerToken.startsWith('tc-token-'), 'Expected opaque random token');
@@ -243,7 +257,7 @@ async function main() {
     assert.strictEqual(ps.json.passcode_configured, true);
 
     // Verify Cashier RBAC limits
-    const loginCashier = await req('POST', '/api/auth/login', { body: { email: 'cashier@townsidecafe.in', password: 'cashier123' } });
+    const loginCashier = await req('POST', '/api/auth/login', { body: { email: 'cashier@townsidecafe.in', password: CASHIER_PW } });
     assert.strictEqual(loginCashier.status, 200);
     const cashierToken = loginCashier.json.token;
 
@@ -339,7 +353,7 @@ async function main() {
     // ── 5. WebSocket Tenant Isolation ──
     await test('WebSocket isolates Tenant A vs Tenant B events and hides operational events from unauthenticated sockets', async () => {
       // Fresh logins for WS test
-      const lA = await req('POST', '/api/auth/login', { body: { email: 'admin@townsidecafe.in', password: 'admin123' } });
+      const lA = await req('POST', '/api/auth/login', { body: { email: 'admin@townsidecafe.in', password: OWNER_PW } });
       const lB = await req('POST', '/api/auth/login', { body: { email: 'beta@cafebeta.in', password: 'beta12345' } });
 
       const wsUnauth = new WebSocket(`ws://127.0.0.1:${PORT}/ws`);

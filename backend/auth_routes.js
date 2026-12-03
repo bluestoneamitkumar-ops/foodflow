@@ -6,6 +6,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const security = require('./security');
+const lockout = require('./lockout');
 
 function setupAuthRoutes(app, db, waGateway, broadcast, auditLog) {
   let dbModuleHelpers = {};
@@ -217,7 +218,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
       if (!cleanPhone || cleanPhone.length !== 10) {
         return res.status(400).json({
           success: false,
-          error: 'Kripya 10-digit mobile number enter karein (e.g. 7696639192).'
+          error: 'Kripya 10-digit mobile number enter karein (e.g. 98XXXXXXXX).'
         });
       }
 
@@ -268,14 +269,11 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         } catch (_) { }
       }
 
-      // 3. Platform Creator / Super Admin master number (Amit Kumar)
-      const isSuperAdminPhone = cleanPhone === '7696639192';
-      if (!matchedCafe && isSuperAdminPhone) {
-        matchedCafe = db.prepare("SELECT * FROM cafes WHERE id = 'townside'").get() || db.prepare("SELECT * FROM cafes LIMIT 1").get();
-      }
+      // FoodFlow: a phone number never grants Super Admin. Platform admins sign in at
+      // /api/platform/auth/login with email + password + MFA.
 
       // STRICT SECURITY REJECTION: If number does NOT belong to any cafe or staff, block and flag as unregistered!
-      if (!matchedCafe && !staffMember && !isSuperAdminPhone) {
+      if (!matchedCafe) {
         let pendingCafe = null;
         try {
           pendingCafe = db.prepare("SELECT * FROM cafes WHERE phone LIKE ? AND (status = 'pending' OR status = 'pending_approval')").get('%' + cleanPhone);
@@ -295,11 +293,11 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
           success: false,
           not_registered: true,
           phone: cleanPhone,
-          error: `🔒 Access Restricted: Mobile number +91 ${cleanPhone} hamare portal par registered nahi hai. Kripya Townside Cafe Admin (+91 7696639192) se sampark karein.`
+          error: `🔒 Access Restricted: Mobile number +91 ${cleanPhone} hamare portal par registered nahi hai. Kripya apne business owner ya FoodFlow support se sampark karein.`
         });
       }
 
-      const targetCafe = matchedCafe || { id: 'townside', name: 'Townside Cafe', address: 'Pathankot' };
+      const targetCafe = matchedCafe;
 
       // Generate cryptographically random 6-digit OTP and store SHA-256 salted hash only
       const otp = String(crypto.randomInt(100000, 1000000));
@@ -309,9 +307,9 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         otpHash,
         cafeId: targetCafe.id,
         cafeName: targetCafe.name,
-        isSuperAdmin: isSuperAdminPhone,
+        isSuperAdmin: false,
         staffId: staffMember ? staffMember.id : null,
-        role: isSuperAdminPhone ? 'superadmin' : (staffMember ? staffMember.role : 'owner'),
+        role: staffMember ? staffMember.role : 'owner',
         sentAt: now,
         expiresAt: now + security.OTP_TTL_MS,
         attempts: 0
@@ -370,6 +368,12 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         return res.status(429).json({ success: false, error: `Too many verification attempts. Retry in ${verifyRl.retryAfterSec}s.` });
       }
 
+      const otpLockKey = `otp:${cleanPhone}`;
+      const otpLock = lockout.getLockStatus(db, otpLockKey);
+      if (otpLock.locked) {
+        return res.status(423).json({ success: false, locked: true, error: `Account temporarily locked after repeated failures. Retry in ${otpLock.retryAfterSec}s.` });
+      }
+
       const record = getOtpRecord(cleanPhone);
       if (!record) {
         return res.status(400).json({
@@ -387,6 +391,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
       }
 
       if (!security.verifyOtpHash(userOtp, record.otpHash)) {
+        lockout.recordFailure(db, otpLockKey);
         record.attempts = (record.attempts || 0) + 1;
         if (record.attempts >= security.OTP_MAX_ATTEMPTS) {
           deleteOtpRecord(cleanPhone);
@@ -404,6 +409,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
 
       // Valid OTP! Remove OTP from store
       deleteOtpRecord(cleanPhone);
+      lockout.clearFailures(db, otpLockKey);
 
       // Multi-Tenant Cafe Activation from Verified OTP:
       const cafeId = record.cafeId || 'townside';
@@ -411,12 +417,11 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
       try {
         targetCafe = db.prepare("SELECT * FROM cafes WHERE id = ?").get(cafeId);
       } catch (_) { }
-      if (!targetCafe) {
-        targetCafe = db.prepare("SELECT * FROM cafes WHERE phone LIKE ?").get('%' + cleanPhone) || db.prepare("SELECT * FROM cafes LIMIT 1").get();
+      if (!targetCafe || targetCafe.status !== 'active') {
+        return res.status(403).json({ success: false, error: 'This business account is not active.' });
       }
 
-      const safeCafe = targetCafe || { id: 'townside', name: 'Townside Cafe', food_type: '100% Pure Vegetarian' };
-      const isSuperAdmin = record.isSuperAdmin || cleanPhone === '7696639192';
+      const safeCafe = targetCafe;
       let user = null;
 
       if (record.staffId) {
@@ -427,18 +432,6 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
           email: sMember?.email || 'staff@cafe.in',
           role: record.role || 'staff',
           is_super_admin: false,
-          phone: cleanPhone,
-          cafe_id: safeCafe.id,
-          cafe_name: safeCafe.name,
-          food_type: safeCafe.food_type
-        };
-      } else if (isSuperAdmin) {
-        user = {
-          id: 1,
-          name: 'Amit Kumar (Platform Creator)',
-          email: 'admin@townsidecafe.in',
-          role: 'superadmin',
-          is_super_admin: true,
           phone: cleanPhone,
           cafe_id: safeCafe.id,
           cafe_name: safeCafe.name,
@@ -501,7 +494,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         });
       }
 
-      const pinRl = security.consumeRateLimit(`master_pin:${security.getClientIp(req)}:${cleanPhone}`, 8, 10 * 60 * 1000);
+      const pinRl = security.consumeRateLimit(`master_pin_ip:${security.getClientIp(req)}`, 30, 10 * 60 * 1000);
       if (!pinRl.allowed) {
         return res.status(429).json({
           success: false,
@@ -509,8 +502,14 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         });
       }
 
-      // Check if phone belongs to a registered cafe or superadmin or staff
-      const isSuperAdmin = cleanPhone === '7696639192';
+      // Account-level lockout (persists across restarts and IPs)
+      const pinLockKey = `pin:${cleanPhone}`;
+      const pinLock = lockout.getLockStatus(db, pinLockKey);
+      if (pinLock.locked) {
+        return res.status(423).json({ success: false, locked: true, error: `Account temporarily locked after repeated wrong passcodes. Retry in ${pinLock.retryAfterSec}s or sign in with WhatsApp OTP.` });
+      }
+
+      // Check if phone belongs to a registered cafe or staff (never Super Admin)
       let matchedCafe = null;
       let staffMember = null;
 
@@ -527,12 +526,8 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         } catch (_) { }
       }
 
-      if (!matchedCafe && (isSuperAdmin || staffMember)) {
-        matchedCafe = db.prepare("SELECT * FROM cafes WHERE id = 'townside'").get() || db.prepare("SELECT * FROM cafes WHERE status = 'active' LIMIT 1").get();
-      }
-
       // UNREGISTERED NUMBER: If number does NOT belong to any registered cafe
-      if (!matchedCafe && !staffMember && !isSuperAdmin) {
+      if (!matchedCafe || matchedCafe.status !== 'active') {
         let pendingCafe = null;
         try {
           pendingCafe = db.prepare("SELECT * FROM cafes WHERE phone LIKE ? AND (status = 'pending' OR status = 'pending_approval')").get('%' + cleanPhone);
@@ -552,11 +547,11 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
           success: false,
           not_registered: true,
           phone: cleanPhone,
-          error: `🔒 Access Restricted: Mobile number +91 ${cleanPhone} hamare portal par registered nahi hai. Kripya Townside Cafe Admin (+91 7696639192) se sampark karein.`
+          error: `🔒 Access Restricted: Mobile number +91 ${cleanPhone} hamare portal par registered nahi hai. Kripya apne business owner ya FoodFlow support se sampark karein.`
         });
       }
 
-      const targetCafe = matchedCafe || { id: 'townside', name: 'Townside Cafe' };
+      const targetCafe = matchedCafe;
       const cafePassRef = targetCafe.manager_passcode_hash || (targetCafe.manager_passcode && targetCafe.manager_passcode !== '[HASHED]' ? targetCafe.manager_passcode : null);
       const staffPassRef = staffMember ? (staffMember.passcode_hash || (staffMember.passcode && staffMember.passcode !== '[HASHED]' ? staffMember.passcode : null)) : null;
 
@@ -568,22 +563,29 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
       }
 
       if (!isPasscodeValid) {
+        const f = lockout.recordFailure(db, pinLockKey);
+        if (typeof auditLog === 'function') {
+          auditLog(null, 'Unknown', 'AUTH_PASSCODE_FAILED', 'security', null, null, null, `Wrong passcode for +91 ${cleanPhone.slice(0, 2)}******${cleanPhone.slice(-2)}`, 'Master Passcode');
+        }
+        if (f.locked) {
+          return res.status(423).json({ success: false, locked: true, error: `Account temporarily locked after repeated wrong passcodes. Retry in ${f.retryAfterSec}s.` });
+        }
         return res.status(401).json({
           success: false,
           error: `Galat Master Passcode! Cafe "${targetCafe.name}" ke liye sahi passcode enter karein.`
         });
       }
 
-      // Sync active cafe into settings
-      const userRole = isSuperAdmin ? 'superadmin' : (staffMember ? staffMember.role : 'owner');
-      const userName = isSuperAdmin ? 'Amit Kumar (Platform Creator)' : (staffMember ? staffMember.name : `${ targetCafe.name } (Owner)`);
+      lockout.clearFailures(db, pinLockKey);
+      const userRole = staffMember ? String(staffMember.role || 'staff').toLowerCase() : 'owner';
+      const userName = staffMember ? staffMember.name : `${ targetCafe.name } (Owner)`;
 
       const user = {
-        id: staffMember ? staffMember.id : (isSuperAdmin ? 1 : 2),
+        id: staffMember ? staffMember.id : 2,
         name: userName,
         phone: cleanPhone,
         role: userRole,
-        is_super_admin: isSuperAdmin,
+        is_super_admin: false,
         cafe_id: targetCafe.id,
         cafe_name: targetCafe.name,
         food_type: targetCafe.food_type
@@ -616,7 +618,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
   app.post('/api/auth/submit-lead', async (req, res) => {
     return res.status(403).json({
       success: false,
-      error: 'Public demo registration is disabled. Please contact Townside Cafe Admin (+91 7696639192).'
+      error: 'Public demo registration is disabled. Please use the business registration page.'
     });
   });
 
@@ -646,12 +648,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         matchedCafe = db.prepare("SELECT * FROM cafes WHERE phone LIKE ? AND status = 'active'").get('%' + cleanPhone);
       } catch (_) { }
 
-      const isSuperAdmin = cleanPhone === '7696639192';
-      if (!matchedCafe && isSuperAdmin) {
-        matchedCafe = db.prepare("SELECT * FROM cafes WHERE id = 'townside'").get() || db.prepare("SELECT * FROM cafes LIMIT 1").get();
-      }
-
-      if (!matchedCafe && !isSuperAdmin) {
+      if (!matchedCafe) {
         return res.status(403).json({
           success: false,
           not_registered: true,
@@ -660,7 +657,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         });
       }
 
-      const targetCafe = matchedCafe || { id: 'townside', name: 'Townside Cafe' };
+      const targetCafe = matchedCafe;
       const resetRl = security.consumeRateLimit(`reset_send:${security.getClientIp(req)}:${cleanPhone}`, 5, 15 * 60 * 1000);
       if (!resetRl.allowed) {
         return res.status(429).json({ success: false, error: `Bahut zyada reset requests. ${resetRl.retryAfterSec}s baad try karein.` });
@@ -713,8 +710,9 @@ app.post('/api/auth/confirm-passcode-reset', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Mobile number, OTP, aur Naya Passcode teeno anivarya hain.' });
     }
 
-    if (newPasscode.length < 4) {
-      return res.status(400).json({ success: false, error: 'Passcode kam se kam 4 characters lamba hona chahiye (4-digit, 6-digit, alphanumeric ya special characters).' });
+    const pinProblem = security.validatePasscode(newPasscode);
+    if (pinProblem) {
+      return res.status(400).json({ success: false, error: pinProblem });
     }
 
     const verifyResetRl = security.consumeRateLimit(`reset_confirm:${security.getClientIp(req)}:${cleanPhone}`, 8, 15 * 60 * 1000);
@@ -746,7 +744,9 @@ app.post('/api/auth/confirm-passcode-reset', async (req, res) => {
     const cafeId = record.cafe_id;
     const cafeName = record.cafe_name || cafeId;
     const hashedPin = security.hashSecret(newPasscode);
-    db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]' WHERE id = ?").run(hashedPin, cafeId);
+    db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]', passcode_reset_required = 0 WHERE id = ?").run(hashedPin, cafeId);
+    // Passcode changed: sign out every existing owner/staff session of this cafe
+    try { security.revokeCafeSessions(db, cafeId); } catch (_) { }
     if (typeof dbModuleHelpers.updateCafeSettings === 'function') {
       dbModuleHelpers.updateCafeSettings(cafeId, { manager_passcode_hash: hashedPin, manager_passcode: '[HASHED]' });
     } else if (cafeId === 'townside') {
@@ -856,6 +856,8 @@ _Antigravity Multi - Cafe SaaS Platform_`;
       const baseSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'cafe';
       const id = baseSlug + '-' + Math.floor(1000 + Math.random() * 9000);
       const rawPin = manager_passcode && manager_passcode.trim() ? manager_passcode.trim() : String(crypto.randomInt(100000, 1000000));
+      const pinProblem = manager_passcode && manager_passcode.trim() ? security.validatePasscode(rawPin) : null;
+      if (pinProblem) return res.status(400).json({ error: pinProblem });
       const hashedPin = security.hashSecret(rawPin);
 
       db.prepare(`
@@ -891,6 +893,10 @@ _Antigravity Multi - Cafe SaaS Platform_`;
     try {
       const { name, tagline, food_type, phone, email, address, city, manager_passcode, theme_color, status, logo } = req.body;
       const cafeId = req.params.id;
+      if (manager_passcode && String(manager_passcode).trim()) {
+        const pinProblem = security.validatePasscode(String(manager_passcode).trim());
+        if (pinProblem) return res.status(400).json({ error: pinProblem });
+      }
       const hashedPin = manager_passcode && String(manager_passcode).trim() ? security.hashSecret(String(manager_passcode).trim()) : null;
 
       db.prepare(`
@@ -910,6 +916,14 @@ _Antigravity Multi - Cafe SaaS Platform_`;
         WHERE id = ?
       `).run(name, tagline, food_type, phone, email, address, city, hashedPin, hashedPin, theme_color, logo, status, cafeId);
 
+      if (hashedPin) {
+        try { db.prepare('UPDATE cafes SET passcode_reset_required = 0 WHERE id = ?').run(cafeId); } catch (_) { }
+        if (typeof dbModuleHelpers.updateCafeSettings === 'function') {
+          try { dbModuleHelpers.updateCafeSettings(cafeId, { manager_passcode_hash: hashedPin, manager_passcode: '[HASHED]' }); } catch (_) { }
+        }
+        security.revokeCafeSessions(db, cafeId);
+      }
+      if (status && status !== 'active') security.revokeCafeSessions(db, cafeId);
       const updated = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId);
       res.json({ success: true, cafe: security.sanitizeCafeAdmin(updated) });
     } catch (err) {

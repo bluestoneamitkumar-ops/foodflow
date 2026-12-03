@@ -576,7 +576,7 @@ async function initApp() {
         currentUser = sData.user;
         currentRole = currentUser.role || 'owner';
         localStorage.setItem('townside_user', JSON.stringify(currentUser));
-        const isSuper = Boolean(currentUser.is_super_admin || currentUser.role === 'superadmin' || String(currentUser.phone || '').slice(-10) === '7696639192');
+        const isSuper = Boolean(currentUser.is_super_admin || currentUser.role === 'superadmin');
         if (sData.cafe && (!isSuper || !localStorage.getItem('townside_active_cafe'))) {
           localStorage.setItem('townside_active_cafe', JSON.stringify(sData.cafe));
         }
@@ -1262,7 +1262,7 @@ function getDefaultSectionForRole(role) {
 
 function applyRolePermissions() {
   const isSuper = Boolean(
-    (currentUser && (currentUser.is_super_admin || currentUser.role === 'superadmin' || currentUser.phone === '7696639192')) ||
+    (currentUser && (currentUser.is_super_admin || currentUser.role === 'superadmin')) ||
     currentRole === 'superadmin'
   );
 
@@ -23207,7 +23207,7 @@ window.currentWAScope = window.currentWAScope || 'cafe';
 function isSuperAdminUserClient() {
   const u = currentUser || (() => { try { return JSON.parse(localStorage.getItem('townside_user') || 'null'); } catch (_) { return null; } })();
   return Boolean(
-    (u && (u.is_super_admin || u.role === 'superadmin' || String(u.phone || '').slice(-10) === '7696639192')) ||
+    (u && (u.is_super_admin || u.role === 'superadmin')) ||
     currentRole === 'superadmin'
   );
 }
@@ -25948,7 +25948,7 @@ function updateSuperadminTenantBanner() {
   if (!banner) return;
 
   const isSuper = Boolean(
-    (currentUser && (currentUser.is_super_admin || currentUser.role === 'superadmin' || currentUser.phone === '7696639192')) ||
+    (currentUser && (currentUser.is_super_admin || currentUser.role === 'superadmin')) ||
     currentRole === 'superadmin'
   );
 

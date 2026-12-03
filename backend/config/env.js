@@ -34,9 +34,12 @@ const isProd = nodeEnv === 'production';
 
 // Ephemeral fallback ONLY in non-production when AUTH_SECRET is not set.
 let authSecret = (process.env.AUTH_SECRET || '').trim();
+if (isProd && (authSecret.length < 32 || /change-me/i.test(authSecret))) {
+  throw new Error('[SECURITY] AUTH_SECRET is too short or still the example value. Refusing to start in production.');
+}
 if (!authSecret) {
   if (isProd) {
-    console.error('[SECURITY] AUTH_SECRET is not configured in production! Generating temporary per-process secret.');
+    throw new Error('[SECURITY] AUTH_SECRET must be set in production (64 hex chars). Refusing to start.');
   }
   authSecret = crypto.createHash('sha256').update(`dev-local:${path.resolve(__dirname, '../..')}`).digest('hex');
 }
@@ -55,8 +58,6 @@ module.exports = {
   authSecret,
   sessionTtlMs: Math.max(1, Number(process.env.SESSION_TTL_HOURS) || 168) * 3600 * 1000,
   customerSessionTtlMs: Math.max(1, Number(process.env.CUSTOMER_SESSION_TTL_DAYS) || 30) * 86400 * 1000,
-  superAdminEmail: (process.env.SUPER_ADMIN_EMAIL || 'admin@townsidecafe.in').trim().toLowerCase(),
-  superAdminPhone: (process.env.SUPER_ADMIN_PHONE || '7696639192').replace(/\D/g, '').slice(-10),
   rateLimitWindowMs: Math.max(1000, Number(process.env.RATE_LIMIT_WINDOW_MS) || 60000),
   rateLimitMax: Math.max(20, Number(process.env.RATE_LIMIT_MAX) || 300),
   authRateLimitMax: Math.max(5, Number(process.env.AUTH_RATE_LIMIT_MAX) || 25),

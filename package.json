@@ -1,10 +1,16 @@
 {
-  "name": "townside-cafe-menu",
-  "version": "1.0.0",
+  "name": "foodflow",
+  "version": "0.2.0",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js",
-    "admin": "node backend/server.js"
+    "start": "node backend/server.js",
+    "admin": "node backend/server.js",
+    "menu-static": "node server.js",
+    "test": "node scripts/test_foodflow_auth.js && node scripts/test_phase0_security.js && node scripts/test_saas_full.js && node backend/phase8_test.js",
+    "test:auth": "node scripts/test_foodflow_auth.js",
+    "test:security": "node scripts/test_phase0_security.js",
+    "test:saas": "node scripts/test_saas_full.js",
+    "test:finance": "node backend/phase8_test.js",
+    "create-super-admin": "node scripts/create_super_admin.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.0-rc14",
@@ -15,5 +21,10 @@
     "sharp": "^0.35.5",
     "ws": "^8.22.0",
     "xlsx": "^0.18.5"
+  },
+  "description": "FoodFlow multi-tenant restaurant SaaS (first tenant: Townside Cafe)",
+  "private": true,
+  "engines": {
+    "node": ">=20"
   }
 }

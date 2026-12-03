@@ -702,27 +702,12 @@ function init() {
 }
 
 function seed() {
-  // Users (passwords hashed via scrypt)
-  const { hashSecret } = require('./security');
-  const userCount = db.prepare('SELECT COUNT(*) as c FROM users').get().c;
-  if (userCount === 0) {
-    const insertUser = db.prepare('INSERT INTO users (name, email, password, role, cafe_id) VALUES (?, ?, ?, ?, ?)');
-    insertUser.run('Owner (Admin)', 'admin@townsidecafe.in', hashSecret('admin123'), 'owner', 'townside');
-    insertUser.run('Cashier', 'cashier@townsidecafe.in', hashSecret('cashier123'), 'cashier', 'townside');
-    insertUser.run('Kitchen Staff', 'kitchen@townsidecafe.in', hashSecret('kitchen123'), 'kitchen', 'townside');
-    insertUser.run('General Staff', 'staff@townsidecafe.in', hashSecret('staff123'), 'staff', 'townside');
-  } else {
-    // Ensure all standard role users exist
-    try {
-      db.prepare("UPDATE users SET role='owner' WHERE email='admin@townsidecafe.in' AND role='admin'").run();
-      const checkUser = db.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)');
-      const insUser = db.prepare('INSERT INTO users (name, email, password, role, cafe_id) VALUES (?, ?, ?, ?, ?)');
-      if (!checkUser.get('cashier@townsidecafe.in')) insUser.run('Cashier', 'cashier@townsidecafe.in', hashSecret('cashier123'), 'cashier', 'townside');
-      if (!checkUser.get('kitchen@townsidecafe.in')) insUser.run('Kitchen Staff', 'kitchen@townsidecafe.in', hashSecret('kitchen123'), 'kitchen', 'townside');
-      if (!checkUser.get('staff@townsidecafe.in')) insUser.run('General Staff', 'staff@townsidecafe.in', hashSecret('staff123'), 'staff', 'townside');
-      if (!checkUser.get('manager@townsidecafe.in')) insUser.run('Cafe Manager', 'manager@townsidecafe.in', hashSecret('manager123'), 'manager', 'townside');
-    } catch(_) {}
-  }
+  // Users: FoodFlow never seeds login accounts with default passwords.
+  // Owners and staff are created through registration, invitations or the
+  // Super Admin console; see security.disableDefaultCredentialAccounts().
+  try {
+    db.prepare("UPDATE users SET role='owner' WHERE email='admin@townsidecafe.in' AND role='admin'").run();
+  } catch (_) {}
 
   // Categories (from master sheet data)
   const catCount = db.prepare('SELECT COUNT(*) as c FROM categories').get().c;
@@ -1113,7 +1098,7 @@ function seed() {
       email TEXT,
       address TEXT,
       city TEXT,
-      manager_passcode TEXT DEFAULT '9988',
+      manager_passcode TEXT,
       theme_color TEXT DEFAULT '#10b981',
       status TEXT DEFAULT 'active',
       upi_id TEXT,
@@ -1344,7 +1329,7 @@ function getCafeSettings(cafeId = null) {
     upi_merchant_name: cafeRow?.upi_merchant_name || cafeRow?.name || '',
     upi_qr_image: '',
     receipt_footer: `Thank you for visiting ${cafeRow?.name || 'our cafe'}!`,
-    manager_passcode: cafeRow?.manager_passcode || '2026',
+    manager_passcode: null,
     passcode_enabled: 1,
     active_theme: 'classic',
     theme_greeting: '',
@@ -1456,7 +1441,7 @@ function provisionNewCafeData(cafeRow) {
 
   const { hashSecret, isHashedSecret } = require('./security');
   const rawPin = String(cafeRow.manager_passcode || '').trim();
-  const pinHash = cafeRow.manager_passcode_hash || (rawPin && rawPin !== '[HASHED]' ? (isHashedSecret(rawPin) ? rawPin : hashSecret(rawPin)) : hashSecret('2026'));
+  const pinHash = cafeRow.manager_passcode_hash || (rawPin && rawPin !== '[HASHED]' ? (isHashedSecret(rawPin) ? rawPin : hashSecret(rawPin)) : null);
   updateCafeSettings(cafeId, {
     cafe_name: cafeRow.name,
     cafe_tagline: cafeRow.tagline || 'Sip · Bite · Vibe',

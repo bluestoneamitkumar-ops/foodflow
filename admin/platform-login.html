@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>FoodFlow · Platform Admin Sign-in</title>
+  <style>
+    :root { --bg:#0b1020; --card:#131a2e; --line:#26304d; --text:#e8ecf6; --muted:#9aa5c0; --accent:#22c55e; --danger:#f87171; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--text);
+           font:15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding:16px; }
+    .card { width:100%; max-width:400px; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:28px; }
+    h1 { font-size:20px; margin:0 0 4px; }
+    p.sub { color:var(--muted); margin:0 0 22px; font-size:13px; }
+    label { display:block; font-size:13px; color:var(--muted); margin:14px 0 6px; }
+    input { width:100%; padding:11px 12px; border-radius:9px; border:1px solid var(--line); background:#0e1426; color:var(--text); font-size:15px; }
+    input:focus { outline:2px solid var(--accent); outline-offset:1px; }
+    button { width:100%; margin-top:20px; padding:12px; border:0; border-radius:9px; background:var(--accent); color:#05210f; font-weight:700; font-size:15px; cursor:pointer; }
+    button:disabled { opacity:.6; cursor:default; }
+    .err { color:var(--danger); font-size:13px; margin-top:12px; min-height:18px; }
+    .hidden { display:none; }
+    .qr { text-align:center; margin:12px 0; }
+    .qr img { background:#fff; padding:8px; border-radius:8px; }
+    code { word-break:break-all; font-size:12px; color:var(--muted); }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>FoodFlow Platform Admin</h1>
+    <p class="sub">Restricted area. Every sign-in is logged.</p>
+
+    <form id="step-password" autocomplete="on">
+      <label for="pa-email">Email</label>
+      <input id="pa-email" type="email" autocomplete="username" required />
+      <label for="pa-password">Password</label>
+      <input id="pa-password" type="password" autocomplete="current-password" required />
+      <button id="pa-login-btn" type="submit">Continue</button>
+    </form>
+
+    <form id="step-mfa" class="hidden" autocomplete="off">
+      <div id="mfa-enroll" class="hidden">
+        <p class="sub">First sign-in: scan this code with an authenticator app (Google Authenticator, Microsoft Authenticator, Authy), then enter the 6-digit code.</p>
+        <div class="qr"><img id="mfa-qr" alt="Authenticator QR code" width="220" height="220" /></div>
+        <p class="sub">Can't scan? Enter this key manually:<br /><code id="mfa-secret"></code></p>
+      </div>
+      <label for="pa-code">6-digit authenticator code</label>
+      <input id="pa-code" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="one-time-code" required />
+      <button id="pa-mfa-btn" type="submit">Verify and sign in</button>
+    </form>
+
+    <div class="err" id="pa-error" role="alert"></div>
+  </main>
+
+  <script>
+    (function () {
+      let challenge = null;
+      const $ = (id) => document.getElementById(id);
+      const showError = (msg) => { $('pa-error').textContent = msg || ''; };
+
+      async function post(url, body) {
+        const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        let data = {};
+        try { data = await r.json(); } catch (_) { }
+        return { ok: r.ok, status: r.status, data };
+      }
+
+      $('step-password').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        showError('');
+        $('pa-login-btn').disabled = true;
+        try {
+          const { ok, data } = await post('/api/platform/auth/login', { email: $('pa-email').value, password: $('pa-password').value });
+          if (!ok || !data.success) return showError(data.error || 'Sign-in failed.');
+          challenge = data.challenge_token;
+          if (data.mfa_setup_required) {
+            $('mfa-enroll').classList.remove('hidden');
+            if (data.mfa_qr_data_url) $('mfa-qr').src = data.mfa_qr_data_url;
+            $('mfa-secret').textContent = data.mfa_secret || '';
+          }
+          $('pa-password').value = '';
+          $('step-password').classList.add('hidden');
+          $('step-mfa').classList.remove('hidden');
+          $('pa-code').focus();
+        } catch (_) {
+          showError('Network error. Please try again.');
+        } finally {
+          $('pa-login-btn').disabled = false;
+        }
+      });
+
+      $('step-mfa').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        showError('');
+        $('pa-mfa-btn').disabled = true;
+        try {
+          const { ok, data } = await post('/api/platform/auth/verify-mfa', { challenge_token: challenge, code: $('pa-code').value.trim() });
+          if (!ok || !data.success) {
+            $('pa-code').value = '';
+            return showError(data.error || 'Verification failed.');
+          }
+          localStorage.setItem('townside_token', data.token);
+          localStorage.setItem('townside_user', JSON.stringify(data.user));
+          window.location.replace('/admin/');
+        } catch (_) {
+          showError('Network error. Please try again.');
+        } finally {
+          $('pa-mfa-btn').disabled = false;
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

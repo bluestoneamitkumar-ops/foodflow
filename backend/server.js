@@ -65,7 +65,8 @@ const { setupUPIRoutes } = require('./upi_routes');
 
 const app = express();
 app.disable('x-powered-by');
-app.set('trust proxy', 1);
+// Number of reverse proxies in front of Node (nginx = 1). Set TRUST_PROXY=0 when exposed directly.
+app.set('trust proxy', process.env.TRUST_PROXY !== undefined ? Number(process.env.TRUST_PROXY) : 1);
 const PORT = process.env.PORT || 5000;
 const DB_NAME = process.env.CAFE_DB_NAME || 'cafe.db';
 const DB_PATH = path.isAbsolute(DB_NAME) ? DB_NAME : path.join(__dirname, DB_NAME);
@@ -276,6 +277,9 @@ app.use('/api/theme', createThemeRouter(db, broadcast, auditLog));
 // ── Real WhatsApp OTP & Modern Auth System ──
 setupAuthRoutes(app, db, waGateway, broadcast, auditLog);
 
+// ── FoodFlow Platform Super Admin (separate account, email + password + mandatory TOTP MFA) ──
+require('./platform_admin').setupPlatformAdminRoutes(app, db, auditLog);
+
 // ── Customer accounts (PIN login/registration, order history) ──
 customerAuthHelpers = setupCustomerAuthRoutes(app, db, auditLog);
 
@@ -439,11 +443,13 @@ app.post('/api/auth/set-dynamic-passcode', security.requireAuth, (req, res) => {
   let newPin = passcode ? String(passcode).trim() : '';
 
   if (generate_random) {
-    newPin = String(crypto.randomInt(1000, 10000));
+    do { newPin = String(crypto.randomInt(100000, 1000000)); } while (security.validatePasscode(newPin));
   }
 
-  if (!newPin || newPin.length < 4) {
-    return res.status(400).json({ error: 'Passcode must be at least 4 digits' });
+  const pinProblem = security.validatePasscode(newPin);
+  if (pinProblem) return res.status(400).json({ error: pinProblem });
+  if (target !== 'staff' && !(req.authUser.is_super_admin || req.authUser.role === 'owner')) {
+    return res.status(403).json({ error: 'Only the business owner can change the master passcode.' });
   }
 
   const hashedPin = security.hashSecret(newPin);
@@ -455,7 +461,7 @@ app.post('/api/auth/set-dynamic-passcode', security.requireAuth, (req, res) => {
     return res.json({ success: true, staff_name: st.name, ...(generate_random ? { generated: true } : {}) });
   } else {
     updateCafeSettings(cafeId, { manager_passcode_hash: hashedPin, manager_passcode: '[HASHED]' });
-    try { db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]' WHERE id = ?").run(hashedPin, cafeId); } catch (_) {}
+    try { db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]', passcode_reset_required = 0 WHERE id = ?").run(hashedPin, cafeId); } catch (_) {}
     auditLog(req.authUser?.id || actor_id, req.authUser?.name || actor_name, 'set_master_passcode', 'security', 1, null, { target: 'master', cafe_id: cafeId }, `Dynamic Master Passcode updated for ${cafeId}`, 'Owner (Admin)');
     return res.json({ success: true, updated_for: 'Owner / Master PIN' });
   }
@@ -479,11 +485,15 @@ app.post('/api/auth/transfer-rights', security.requireAuth, (req, res) => {
   };
   if (new_passcode && new_passcode.trim()) {
     const cleanNew = new_passcode.trim();
-    if (cleanNew.length < 4) return res.status(400).json({ error: 'New passcode must be at least 4 characters' });
+    const pinProblem = security.validatePasscode(cleanNew);
+    if (pinProblem) return res.status(400).json({ error: pinProblem });
+    if (!(req.authUser.is_super_admin || req.authUser.role === 'owner')) {
+      return res.status(403).json({ error: 'Only the business owner can change the master passcode.' });
+    }
     const hashed = security.hashSecret(cleanNew);
     patch.manager_passcode_hash = hashed;
     patch.manager_passcode = '[HASHED]';
-    try { db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]' WHERE id = ?").run(hashed, cafeId); } catch (_) { }
+    try { db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]', passcode_reset_required = 0 WHERE id = ?").run(hashed, cafeId); } catch (_) { }
   }
   updateCafeSettings(cafeId, patch);
 
@@ -1000,7 +1010,7 @@ app.put('/api/settings', security.requireAuth, (req, res) => {
     const hashed = security.hashSecret(cleanPin);
     patch.manager_passcode_hash = hashed;
     patch.manager_passcode = '[HASHED]';
-    try { db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]' WHERE id = ?").run(hashed, cafeId); } catch (_) { }
+    try { db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]', passcode_reset_required = 0 WHERE id = ?").run(hashed, cafeId); } catch (_) { }
   }
   if (passcode_enabled !== undefined) patch.passcode_enabled = passcode_enabled ? 1 : 0;
   if (passcode_delegated_to) patch.passcode_delegated_to = Number(passcode_delegated_to);
@@ -1044,8 +1054,10 @@ app.post('/api/auth/change-passcode', security.requireAuth, (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { new_passcode, target = 'master', staff_id, actor_name, actor_id } = req.body;
   const pin = new_passcode ? String(new_passcode).trim() : '';
-  if (!pin || pin.length < 4) {
-    return res.status(400).json({ error: 'Passcode must be at least 4 digits' });
+  const pinProblem = security.validatePasscode(pin);
+  if (pinProblem) return res.status(400).json({ error: pinProblem });
+  if (target !== 'staff' && !(req.authUser.is_super_admin || req.authUser.role === 'owner')) {
+    return res.status(403).json({ error: 'Only the business owner can change the master passcode.' });
   }
 
   const hashedPin = security.hashSecret(pin);
@@ -1057,7 +1069,7 @@ app.post('/api/auth/change-passcode', security.requireAuth, (req, res) => {
     return res.json({ success: true, staff_name: st.name });
   } else {
     updateCafeSettings(cafeId, { manager_passcode_hash: hashedPin, manager_passcode: '[HASHED]' });
-    try { db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]' WHERE id = ?").run(hashedPin, cafeId); } catch (_) {}
+    try { db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]', passcode_reset_required = 0 WHERE id = ?").run(hashedPin, cafeId); } catch (_) {}
     auditLog(req.authUser?.id || actor_id, req.authUser?.name || actor_name || 'Owner', 'CHANGE_PASSCODE', 'security', 1, { passcode: '****' }, { passcode: '****' }, `Master Passcode updated for ${cafeId}`, 'Master Security PIN');
     broadcast('passcode_updated', { cafe_id: cafeId });
     return res.json({ success: true, updated_for: 'Owner / Master PIN' });
@@ -9687,7 +9699,7 @@ app.post('/api/whatsapp-gateway/connect', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     if (scope === 'system') {
       const sess = getAuthSessionFromRequest(req);
-      const isSuper = sess && (String(sess.user_phone).slice(-10) === '7696639192' || sess.role === 'superadmin');
+      const isSuper = !!(req.authUser && req.authUser.is_super_admin);
       if (!isSuper) return res.status(403).json({ error: 'Platform Auth WhatsApp controls are restricted to SuperAdmin.' });
       const gw = waGateway.getSystemGateway();
       await gw.init(true);
@@ -9709,7 +9721,7 @@ app.post('/api/whatsapp-gateway/pairing-code', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
 
     const sess = getAuthSessionFromRequest(req);
-    const isSuper = !!(sess && (String(sess.user_phone).slice(-10) === '7696639192' || sess.role === 'superadmin'));
+    const isSuper = !!(req.authUser && req.authUser.is_super_admin);
     const isCafeAdmin = !!(sess && (isSuper || !sess.cafe_id || sess.cafe_id === cafeId));
 
     if (scope === 'system') {
@@ -9733,7 +9745,7 @@ app.post('/api/whatsapp-gateway/logout', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     if (scope === 'system') {
       const sess = getAuthSessionFromRequest(req);
-      const isSuper = sess && (String(sess.user_phone).slice(-10) === '7696639192' || sess.role === 'superadmin');
+      const isSuper = !!(req.authUser && req.authUser.is_super_admin);
       if (!isSuper) return res.status(403).json({ error: 'Platform Auth WhatsApp controls are restricted to SuperAdmin.' });
       const result = await waGateway.getSystemGateway().logout();
       return res.json(result);
@@ -10159,7 +10171,7 @@ app.post('/api/whatsapp-gateway/test-bot', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const { phone, keyword } = req.body || {};
     const s = getCafeSettings(cafeId);
-    const testPhone = phone || s.cafe_phone || '7696639192';
+    const testPhone = phone || s.cafe_phone || '';
     const testKw = (keyword || 'menu').trim();
     const cafeName = s.cafe_name || 'Townside Cafe';
     const menuUrl = s.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
