@@ -740,10 +740,10 @@ async function checkAdminGatewayStatus() {
       if (data.qr && qrImg) {
         qrImg.src = data.qr;
       } else {
-        fetch(`${API}/auth/request-qr`, { method: 'POST' })
-          .then(r => r.json())
-          .then(d => { if (d.qr && qrImg) qrImg.src = d.qr; })
-          .catch(() => {});
+        // WhatsApp OTP sender is offline and only a Super Admin may link it: steer to passcode login.
+        if (qrBox) qrBox.style.display = 'none';
+        if (typeof switchAdminAuthTab === 'function') switchAdminAuthTab('pin');
+        if (typeof showAdminLoginError === 'function') showAdminLoginError('WhatsApp OTP login is temporarily offline. Please sign in with your Master Passcode.');
       }
     }
   } catch (err) {

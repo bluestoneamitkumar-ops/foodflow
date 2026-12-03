@@ -5,12 +5,13 @@
     "start": "node backend/server.js",
     "admin": "node backend/server.js",
     "menu-static": "node server.js",
-    "test": "node scripts/test_foodflow_auth.js && node scripts/test_phase0_security.js && node scripts/test_saas_full.js && node backend/phase8_test.js",
+    "test": "node scripts/test_foodflow_auth.js && node scripts/test_phase0_security.js && node scripts/test_saas_full.js && node backend/phase8_test.js && node scripts/e2e_townside.js",
     "test:auth": "node scripts/test_foodflow_auth.js",
     "test:security": "node scripts/test_phase0_security.js",
     "test:saas": "node scripts/test_saas_full.js",
     "test:finance": "node backend/phase8_test.js",
-    "create-super-admin": "node scripts/create_super_admin.js"
+    "create-super-admin": "node scripts/create_super_admin.js",
+    "test:e2e": "node scripts/e2e_townside.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.0-rc14",
@@ -26,5 +27,8 @@
   "private": true,
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "playwright": "^1.65.2"
   }
 }

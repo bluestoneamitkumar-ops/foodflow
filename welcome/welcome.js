@@ -329,14 +329,10 @@ function showQRState(qrDataUrl, pairingCode = null) {
 
   if (qrDataUrl && qrImg) {
     qrImg.src = qrDataUrl;
-  } else {
-    // Request fresh QR from server
-    fetch(`${API}/auth/request-qr`, { method: 'POST' })
-      .then(r => r.json())
-      .then(d => {
-        if (d.qr && qrImg) qrImg.src = d.qr;
-      })
-      .catch(() => { });
+  } else if (qrImg) {
+    // Linking the WhatsApp sender is a Super Admin task; owners use passcode login meanwhile.
+    qrImg.removeAttribute('src');
+    qrImg.alt = 'WhatsApp OTP offline - use Master Passcode';
   }
 }
 

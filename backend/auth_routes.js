@@ -98,7 +98,8 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
     try {
       const gw = waGateway.getWhatsAppStatus();
       const isSuper = !!(req.authUser && req.authUser.is_super_admin);
-      const allowBootstrapPairing = !gw.connected && !gw.hasAuth;
+      // Linking QR / pairing codes are only ever shown to a signed-in Super Admin.
+      const allowBootstrapPairing = false;
       res.json({
         connected: !!gw.connected,
         status: gw.status || 'disconnected',
@@ -174,7 +175,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
   });
 
   // 2. Request QR Code / Trigger Pairing
-  app.post('/api/auth/request-qr', async (req, res) => {
+  app.post('/api/auth/request-qr', security.requireSuperAdmin, async (req, res) => {
     try {
       const gw = waGateway.getWhatsAppStatus();
       if (gw.connected) {
