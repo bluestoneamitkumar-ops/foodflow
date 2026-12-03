@@ -29,7 +29,7 @@ function req(method, p, token) {
     const r = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, headers: token ? { Authorization: `Bearer ${token}` } : {}, timeout: 20000 }, (res) => {
       const chunks = [];
       res.on('data', c => chunks.push(c));
-      res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(chunks).toString('utf8').slice(0, 300) }));
+      res.on('end', () => { const full = Buffer.concat(chunks).toString('utf8'); resolve({ status: res.statusCode, text: full.slice(0, 300), full }); });
     });
     r.on('timeout', () => { r.destroy(); resolve({ status: 0, text: 'timeout' }); });
     r.on('error', (e) => resolve({ status: 0, text: e.message }));
@@ -68,7 +68,13 @@ async function main() {
   const src = new Database(path.join(DATA_ROOT, 'backend', 'cafe.db'), { readonly: true });
   await src.backup(TMP_DB);
   src.close();
-  { const pre = new Database(TMP_DB); pre.prepare("UPDATE cafes SET manager_passcode = ? WHERE id = 'townside'").run(PIN); pre.close(); }
+  const asBeta = argv.includes('--beta');
+  {
+    const pre = new Database(TMP_DB);
+    pre.prepare("UPDATE cafes SET manager_passcode = ? WHERE id = 'townside'").run(PIN);
+    if (asBeta) pre.prepare("INSERT INTO cafes (id, slug, name, status, phone, manager_passcode) VALUES ('cafe-beta', 'cafe-beta', 'Cafe Beta', 'active', '9000000002', ?)").run(PIN);
+    pre.close();
+  }
 
   const child = spawn(process.execPath, [path.join(ROOT, 'backend', 'server.js')], {
     cwd: ROOT,
@@ -81,11 +87,13 @@ async function main() {
   const results = [];
   try {
     for (let i = 0; i < 80; i++) { if ((await req('GET', '/api/public/cafe-info')).status === 200) break; await new Promise(r => setTimeout(r, 250)); }
-    const login = await postJson('/api/auth/verify-master-passcode', { phone: '7696639192', passcode: PIN });
+    const login = await postJson('/api/auth/verify-master-passcode', { phone: asBeta ? '9000000002' : '7696639192', passcode: PIN });
     if (!login.token) throw new Error('login failed: ' + JSON.stringify(login).slice(0, 200));
     for (const p of collectRoutes()) {
       const r = await req('GET', p, login.token);
-      results.push({ path: p, status: r.status, body: r.status >= 500 || r.status === 0 ? r.text : undefined });
+      // Another business must never see Townside's identifying data
+      const leak = asBeta && r.status === 200 && /Townside|7696639192|okhdfcbank|Bhanguri/i.test(r.full || '') ? (r.full.match(/.{0,60}(Townside|7696639192|okhdfcbank|Bhanguri).{0,60}/i) || [''])[0] : undefined;
+      results.push({ path: p, status: r.status, body: r.status >= 500 || r.status === 0 ? r.text : undefined, leak });
     }
   } finally {
     child.kill();
@@ -93,12 +101,14 @@ async function main() {
     try { fs.unlinkSync(TMP_DB); } catch (_) { }
   }
   const errors = results.filter(r => r.status >= 500 || r.status === 0);
+  const leaks = results.filter(r => r.leak);
   const guardWarnings = [...new Set((logs.match(/\[tenantGuard\][^\n]*/g) || []))];
   const out = { root: ROOT, total: results.length, byStatus: results.reduce((a, r) => (a[r.status] = (a[r.status] || 0) + 1, a), {}), errors, guardWarnings, results };
   if (opt('json')) fs.writeFileSync(opt('json'), JSON.stringify(out, null, 2));
   console.log(`Smoke crawl of ${results.length} GET endpoints:`, JSON.stringify(out.byStatus));
   for (const e of errors) console.log(`  5xx ${e.status} ${e.path} :: ${e.body}`);
   for (const w of guardWarnings) console.log('  ' + w);
+  for (const l of leaks) console.log(`  LEAK ${l.path} :: ${l.leak}`);
   process.exit(errors.length ? 1 : 0);
 }
 main().catch(e => { console.error(e); process.exit(1); });

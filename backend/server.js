@@ -233,6 +233,11 @@ try {
   db.prepare('ALTER TABLE settings ADD COLUMN whatsapp_birthday_message TEXT DEFAULT ""').run();
 } catch (_) { }
 
+// Display name of the business for the current request (used in AI prompts, templates, receipts)
+function tenantBrandName(cafeId) {
+  try { return getCafeSettings(cafeId || getActiveCafeId('townside')).cafe_name || 'Our Cafe'; } catch (_) { return 'Our Cafe'; }
+}
+
 // ── Audit Log Helper ──
 function auditLog(actorId, actorName, action, entityType, entityId, oldValues, newValues, changesSummary, entityName) {
   try {
@@ -724,7 +729,7 @@ app.post('/api/whatsapp-gateway/share-social', async (req, res) => {
       (post.description ? `\n${post.description}\n` : '') +
       `\n👉 *View Now:* ${post.url}\n\n` +
       `📍 Follow us for daily updates & specials!\n` +
-      `❤️ ${s.cafe_name || 'Townside Cafe'}`;
+      `❤️ ${s.cafe_name || 'Our Cafe'}`;
 
     if (phone) {
       await waGateway.sendCafeTextMessage(cafeId, phone, msg);
@@ -780,7 +785,7 @@ app.get('/api/public/cafe-info', (req, res) => {
   res.json({
     id: cafeId,
     slug: c?.slug || cafeId,
-    cafe_name: s?.cafe_name || c?.name || 'Townside Cafe',
+    cafe_name: s?.cafe_name || c?.name || 'Our Cafe',
     cafe_tagline: s?.cafe_tagline || c?.tagline || 'Sip · Bite · Vibe',
     cafe_food_type: s?.cafe_food_type || c?.food_type || '100% Pure Vegetarian',
     cafe_logo: s?.cafe_logo || c?.logo || '/logo.png',
@@ -910,7 +915,7 @@ app.post('/api/rider/apply', (req, res) => {
         .run(cafeId, name, 'Delivery Rider', `${phone}@rider.townside`, phone, salary, new Date().toISOString().slice(0, 10), 'active', addressField, `UID:${aadhar}`, emergencyField, hashedPin);
       staffId = info.lastInsertRowid;
     }
-    const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId) || { id: cafeId, name: 'Townside Cafe' };
+    const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId) || { id: cafeId, name: cafeId };
     const sess = security.createSessionRecord(db, {
       user: { id: staffId + 1000, staff_id: staffId, name, phone, role: 'rider', cafe_id: cafeId, cafe_name: cafeRow.name },
       cafe: cafeRow,
@@ -954,7 +959,7 @@ app.post('/api/rider/login', (req, res) => {
     if ((rider.address || '').startsWith('KYC:')) {
       try { kyc = JSON.parse(rider.address.slice(4)); } catch (_) { }
     }
-    const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId) || { id: cafeId, name: 'Townside Cafe' };
+    const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId) || { id: cafeId, name: cafeId };
     const sess = security.createSessionRecord(db, {
       user: { id: rider.id + 1000, staff_id: rider.id, name: rider.name, phone, role: 'rider', cafe_id: cafeId, cafe_name: cafeRow.name },
       cafe: cafeRow,
@@ -1696,14 +1701,14 @@ app.get('/api/public/theme', (req, res) => {
   }
   res.json({
     cafe_id: cafeId,
-    cafe_name: s?.cafe_name || 'Townside Cafe',
+    cafe_name: s?.cafe_name || 'Our Cafe',
     cafe_tagline: s?.cafe_tagline || 'Sip · Bite · Vibe',
     cafe_food_type: s?.cafe_food_type || '100% Pure Vegetarian',
     cafe_logo: s?.cafe_logo || '/logo.png',
     cafe_phone: s?.cafe_phone || '',
     cafe_address: s?.cafe_address || '',
     active_theme: s?.active_theme || 'classic',
-    theme_greeting: s?.theme_greeting || `✦ Welcome to ${s?.cafe_name || 'Townside Cafe'}! ✦`,
+    theme_greeting: s?.theme_greeting || `✦ Welcome to ${s?.cafe_name || 'Our Cafe'}! ✦`,
     theme_banner_active: s?.theme_banner_active !== 0 ? 1 : 0,
     theme_banner_text: s?.theme_banner_text || '',
     theme_animation_code: s?.theme_animation_code || '',
@@ -2077,7 +2082,7 @@ app.get('/api/settings/ai-theme', (req, res) => {
   }
   res.json({
     active_theme: s?.active_theme || 'classic',
-    theme_greeting: s?.theme_greeting || `✦ Welcome to ${s?.cafe_name || 'Townside Cafe'} — Sip · Bite · Vibe ✦`,
+    theme_greeting: s?.theme_greeting || `✦ Welcome to ${s?.cafe_name || 'Our Cafe'} — Sip · Bite · Vibe ✦`,
     theme_banner_active: s?.theme_banner_active ? 1 : 0,
     theme_banner_text: s?.theme_banner_text || '',
     theme_config: parsedConfig,
@@ -2173,7 +2178,7 @@ app.post('/api/ai/assistant', async (req, res) => {
     let aiMode = 'smart_engine';
     let generatedTheme = null;
 
-    const themeSystemInstruction = `You are an Elite Luxury Visual Art Director & Theme Stylist for Townside Cafe (100% Pure Vegetarian Cafe).
+    const themeSystemInstruction = `You are an Elite Luxury Visual Art Director & Theme Stylist for ${tenantBrandName()}.
 The owner wants a complete visual festival/marketing theme for their customer digital menu based on: "${prompt}".
 CRITICAL AESTHETIC RULES:
 1. STRICTLY NO cheap WhatsApp or desi emoji characters (like 🪔, 🎉, etc.) in titles or badges.
@@ -2234,7 +2239,7 @@ CRITICAL AESTHETIC RULES:
   const menuSample = menuRows.slice(0, 40).map(m => `ID:${m.id} | "${m.name}" | MRP:₹${m.price} | Cost:₹${m.cost}`).join('\n');
   const customNotes = settings?.ai_custom_system_prompt ? `\nOwner Instructions: ${settings.ai_custom_system_prompt}` : '';
 
-  const offerSystemInstruction = `You are the AI Chef & Profit Engineer for Townside Cafe (100% Pure Vegetarian).
+  const offerSystemInstruction = `You are the AI Chef & Profit Engineer for ${tenantBrandName()}.
 The owner is asking you to create or optimize a combo deal, festival offer, or marketing promotion.
 User Prompt: "${prompt}"
 Active Festival Theme: "${currentTheme}"${customNotes}
@@ -3028,7 +3033,7 @@ app.post('/api/whatsapp/bill-link', (req, res) => {
   const total = Number(order.total).toFixed(2);
   const paymentStatus = (order.payment_status || 'paid').toUpperCase() + ' ✅';
 
-  let msg = `🧾 *${settings.cafe_name || 'Townside Cafe'} — Bill Receipt ${orderNo}*\n`;
+  let msg = `🧾 *${settings.cafe_name || 'Our Cafe'} — Bill Receipt ${orderNo}*\n`;
   msg += `👤 Customer: ${order.customer_name || 'Valued Guest'}\n`;
   msg += `🍽️ Order: ${orderType} ${tableInfo}\n`;
   msg += `💰 *Grand Total: ₹${total}* (${paymentStatus})\n`;
@@ -3058,7 +3063,7 @@ app.post('/api/whatsapp/birthday-link', (req, res) => {
   const cafeId = getActiveCafeId('townside');
   const { customer_name, phone, treat_name } = req.body;
   const settings = getCafeSettings(cafeId);
-  const cafeName = settings.cafe_name || 'Townside Cafe';
+  const cafeName = settings.cafe_name || 'Our Cafe';
   const menuUrl = settings.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
 
   const cleanPhone = (phone || '').replace(/[^0-9]/g, '');
@@ -3097,7 +3102,7 @@ app.get('/api/settings/layout-customizer', (req, res) => {
     font_config: (() => { try { return JSON.parse(s?.font_config || '{}'); } catch (e) { return {}; } })(),
     show_testimonials: s?.show_testimonials !== 0,
     show_birthdays: s?.show_birthdays !== 0,
-    theme_greeting: s?.theme_greeting || `✦ Welcome to ${s?.cafe_name || 'Townside Cafe'} ✦`,
+    theme_greeting: s?.theme_greeting || `✦ Welcome to ${s?.cafe_name || 'Our Cafe'} ✦`,
     theme_banner_active: s?.theme_banner_active !== 0,
     theme_banner_text: s?.theme_banner_text || ''
   });
@@ -4210,7 +4215,7 @@ async function dispatchPostPaymentCustomerNotifications(orderId) {
     if (dispatchedCustomerSlipOrders.has(order.id)) return false;
 
     const settings = getCafeSettings(cafeId);
-    const cafeN = settings.cafe_name || 'Townside Cafe';
+    const cafeN = settings.cafe_name || 'Our Cafe';
     const items = enrichOrderItems(order.id);
     const custName = order.customer_name || 'Valued Guest';
     const finalTotal = Number(order.total || 0);
@@ -4870,7 +4875,7 @@ app.post('/api/customers', (req, res) => {
           if (waGateway && waGateway.isCafeOpsConnected(cafeId)) {
             const s = getCafeSettings(cafeId);
             if (s.whatsapp_auto_greeting !== 0) {
-              const cafeN = s.cafe_name || 'Townside Cafe';
+              const cafeN = s.cafe_name || 'Our Cafe';
               const mUrl = s.whatsapp_menu_url || (cafeId === 'townside' ? 'https://townsidecafe.in/' : `https://townsidecafe.in/Menu/?cafe=${encodeURIComponent(cafeId)}`);
               const cleanP = phone.replace(/\D/g, '').slice(-10);
               const customMsg = s.whatsapp_greeting_message;
@@ -5694,7 +5699,7 @@ app.post('/api/ai/create-smart-combo', async (req, res) => {
     try {
       const apiKey = geminiService.getApiKey();
       if (apiKey && apiKey.length > 10) {
-        const sysPrompt = `You are the Executive Combo & Financial Margin Engineer for Townside Cafe, an gourmet 100% pure veg cafe.
+        const sysPrompt = `You are the Executive Combo & Financial Margin Engineer for ${tenantBrandName()}, an gourmet 100% pure veg cafe.
 The cafe owner or cashier has given a natural language prompt in Hindi, English, or Hinglish:
 "${prompt.trim()}"
 
@@ -5829,7 +5834,7 @@ Your task:
 
       const titleWords = prompt.slice(0, 35).replace(/[^\w\s\u0900-\u097F]/gi, '').trim();
       generatedCombo = {
-        name: titleWords ? `Townside Special: ${titleWords}` : 'Townside Super Value Feast',
+        name: titleWords ? `${tenantBrandName()} Special: ${titleWords}` : `${tenantBrandName()} Super Value Feast`,
         category: cat,
         festival_tag: lower.includes('diwali') ? 'diwali' : (lower.includes('holi') ? 'holi' : 'special'),
         description: `Handcrafted gourmet combo featuring ${matched.map(m => m.name).join(' + ')}. 100% Pure Vegetarian deliciousness!`,
@@ -5968,7 +5973,7 @@ app.get('/api/ai/master-combos-prompt', (req, res) => {
 
     const dishesFormatted = dishes.map(d => `- ${d.name} [Category: ${d.category_name || 'Dish'}, Selling Price: ₹${d.price}, Recipe Cost: ₹${d.cost}]`).join('\n');
 
-    const promptText = `Act as the Chief Culinary & Commercial Profitability Officer for Townside Cafe (100% Pure Vegetarian Cafe in Pathankot / Dalhousie Road).
+    const promptText = `Act as the Chief Culinary & Commercial Profitability Officer for ${tenantBrandName()}.
 
 Below is our entire active menu catalog with current selling prices (MRP) and verified recipe food costs:
 ==============================
@@ -6185,8 +6190,8 @@ app.post('/api/ai/generate-theme', async (req, res) => {
     try {
       const apiKey = geminiService.getApiKey(cafeId);
       if (apiKey && apiKey.length > 10) {
-        const sysPrompt = `You are the Lead Digital Brand Architect for Townside Cafe.
-Generate a complete, production-ready Theme Bundle for Townside Cafe Digital Menu conforming strictly to Townside Theme Schema v2.
+        const sysPrompt = `You are the Lead Digital Brand Architect for ${tenantBrandName()}.
+Generate a complete, production-ready Theme Bundle for ${tenantBrandName()} Digital Menu conforming strictly to FoodFlow Theme Schema v2.
 User Request / Concept: "${prompt.trim()}"
 
 Rules:
@@ -6232,7 +6237,7 @@ Rules:
     // 2. High-Accuracy Fallback Engine (Guarantees zero invalid JSON error)
     if (!generatedTheme || !generatedTheme.palette) {
       const pLower = prompt.toLowerCase();
-      let themeName = 'Townside Special Signature Theme';
+      let themeName = `${tenantBrandName()} Signature Theme`;
       let bgDark = '#07170e';
       let bgMid = '#0d2918';
       let bgLight = '#143a22';
@@ -6280,7 +6285,7 @@ Rules:
         "$schema": "https://townsidecafe.in/schemas/theme-v2.json",
         "name": themeName,
         "version": "2.0.0",
-        "author": actor_name || "Townside Creative Studio",
+        "author": actor_name || "FoodFlow Creative Studio",
         "description": `Custom AI-crafted atmosphere generated from prompt: "${prompt.trim()}"`,
         "palette": {
           "bg_dark": bgDark,
@@ -6311,7 +6316,7 @@ Rules:
           "backdrop_blur": "16px",
           "border_bottom": "1px solid rgba(245, 200, 66, 0.22)",
           "ticker_active": true,
-          "ticker_text": `Welcome to Townside Cafe — ${themeName} Live Specials!`,
+          "ticker_text": `Welcome to ${tenantBrandName()} — ${themeName} Live Specials!`,
           "ticker_bg": "linear-gradient(90deg, #0A2114, #153e26 50%, #0A2114)",
           "ticker_color": "#FFE69A"
         },
@@ -6320,7 +6325,7 @@ Rules:
           "overlay_gradient": "radial-gradient(circle at 50% 45%, rgba(245,200,66,0.18) 0%, rgba(13,41,24,0.65) 60%, rgba(7,23,14,0.95) 100%)",
           "height_desktop": "540px",
           "height_mobile": "420px",
-          "headline": "Townside Cafe",
+          "headline": tenantBrandName(),
           "tagline": "Sip · Bite · Vibe | 100% Pure Vegetarian",
           "address_badge": "Bhanguri Mor, Dalhousie Road, Nalloh",
           "call_phone": "7696639192",
@@ -6912,7 +6917,7 @@ app.post('/api/ai/analyze-combo-pricing', async (req, res) => {
     try {
       if (typeof geminiService !== 'undefined') {
         const geminiPrompt = `
-You are Townside Cafe's Senior Restaurant Revenue & Financial Food Costing AI.
+You are ${tenantBrandName()}'s Senior Restaurant Revenue & Financial Food Costing AI.
 Analyze this combo offer:
 Combo: "${combo.name}"
 Items Included: ${JSON.stringify(itemsDetails)}
@@ -8118,7 +8123,7 @@ function generateHeuristicThemeConfig(keyword) {
       announcement: {
         enabled: true,
         badge: badge,
-        text: `Welcome to Townside Cafe! Celebrate ${cleanName} with Fresh Gourmet Pizzas, Coolers & Special Combos!`,
+        text: `Welcome to ${tenantBrandName()}! Celebrate ${cleanName} with Fresh Gourmet Pizzas, Coolers & Special Combos!`,
         animation: anim,
         ctaText: 'Explore Combos ➔',
         ctaTarget: 'combos',
@@ -8148,7 +8153,7 @@ app.post('/api/themes/generate-by-keyword', async (req, res) => {
 
     if (geminiKey && geminiKey.length > 10) {
       try {
-        const prompt = `Generate a luxury restaurant digital menu festival theme for "Townside Cafe" based on the theme keyword: "${kw}".
+        const prompt = `Generate a luxury restaurant digital menu festival theme for "${tenantBrandName()}" based on the theme keyword: "${kw}".
 Return ONLY a valid JSON object matching this structure:
 {
   "name": "Display Title (e.g. Royal Rajputana Saffron)",
@@ -8165,7 +8170,7 @@ Return ONLY a valid JSON object matching this structure:
   "glow": "20px",
   "particle_mode": "bokeh" or "golden_lanterns" or "gulal" or "snowfall" or "fireworks" or "none",
   "badge": "★ SHORT UPPERCASE BADGE",
-  "greeting": "Warm greeting line mentioning Townside Cafe. DO NOT use the word artisan!",
+  "greeting": "Warm greeting line mentioning ${tenantBrandName()}. DO NOT use the word artisan!",
   "animation": "marquee_shimmer" or "pulsing_badge" or "golden_glow" or "ticker_smooth"
 }`;
 
@@ -8186,7 +8191,7 @@ Return ONLY a valid JSON object matching this structure:
           if (jsonMatch) {
             const parsed = JSON.parse(jsonMatch[0]);
             // Ensure no "artisan"
-            const cleanGreeting = (parsed.greeting || `Welcome to Townside Cafe! Celebrate ${kw} with Fresh Gourmet Pizzas & Specials!`).replace(/artisan/gi, 'Gourmet');
+            const cleanGreeting = (parsed.greeting || `Welcome to ${tenantBrandName()}! Celebrate ${kw} with Fresh Gourmet Pizzas & Specials!`).replace(/artisan/gi, 'Gourmet');
             const cleanName = (parsed.name || kw).replace(/artisan/gi, 'Gourmet');
             const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Date.now().toString(36);
 
@@ -8297,7 +8302,7 @@ app.post('/api/themes/:id/apply', (req, res) => {
     let cfg = {};
     try { cfg = JSON.parse(theme.config); } catch (_) { }
 
-    const greeting = cfg.announcement?.text || `Welcome to ${s?.cafe_name || 'Townside Cafe'}! Celebrate ${theme.name}!`;
+    const greeting = cfg.announcement?.text || `Welcome to ${s?.cafe_name || 'Our Cafe'}! Celebrate ${theme.name}!`;
     const bannerBadge = cfg.announcement?.badge || '★ SPECIAL OFFER';
     const bannerText = greeting;
     const animCode = cfg.custom_css || '';
@@ -8818,7 +8823,7 @@ function runFestivalSchedulerTick() {
           }
           updateCafeSettings(activeCafe, {
             active_theme: 'classic',
-            theme_banner_text: mergedConfig?.announcement?.text || `Welcome to ${currentSettings?.cafe_name || 'Townside Cafe'}`,
+            theme_banner_text: mergedConfig?.announcement?.text || `Welcome to ${currentSettings?.cafe_name || 'Our Cafe'}`,
             theme_banner_active: 1,
             theme_config: JSON.stringify(mergedConfig)
           });
@@ -9439,7 +9444,7 @@ app.post('/api/whatsapp-gateway/generate-ai-template', async (req, res) => {
 
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const menuUrl = s.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
 
     let aiResult = null;
@@ -9779,7 +9784,7 @@ app.post('/api/whatsapp-gateway/birthday-check', async (req, res) => {
   try {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
 
     if (req.body && req.body.phone) {
       const cleanPhone = String(req.body.phone).replace(/\D/g, '').slice(-10);
@@ -9809,7 +9814,7 @@ app.post('/api/whatsapp-gateway/birthday-check', async (req, res) => {
 });
 
 function buildTextBillReceipt(order, items, settings = {}, baseUrl = 'https://townsidecafe.in') {
-  const cafeName = settings.cafe_name || 'Townside Cafe';
+  const cafeName = settings.cafe_name || 'Our Cafe';
   const orderNo = order.order_number || order.id;
   const itemLines = (items || []).map(it => {
     const lineAmt = Number(it.line_total || (it.price || it.unit_price || 0) * (it.qty || 1)).toFixed(2);
@@ -9855,7 +9860,7 @@ const handleSendBillOrSlip = async (req, res) => {
 
     const items = enrichOrderItems(order.id);
     const settings = getCafeSettings(cafeId);
-    const cafeName = settings.cafe_name || 'Townside Cafe';
+    const cafeName = settings.cafe_name || 'Our Cafe';
     const baseUrl = getPublicBaseUrl(req);
     const slipIdent = order.order_number || order.id;
     const slipTok = security.makeTrackingToken(db, 'slip', slipIdent, cafeId);
@@ -9970,7 +9975,7 @@ app.post('/api/whatsapp-gateway/check-birthdays', async (req, res) => {
 
     const results = [];
     const settings = getCafeSettings(cafeId);
-    const cafeName = settings.cafe_name || 'Townside Cafe';
+    const cafeName = settings.cafe_name || 'Our Cafe';
     const menuUrl = settings.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
 
     for (const cust of customers) {
@@ -10049,7 +10054,7 @@ app.post('/api/whatsapp-gateway/send-menu', async (req, res) => {
     if (!phone) return res.status(400).json({ error: 'Phone number required' });
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const menuUrl = s.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
 
     const menuMsg = `📋 *${cafeName} — Digital Menu & Catalog* ☕\n\n` +
@@ -10072,7 +10077,7 @@ app.post('/api/whatsapp-gateway/send-greeting', async (req, res) => {
     const { phone, customer_name, custom_text } = req.body;
     if (!phone) return res.status(400).json({ error: 'Phone number required' });
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const menuUrl = s.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
 
     const greetingText = custom_text || s.whatsapp_greeting_message ||
@@ -10097,7 +10102,7 @@ app.post('/api/whatsapp-gateway/send-loyalty', async (req, res) => {
     const { phone, customer_name, points_added, order_number } = req.body;
     if (!phone) return res.status(400).json({ error: 'Phone number required' });
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
 
     const cleanP = phone.replace(/\D/g, '').slice(-10);
     const cust = db.prepare('SELECT id, name, loyalty_points FROM customers WHERE cafe_id = ? AND phone LIKE ?').get(cafeId, `%${cleanP}%`);
@@ -10124,7 +10129,7 @@ app.post('/api/whatsapp-gateway/send-feedback', async (req, res) => {
     const { phone, customer_name } = req.body;
     if (!phone) return res.status(400).json({ error: 'Phone number required' });
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const reviewLink = s.google_review_url || (cafeId === 'townside' ? 'https://g.page/r/townsidecafe/review' : '');
 
     const fbMsg = `⭐ *How was your dining experience at ${cafeName}?* 💬\n\n` +
@@ -10147,7 +10152,7 @@ app.post('/api/whatsapp-gateway/send-feedback-request', async (req, res) => {
     const { phone, customer_name, order_number } = req.body;
     if (!phone) return res.status(400).json({ error: 'Phone number required' });
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const reviewLink = s.google_review_url || (cafeId === 'townside' ? 'https://g.page/r/townsidecafe/review' : '');
 
     const fbMsg = `⭐ *How was your dining experience at ${cafeName}?* 💬\n\n` +
@@ -10173,7 +10178,7 @@ app.post('/api/whatsapp-gateway/test-bot', async (req, res) => {
     const s = getCafeSettings(cafeId);
     const testPhone = phone || s.cafe_phone || '';
     const testKw = (keyword || 'menu').trim();
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const menuUrl = s.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
 
     let reply = `🤖 *${cafeName} 24x7 Auto-Responder Bot Test* ☕✨\n\n` +
@@ -10198,7 +10203,7 @@ app.post('/api/whatsapp/format-dispatch', (req, res) => {
     if (!order) return res.status(400).json({ error: 'Order data required' });
 
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const chefPhone = s.chef_whatsapp || '';
 
     const displayOrderNo = orderNumber || order.order_number || 'NEW';
@@ -11057,7 +11062,7 @@ function generateThermalKotSVG(order, items, settings = {}) {
   Y += 20;
   elements.push(svgVectorText('*** SEND TO KITCHEN / BARISTA ***', W / 2, Y, { size: 11, bold: true, align: 'middle', fill: '#000000', maxWidth: 340 }));
   Y += 15;
-  elements.push(svgVectorText(`${settings.cafe_name || 'Townside Cafe'} Kitchen System`, W / 2, Y, { size: 9.5, align: 'middle', fill: '#666666', maxWidth: 340 }));
+  elements.push(svgVectorText(`${settings.cafe_name || 'Our Cafe'} Kitchen System`, W / 2, Y, { size: 9.5, align: 'middle', fill: '#666666', maxWidth: 340 }));
   Y += 25;
 
   return `
@@ -11253,7 +11258,7 @@ server.listen(PORT, () => {
             if (!rawText) return;
 
             const lower = rawText.toLowerCase();
-            const cafeName = s.cafe_name || 'Townside Cafe';
+            const cafeName = s.cafe_name || 'Our Cafe';
             const menuUrl = s.whatsapp_menu_url || (cafeId === 'townside' ? 'https://townsidecafe.in/Menu/' : `https://townsidecafe.in/Menu/?cafe=${encodeURIComponent(cafeId)}`);
             const customerName = name || 'Valued Guest';
             const targetRecipient = jid || phone;
