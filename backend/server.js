@@ -14,6 +14,7 @@ const path = require('path');
 const QRCode = require('qrcode');
 const fs = require('fs');
 const security = require('./security');
+const lockout = require('./lockout');
 let sharp = null;
 try {
   sharp = require('sharp');
@@ -310,15 +311,27 @@ const handleLoginRequest = (req, res) => {
     return res.status(429).json({ error: `Too many login attempts. Retry in ${loginRl.retryAfterSec}s.` });
   }
 
-  const userRow = db.prepare('SELECT id, name, email, password, role, cafe_id FROM users WHERE LOWER(TRIM(email)) = ? OR LOWER(TRIM(name)) = ?').get(rawEmail, rawEmail);
-  if (!userRow || !userRow.password) {
-    return res.status(401).json({ error: 'Invalid credentials. Please verify your email and password.' });
+  // Account-level lockout (in addition to the per-IP limit above)
+  const lockKey = 'login:' + rawEmail;
+  const lockState = lockout.getLockStatus(db, lockKey);
+  if (lockState.locked) {
+    return res.status(423).json({ error: 'Account temporarily locked after repeated failures. Retry in ' + lockState.retryAfterSec + 's.', locked: true });
   }
 
-  const check = security.verifySecret(password, userRow.password);
-  if (!check.valid) {
+  // Email is the identity. A name is accepted only when it is unique across ALL businesses (never guess between tenants).
+  let userRow = db.prepare('SELECT id, name, email, password, role, cafe_id FROM users WHERE LOWER(TRIM(email)) = ?').get(rawEmail);
+  if (!userRow) {
+    const byName = db.prepare('SELECT id, name, email, password, role, cafe_id FROM users WHERE LOWER(TRIM(name)) = ?').all(rawEmail);
+    if (byName.length === 1) userRow = byName[0];
+  }
+  // Always run the hash so unknown accounts take about as long as wrong passwords
+  const check = security.verifySecret(password, userRow && userRow.password ? userRow.password : 'scrypt$00$00');
+  if (!userRow || !userRow.password || !check.valid) {
+    const f = lockout.recordFailure(db, lockKey);
+    if (f.locked) return res.status(423).json({ error: 'Account temporarily locked after repeated failures. Retry in ' + f.retryAfterSec + 's.', locked: true });
     return res.status(401).json({ error: 'Invalid credentials. Please verify your email and password.' });
   }
+  lockout.clearFailures(db, lockKey);
 
   if (check.needsRehash) {
     try { db.prepare('UPDATE users SET password = ? WHERE id = ?').run(security.hashSecret(password), userRow.id); } catch (_) { }
@@ -328,6 +341,9 @@ const handleLoginRequest = (req, res) => {
   const role = String(userRow.role || 'staff').toLowerCase();
   const isSuper = role === 'superadmin';
   const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(userCafeId) || { id: userCafeId, name: userCafeId };
+  if (!isSuper && ['suspended', 'archived', 'deleted'].includes(cafeRow.status)) {
+    return res.status(403).json({ error: 'This business account is not active. Please contact support.' });
+  }
 
   const user = {
     id: userRow.id,
@@ -1686,6 +1702,41 @@ app.get('/api/ai/usage', (req, res) => {
 });
 
 // ── Public Theme & Digital Menu Config ──
+// Festival active today for a business (calendar-driven "auto themes").
+// The shared festival calendar lives in festival_schedules; presets are re-labelled with the business's own name.
+function activeFestivalFor(cafeId) {
+  try {
+    const today = kolkataDateStr();
+    const rows = db.prepare(`SELECT fs.*, t.id AS t_id, t.name AS t_name, t.slug AS t_slug, t.config AS t_config, t.cafe_id AS t_cafe
+      FROM festival_schedules fs JOIN themes t ON t.id = fs.theme_id
+      WHERE fs.enabled = 1 AND (fs.cafe_id = ? OR fs.cafe_id = 'townside') ORDER BY fs.priority DESC, fs.festival_date ASC`).all(cafeId);
+    let best = null;
+    for (const r of rows) {
+      let eff = r.festival_date;
+      if (r.recurring) {
+        const d = new Date(r.festival_date + 'T00:00:00Z');
+        const y = new Date(today + 'T00:00:00Z').getUTCFullYear();
+        // exact-year dates in the calendar win; otherwise carry the month/day into this (or next) year
+        if (daysBetween(eff, today) < -r.days_before || daysBetween(eff, today) > r.days_after) {
+          d.setUTCFullYear(y);
+          eff = kolkataDateStr(d);
+          if (daysBetween(eff, today) > r.days_after) { d.setUTCFullYear(y + 1); eff = kolkataDateStr(d); }
+        }
+      }
+      const diff = daysBetween(eff, today);
+      if (diff >= -r.days_before && diff <= r.days_after) {
+        if (!best || r.priority > best.priority) best = { r, diff, eff };
+      }
+    }
+    if (!best) return null;
+    let cfg = {};
+    try { cfg = JSON.parse(best.r.t_config); } catch (_) { }
+    const themed = themeForTenant({ cafe_id: best.r.t_cafe, name: best.r.t_name, config: JSON.stringify(cfg), css: '' }, cafeId);
+    try { cfg = JSON.parse(themed.config); } catch (_) { }
+    return { name: themed.name, festival_date: best.eff, days_from_festival: best.diff, theme_slug: best.r.t_slug, config: cfg };
+  } catch (_) { return null; }
+}
+
 app.get('/api/public/theme', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const s = getCafeSettings(cafeId);
@@ -1713,8 +1764,41 @@ app.get('/api/public/theme', (req, res) => {
     theme_banner_active: s?.theme_banner_active !== 0 ? 1 : 0,
     theme_banner_text: s?.theme_banner_text || '',
     theme_animation_code: s?.theme_animation_code || '',
-    theme_config: parsedConfig
+    theme_config: parsedConfig,
+    look: {
+      app_style: parsedConfig.app_style || 'classic',
+      theme_mode: parsedConfig.theme_mode === 'manual' ? 'manual' : 'auto',
+      brand_color: (db.prepare('SELECT theme_color FROM cafes WHERE id = ?').get(cafeId) || {}).theme_color || null
+    },
+    festival: (parsedConfig.theme_mode === 'manual') ? null : activeFestivalFor(cafeId)
   });
+});
+
+// Owner chooses the look of the customer menu: style preset, brand colour, and whether festivals switch themes automatically
+app.post('/api/theme/look', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
+  const b = req.body || {};
+  const STYLES = ['classic', 'ocean', 'forest', 'berry', 'rose', 'sunset', 'midnight'];
+  const s = getCafeSettings(cafeId);
+  let cfg = {};
+  try { cfg = s && s.theme_config ? JSON.parse(s.theme_config) : {}; } catch (_) { cfg = {}; }
+  if (b.app_style !== undefined) {
+    if (!STYLES.includes(String(b.app_style))) return res.status(400).json({ error: 'Unknown style' });
+    cfg.app_style = String(b.app_style);
+  }
+  if (b.theme_mode !== undefined) cfg.theme_mode = b.theme_mode === 'manual' ? 'manual' : 'auto';
+  if (b.brand_color !== undefined) {
+    const col = String(b.brand_color || '').trim();
+    if (col && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(col)) return res.status(400).json({ error: 'Brand colour must be a hex colour like #f97316' });
+    db.prepare('UPDATE cafes SET theme_color = ? WHERE id = ?').run(col || '#10b981', cafeId);
+  }
+  const patch = { theme_config: JSON.stringify(cfg) };
+  // 'Back to automatic': drop a hand-applied / AI theme so the style preset or the live festival calendar decides again
+  if (b.reset_theme) patch.active_theme = 'classic';
+  updateCafeSettings(cafeId, patch);
+  auditLog(req.authUser?.id, req.authUser?.name || 'Owner', 'THEME_LOOK', 'theme', null, null, { app_style: cfg.app_style, theme_mode: cfg.theme_mode, brand_color: b.brand_color }, 'Menu look updated', 'Theme');
+  try { broadcast('theme_updated', { cafe_id: cafeId }, cafeId); } catch (_) { }
+  res.json({ success: true, look: { app_style: cfg.app_style || 'classic', theme_mode: cfg.theme_mode === 'manual' ? 'manual' : 'auto' } });
 });
 
 app.post('/api/theme/apply-animation', (req, res) => {

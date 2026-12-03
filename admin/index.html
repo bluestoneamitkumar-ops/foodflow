@@ -1058,6 +1058,10 @@
           style="flex:1; background:transparent; border:none; color:var(--text-muted); font-size:0.82rem; font-weight:700; padding:8px; border-radius:6px; cursor:pointer">
           🔑 Master Passcode
         </button>
+        <button type="button" id="admin-tab-email" onclick="switchAdminAuthTab('email')"
+          style="flex:1; background:transparent; border:none; color:var(--text-muted); font-size:0.82rem; font-weight:700; padding:8px; border-radius:6px; cursor:pointer">
+          ✉️ Email
+        </button>
       </div>
 
       <!-- PANEL 1: WHATSAPP OTP & QR PAIRING -->
@@ -1216,6 +1220,21 @@
       </div>
 
       <!-- PANEL 2: MASTER PASSCODE BACKUP -->
+      <div id="admin-panel-email" style="display:none">
+        <form id="admin-email-form" onsubmit="handleAdminEmailLogin(event)">
+          <div class="form-group" style="text-align:left">
+            <label>Email address</label>
+            <input type="email" id="admin-input-email" placeholder="you@yourbusiness.com" autocomplete="username" required style="width:100%; margin-top:4px" />
+          </div>
+          <div class="form-group" style="text-align:left; margin-top:10px">
+            <label>Password</label>
+            <input type="password" id="admin-input-password" placeholder="Your password" autocomplete="current-password" required style="width:100%; margin-top:4px" />
+          </div>
+          <button type="submit" id="btn-admin-email-login" class="btn-primary btn-block" style="padding:11px; margin-top:12px">Sign in</button>
+          <p style="font-size:0.72rem; color:var(--text-muted); text-align:center; margin:10px 0 0">New business? <a href="/foodflow/">Start your free trial</a></p>
+        </form>
+      </div>
+
       <div id="admin-panel-pin" style="display:none">
         <div
           style="background:rgba(245,200,66,0.1); border:1px solid rgba(245,200,66,0.25); border-radius:8px; padding:10px; margin-bottom:12px; text-align:center">
@@ -12285,6 +12304,7 @@
       <script src="saas-ui.js?v=1.0"></script>
       <script src="platform-console.js?v=1.0"></script>
       <script src="foodflow-ui.js?v=1.0"></script>
+      <script src="menu-look.js?v=1.0"></script>
 </body>
 
 </html>

@@ -685,9 +685,24 @@ window.startOTPExpiryCountdown = startOTPExpiryCountdown;
 function switchAdminAuthTab(tab) {
   const btnWa = document.getElementById('admin-tab-wa');
   const btnPin = document.getElementById('admin-tab-pin');
+  const btnEmail = document.getElementById('admin-tab-email');
   const panelWa = document.getElementById('admin-panel-wa');
   const panelPin = document.getElementById('admin-panel-pin');
+  const panelEmail = document.getElementById('admin-panel-email');
   clearAdminLoginError();
+
+  if (tab === 'email') {
+    [btnWa, btnPin].forEach((b) => { if (b) { b.style.background = 'transparent'; b.style.border = 'none'; b.style.color = 'var(--text-muted)'; } });
+    if (btnEmail) { btnEmail.style.background = 'rgba(245,200,66,0.2)'; btnEmail.style.borderColor = 'rgba(245,200,66,0.4)'; btnEmail.style.color = 'var(--gold-light)'; }
+    if (panelWa) panelWa.style.display = 'none';
+    if (panelPin) panelPin.style.display = 'none';
+    if (panelEmail) panelEmail.style.display = 'block';
+    const em = document.getElementById('admin-input-email');
+    if (em) em.focus();
+    return;
+  }
+  if (btnEmail) { btnEmail.style.background = 'transparent'; btnEmail.style.border = 'none'; btnEmail.style.color = 'var(--text-muted)'; }
+  if (panelEmail) panelEmail.style.display = 'none';
 
   if (tab === 'wa') {
     if (btnWa) { btnWa.style.background = 'rgba(245,200,66,0.2)'; btnWa.style.borderColor = 'rgba(245,200,66,0.4)'; btnWa.style.color = 'var(--gold-light)'; }
@@ -1062,6 +1077,37 @@ async function handleAdminVerifyPasscode(e) {
   }
 }
 window.handleAdminVerifyPasscode = handleAdminVerifyPasscode;
+
+// Email + password sign-in (business owners who registered online, and staff accounts)
+async function handleAdminEmailLogin(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  clearAdminLoginError();
+  const email = (document.getElementById('admin-input-email')?.value || '').trim();
+  const password = document.getElementById('admin-input-password')?.value || '';
+  const btn = document.getElementById('btn-admin-email-login');
+  if (!email || !password) { showAdminLoginError('Email aur password dono daalein.'); return; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Signing in...'; }
+  try {
+    const res = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+    const data = await res.json().catch(() => ({}));
+    if (data.success && data.token) {
+      currentUser = data.user;
+      currentRole = data.user.role || 'owner';
+      localStorage.setItem('townside_token', data.token);
+      localStorage.setItem('townside_user', JSON.stringify(currentUser));
+      if (data.cafe) localStorage.setItem('townside_active_cafe', JSON.stringify(data.cafe));
+      showDashboardView();
+      notify(`Welcome to ${data.cafe && data.cafe.name ? data.cafe.name : 'your dashboard'}.`);
+    } else {
+      showAdminLoginError(data.error || 'Invalid email or password.');
+    }
+  } catch (err) {
+    showAdminLoginError('Server connection error: ' + err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Sign in'; }
+  }
+}
+window.handleAdminEmailLogin = handleAdminEmailLogin;
 
 // Global lead modal functions in admin.js
 function openLeadCaptureModal(phone = '') {

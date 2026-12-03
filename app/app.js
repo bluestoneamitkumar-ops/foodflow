@@ -553,6 +553,7 @@ function applyCafeBranding() {
   document.querySelectorAll('.js-cafe-name').forEach(el => { el.textContent = name; });
   document.querySelectorAll('.js-cafe-name-upper').forEach(el => { el.textContent = name.toUpperCase(); });
   try { document.title = name; } catch (_) { }
+  try { if (window.ffApplyTheme) window.ffApplyTheme(); } catch (_) { }
 }
 window.applyCafeBranding = applyCafeBranding;
 
@@ -3932,7 +3933,7 @@ function mapOpenExternal() {
 
 /* ── First-run onboarding ── */
 const ONB_SLIDES = [
-  { emoji:'🌿', title:'Townside Cafe', desc:'Dark emerald luxury, gold accents aur ek forest-fresh food experience — welcome to your new favourite.' },
+  { emoji:'🌿', title:'Welcome', desc:'Fresh food, easy ordering and great offers — welcome to your new favourite.' },
   { emoji:'🍕', title:'Recipe-Accurate Menu', desc:'Har dish ke real photos, exact add-ons aur combo meals — jo dikhta hai wahi milta hai.' },
   { emoji:'🛵', title:'Live Order Tracking', desc:'Order place karein aur kitchen se doorstep tak har stage live track karein — ETA ke saath.' }
 ];

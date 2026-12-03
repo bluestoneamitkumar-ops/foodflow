@@ -36,6 +36,7 @@ const get = (p) => new Promise((resolve, reject) => { http.get(BASE + p, (res) =
     for (const vp of mobileOnly ? [{ n: 'm', width: 390, height: 844 }] : [{ n: 'd', width: 1440, height: 900 }, { n: 'm', width: 390, height: 844 }]) {
       const ctx = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1 });
       const page = await ctx.newPage();
+      if (process.env.THEME) await page.addInitScript((t) => { try { localStorage.setItem('townside_ui_theme', t); } catch (_) { } }, process.env.THEME);
       page.on('pageerror', e => console.log('PAGEERROR', vp.n, e.message));
       await page.goto(`${BASE}/admin/`, { waitUntil: 'networkidle' });
       await page.screenshot({ path: path.join(OUT, `${vp.n}_login.png`) });
@@ -48,7 +49,7 @@ const get = (p) => new Promise((resolve, reject) => { http.get(BASE + p, (res) =
       for (const s of SECTIONS) {
         await page.evaluate((sec) => window.switchSection(sec), s);
         await page.waitForTimeout(1800);
-        await page.screenshot({ path: path.join(OUT, `${vp.n}_${s}.png`) });
+        await page.screenshot({ path: path.join(OUT, `${process.env.THEME ? process.env.THEME + '_' : ''}${vp.n}_${s}.png`) });
       }
       await ctx.close();
     }

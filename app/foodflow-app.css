@@ -4,6 +4,7 @@
    hard-coded dark surfaces. The business's own brand colour is applied as --ff-brand by app.js.
    ===================================================================== */
 :root {
+  --ff-card: #ffffff;
   --ff-brand: #f97316;
   --ff-brand-600: color-mix(in srgb, var(--ff-brand) 86%, #000);
   --ff-brand-50: color-mix(in srgb, var(--ff-brand) 10%, transparent);
@@ -34,9 +35,9 @@ html, body { background: var(--green-dark) !important; color: var(--text) !impor
 h1, h2, h3, .sec-title, .section-title, [class*="title"] { font-family: 'Inter', 'Plus Jakarta Sans', system-ui, sans-serif !important; letter-spacing: -.01em; }
 
 /* top bar + nav */
-#topbar { background: rgba(255, 255, 255, .92) !important; border-bottom: 1px solid var(--border) !important; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+#topbar { background: color-mix(in srgb, var(--ff-card) 92%, transparent) !important; border-bottom: 1px solid var(--border) !important; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
 #topbar * { color: var(--ff-ink); }
-#nav { background: #fff !important; border-top: 1px solid var(--border) !important; border-radius: 18px 18px 0 0 !important; box-shadow: 0 -6px 22px rgba(15, 23, 42, .08) !important; backdrop-filter: none !important; }
+#nav { background: var(--ff-card) !important; border-top: 1px solid var(--border) !important; border-radius: 18px 18px 0 0 !important; box-shadow: 0 -6px 22px rgba(15, 23, 42, .08) !important; backdrop-filter: none !important; }
 .ni { color: var(--text3) !important; }
 .ni.on { color: var(--ff-brand) !important; }
 .ni .ico { background: transparent !important; border: 0 !important; box-shadow: none !important; }
@@ -52,13 +53,13 @@ h1, h2, h3, .sec-title, .section-title, [class*="title"] { font-family: 'Inter',
 .btn { border-radius: 12px !important; font-weight: 700 !important; }
 
 /* search, chips, cards */
-.srch, .search-wrap, .srch-box { background: #fff !important; border: 1px solid var(--border) !important; box-shadow: var(--shadow) !important; }
+.srch, .search-wrap, .srch-box { background: var(--ff-card) !important; border: 1px solid var(--border) !important; box-shadow: var(--shadow) !important; }
 .srch input, input, textarea, select { color: var(--text) !important; }
 input::placeholder, textarea::placeholder { color: var(--text3) !important; }
 .srch-mic { background: var(--ff-brand-50) !important; color: var(--ff-brand) !important; border: 0 !important; }
-.fchip { background: #fff !important; border: 1px solid var(--border) !important; color: var(--text2) !important; }
+.fchip { background: var(--ff-card) !important; border: 1px solid var(--border) !important; color: var(--text2) !important; }
 .fchip.on { background: var(--ff-brand) !important; border-color: var(--ff-brand) !important; color: #fff !important; }
-.dc, .dish-card, .cafe-pill, .cat-card, .order-card, .offer-card, .rev-card, .review-card, .menu-row { background: #fff !important; border: 1px solid var(--border) !important; box-shadow: var(--shadow) !important; color: var(--text) !important; }
+.dc, .dish-card, .cafe-pill, .cat-card, .order-card, .offer-card, .rev-card, .review-card, .menu-row { background: var(--ff-card) !important; border: 1px solid var(--border) !important; box-shadow: var(--shadow) !important; color: var(--text) !important; }
 .dc-time, .dc-fav { background: rgba(15, 23, 42, .72) !important; color: #fff !important; border: 0 !important; }
 .dc-price-pill { background: var(--ff-brand-50) !important; color: var(--ff-brand-600) !important; border: 0 !important; }
 .dc-bestseller { background: var(--ff-brand) !important; color: #fff !important; }
@@ -69,17 +70,17 @@ input::placeholder, textarea::placeholder { color: var(--text3) !important; }
 .hero-card { background: linear-gradient(135deg, var(--ff-brand), var(--ff-brand-600)) !important; border: 0 !important; color: #fff !important; box-shadow: 0 14px 30px color-mix(in srgb, var(--ff-brand) 30%, transparent) !important; }
 .hero-card * { color: #fff; }
 .hero-img { border: 3px solid rgba(255, 255, 255, .7) !important; }
-.hero-card .btn, .hero-card button { background: #fff !important; color: var(--ff-brand-600) !important; box-shadow: none !important; }
+.hero-card .btn, .hero-card button { background: var(--ff-card) !important; color: var(--ff-brand-600) !important; box-shadow: none !important; }
 
 /* offers / promo banners built with inline dark gradients */
 [style*="linear-gradient"][style*="245,200,66"], [style*="linear-gradient"][style*="7,26,16"], [style*="linear-gradient"][style*="12,43,24"] { background: linear-gradient(135deg, var(--ff-brand), var(--ff-brand-600)) !important; color: #fff !important; }
 
 /* sheets, modals, toasts */
-.sheet, .modal-card, .modal-content, .drawer, .bottom-sheet { background: #fff !important; color: var(--text) !important; border: 1px solid var(--border) !important; box-shadow: 0 -10px 40px rgba(15, 23, 42, .18) !important; }
+.sheet, .modal-card, .modal-content, .drawer, .bottom-sheet { background: var(--ff-card) !important; color: var(--text) !important; border: 1px solid var(--border) !important; box-shadow: 0 -10px 40px rgba(15, 23, 42, .18) !important; }
 .toast, #toast, .toast-msg { background: var(--ff-ink) !important; color: #fff !important; border: 0 !important; border-radius: 12px !important; box-shadow: 0 10px 30px rgba(15, 23, 42, .3) !important; }
 
 /* generic dark overlays and borders from the old theme */
-[style*="rgba(7,26,16"], [style*="rgba(7, 26, 16"], [style*="rgba(12,38,22"], [style*="rgba(10,38,23"] { background-color: #fff !important; color: var(--text) !important; }
+[style*="rgba(7,26,16"], [style*="rgba(7, 26, 16"], [style*="rgba(12,38,22"], [style*="rgba(10,38,23"] { background-color: var(--ff-card) !important; color: var(--text) !important; }
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-thumb { background: #cfd5e1; border-radius: 6px; }
 
@@ -90,9 +91,9 @@ input::placeholder, textarea::placeholder { color: var(--text3) !important; }
 
 /* ── Round 2: text that was hard-coded white for the old dark theme ── */
 .loc-val, .srch-box input, .sh h2, .dc-name, .inp, .pos-tile-n, .otpi, .topp-card .tl, .notif-t, .addr-title, select.inp option { color: var(--text) !important; }
-.inp, .otpi { background: #fff !important; border: 1.5px solid var(--border) !important; }
+.inp, .otpi { background: var(--ff-card) !important; border: 1.5px solid var(--border) !important; }
 .inp:focus, .otpi:focus { border-color: var(--ff-brand) !important; box-shadow: 0 0 0 3px var(--ff-brand-100); }
-select.inp option { background: #fff !important; }
+select.inp option { background: var(--ff-card) !important; }
 .sh h2 { font-weight: 800; }
 .tk { background: var(--ff-ink) !important; color: #fff !important; border: 0 !important; }
 .tk.er { background: #b91c1c !important; }
@@ -104,7 +105,68 @@ select.inp option { background: #fff !important; }
 [style*="color: #fff"]:not(.btn):not(.hero-card *):not(.dc-step *):not(.dc-add-btn):not(.ni *):not(.tk):not(.nb),
 [style*="color:white"]:not(.btn):not(.hero-card *):not(.dc-step *):not(.tk) { color: var(--text) !important; }
 [style*="var(--cream)"], [style*="var(--gold-light)"] { color: var(--text) !important; }
-.srch { background: #fff !important; }
-#topbar .avatar-btn, #topbar .tb-btn, #topbar button { background: #fff !important; border: 1px solid var(--border) !important; color: var(--text) !important; }
+.srch { background: var(--ff-card) !important; }
+#topbar .avatar-btn, #topbar .tb-btn, #topbar button { background: var(--ff-card) !important; border: 1px solid var(--border) !important; color: var(--text) !important; }
 .loc-lbl, .loc-sub { color: var(--text3) !important; }
 .ni.on > :not(.ico):not(.nb), .ni.on .nl { color: var(--ff-brand-600) !important; font-weight: 800 !important; }
+
+/* =====================================================================
+   Theme engine: dark mode (festival / Midnight), ribbon, particles, gradient style
+   ===================================================================== */
+html.ff-dark {
+  --ff-card: var(--ff-d-surface, #121b2e);
+  --green-dark: var(--ff-d-bg, #0b1220);
+  --green-mid: var(--ff-d-surface, #121b2e);
+  --green-card: var(--ff-d-surface, #121b2e);
+  --green-card2: color-mix(in srgb, var(--ff-d-surface, #121b2e) 86%, #fff);
+  --cream: #f1f5f9;
+  --text: #f1f5f9;
+  --text2: #cbd5e1;
+  --text3: #94a3b8;
+  --border: var(--ff-d-border, #243049);
+  --border-green: var(--ff-d-border, #243049);
+  --ff-ink: #020617;
+  --shadow: 0 6px 20px rgba(0, 0, 0, .45);
+}
+html.ff-dark, html.ff-dark body, html.ff-dark #app { background: var(--ff-d-bg, #0b1220) !important; }
+html.ff-dark #topbar { background: color-mix(in srgb, var(--ff-d-bg, #0b1220) 92%, transparent) !important; border-bottom-color: var(--ff-d-border, #243049) !important; }
+html.ff-dark #topbar *, html.ff-dark .loc-val, html.ff-dark .srch-box input, html.ff-dark .sh h2, html.ff-dark .dc-name, html.ff-dark .inp, html.ff-dark .pos-tile-n, html.ff-dark .otpi, html.ff-dark .topp-card .tl, html.ff-dark .notif-t, html.ff-dark .addr-title { color: var(--text) !important; }
+html.ff-dark #topbar button, html.ff-dark #topbar .avatar-btn { background: var(--ff-card) !important; border-color: var(--border) !important; }
+html.ff-dark #nav { background: var(--ff-d-surface, #121b2e) !important; border-top-color: var(--border) !important; }
+html.ff-dark .srch, html.ff-dark .fchip, html.ff-dark .dc, html.ff-dark .dish-card, html.ff-dark .cafe-pill, html.ff-dark .inp, html.ff-dark .otpi { background: var(--ff-card) !important; border-color: var(--border) !important; color: var(--text) !important; }
+html.ff-dark .fchip.on { background: var(--ff-brand) !important; color: #111827 !important; }
+html.ff-dark .btn.primary, html.ff-dark .dc-add-btn, html.ff-dark .dc-step, html.ff-dark .ni.on .ico, html.ff-dark .dc-bestseller { color: #111827 !important; }
+html.ff-dark .dc-step *, html.ff-dark .dc-step button { color: #111827 !important; }
+html.ff-dark .dc-price-pill { background: color-mix(in srgb, var(--ff-brand) 18%, transparent) !important; color: var(--ff-brand) !important; }
+html.ff-dark .sheet, html.ff-dark .modal-card, html.ff-dark .modal-content, html.ff-dark .drawer, html.ff-dark .bottom-sheet { background: var(--ff-card) !important; color: var(--text) !important; border-color: var(--border) !important; }
+html.ff-dark [style*="color:#fff"]:not(.btn):not(.hero-card *):not(.dc-step *):not(.dc-add-btn):not(.ni *):not(.tk):not(.nb) { color: var(--text) !important; }
+html.ff-dark [style*="rgba(7,26,16"], html.ff-dark [style*="rgba(12,38,22"] { background-color: var(--ff-card) !important; }
+html.ff-dark .hero-card { background: linear-gradient(135deg, color-mix(in srgb, var(--ff-brand) 85%, #000), color-mix(in srgb, var(--ff-brand) 45%, #000)) !important; }
+html.ff-dark ::-webkit-scrollbar-thumb { background: var(--border); }
+
+/* gradient styles (Sunset) */
+html[style*="--ff-grad-a"] .hero-card, html[style*="--ff-grad-a"] .btn.primary { background: linear-gradient(135deg, var(--ff-grad-a), var(--ff-grad-b)) !important; }
+
+/* festival ribbon */
+.ff-ribbon { display: flex; align-items: center; gap: 10px; padding: 8px 14px; font-size: 12px; font-weight: 600; color: #fff; background: linear-gradient(90deg, color-mix(in srgb, var(--ff-brand) 92%, #000), color-mix(in srgb, var(--ff-brand) 70%, #000)); position: relative; z-index: 60; }
+.ff-ribbon b { background: rgba(255,255,255,.2); padding: 2px 8px; border-radius: 999px; font-size: 10px; letter-spacing: .04em; white-space: nowrap; }
+.ff-ribbon .ff-ribbon-t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ff-ribbon button { background: transparent; color: #fff; opacity: .8; font-size: 12px; padding: 2px 4px; }
+
+/* particles */
+.ff-particles { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 5; }
+.ff-particles span { position: absolute; top: -8%; animation-name: ffFall; animation-timing-function: linear; animation-iteration-count: infinite; will-change: transform; color: var(--ff-brand); }
+@keyframes ffFall { 0% { transform: translate3d(0, -8vh, 0) rotate(0); } 50% { transform: translate3d(14px, 55vh, 0) rotate(160deg); } 100% { transform: translate3d(-10px, 112vh, 0) rotate(320deg); } }
+@media (prefers-reduced-motion: reduce) { .ff-particles { display: none; } }
+
+/* first-run onboarding follows the active theme */
+#onb { background: radial-gradient(ellipse at 50% 15%, color-mix(in srgb, var(--ff-brand) 18%, var(--green-dark)) 0%, var(--green-dark) 70%) !important; }
+.onb-card { background: var(--ff-card) !important; border: 1px solid var(--border) !important; box-shadow: 0 24px 60px rgba(15, 23, 42, .18) !important; backdrop-filter: none !important; }
+.onb-skip, .onb-kicker { color: var(--ff-brand) !important; }
+.onb-title { font-family: 'Inter', system-ui, sans-serif !important; color: var(--text) !important; letter-spacing: -.02em; }
+.onb-desc { color: var(--text2) !important; }
+.onb-emoji { background: var(--ff-brand-50) !important; border: 2px solid var(--ff-brand) !important; }
+.onb-dot { background: var(--border) !important; }
+.onb-dot.on, .onb-dot.active { background: var(--ff-brand) !important; }
+.onb-card .btn, .onb-card button.btn { background: var(--ff-brand) !important; color: #fff !important; }
+html.ff-dark .onb-card .btn { color: #111827 !important; }
