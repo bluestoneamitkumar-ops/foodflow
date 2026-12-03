@@ -373,6 +373,7 @@ function initSecuritySchemaAndMigrate(db) {
     }
     disableDefaultCredentialAccounts(db);
     disableDefaultPasscodes(db);
+    scrubInheritedTownsideDefaults(db);
     applySessionSecurityEpoch(db);
   } catch (err) {
     console.warn('[Security] Schema migration warning:', err.message);
@@ -447,6 +448,24 @@ function disableDefaultPasscodes(db) {
   }
   if (n) console.warn(`[Security] Removed ${n} default passcode(s). Owners must set a new passcode after OTP sign-in.`);
   return n;
+}
+
+// The cafes table was created with Townside's UPI ID and name as column DEFAULTs, so every new
+// business silently inherited Townside's payment details. Clear them and block it for future rows.
+function scrubInheritedTownsideDefaults(db) {
+  let cleared = 0;
+  const cols = db.prepare('PRAGMA table_info(cafes)').all();
+  for (const name of ['upi_id', 'upi_merchant_name']) {
+    const col = cols.find(c => c.name === name);
+    if (!col || !col.dflt_value || !/^'[^']*'$/.test(col.dflt_value)) continue;
+    const lit = col.dflt_value; // SQL string literal taken from the schema itself
+    cleared += db.prepare(`UPDATE cafes SET ${name} = NULL WHERE id <> 'townside' AND ${name} = ${lit}`).run().changes;
+    db.exec(`CREATE TRIGGER IF NOT EXISTS ff_cafes_no_inherited_${name} AFTER INSERT ON cafes
+      WHEN NEW.id <> 'townside' AND NEW.${name} = ${lit}
+      BEGIN UPDATE cafes SET ${name} = NULL WHERE id = NEW.id; END;`);
+  }
+  if (cleared) console.warn(`[Security] Cleared ${cleared} inherited Townside UPI field(s) from other businesses.`);
+  return cleared;
 }
 
 function disableDefaultCredentialAccounts(db) {
@@ -1079,6 +1098,13 @@ function createTenantAndAuthMiddleware({ db, tenantStorage, getCustomerFromReq }
       req.authSession = session;
       req.authUser = session.user;
 
+      // Super Admin platform endpoints work across all tenants (no automatic tenant scoping)
+      const platformPath = /^\/api\/(master|platform)\//.test(fullRequestPath(req));
+      if (session.isSuperAdmin && platformPath && !requestedCandidate) {
+        const home = db.prepare("SELECT * FROM cafes WHERE id = 'townside'").get() || null;
+        req.cafe = home; req.cafeId = home ? home.id : 'townside';
+        return tenantStorage.run({ cafeId: req.cafeId, user: session.user, cafe: home, unscoped: true }, next);
+      }
       if (session.isSuperAdmin && requestedCandidate) {
         // SuperAdmin switching tenant: fail closed if target cafe does not exist!
         const target = db.prepare('SELECT * FROM cafes WHERE id = ? OR slug = ?').get(requestedCandidate, requestedCandidate);
@@ -1266,6 +1292,7 @@ function requirePermission(perm) {
 }
 
 module.exports = {
+  scrubInheritedTownsideDefaults,
   validatePasscode,
   disableDefaultPasscodes,
   revokePlatformAdminSessions,

@@ -10845,7 +10845,7 @@ function generateThermalBillSVG(order, items, settings = {}) {
   Y += 16;
   elements.push(svgVectorText(settings.cafe_address || 'Bhanguri Mor, Dalhousie Rd, Bhatwan', W / 2, Y, { size: 9.5, align: 'middle', fill: '#444444', maxWidth: 340 }));
   Y += 15;
-  elements.push(svgVectorText(`Ph: +91 ${settings.cafe_phone || '7696639192'} · 100% Pure Veg`, W / 2, Y, { size: 9.5, align: 'middle', fill: '#444444', maxWidth: 340 }));
+  elements.push(svgVectorText(`${settings.cafe_phone ? 'Ph: +91 ' + settings.cafe_phone + ' · ' : ''}${settings.cafe_food_type || settings.food_type || ''}`, W / 2, Y, { size: 9.5, align: 'middle', fill: '#444444', maxWidth: 340 }));
   Y += 18;
 
   elements.push(`<line x1="20" y1="${Y}" x2="${W - 20}" y2="${Y}" stroke="#000000" stroke-width="1.5" stroke-dasharray="5,4" />`);
@@ -10929,8 +10929,9 @@ function generateThermalBillSVG(order, items, settings = {}) {
   elements.push(svgVectorText(`Payment: ${(order.payment_method || 'CASH').toUpperCase()} · ${(order.payment_status || 'PAID').toUpperCase()}`, 22, Y, { size: 10.5, bold: true, fill: '#333333', maxWidth: 336 }));
   Y += 22;
 
-  const upiId = settings.upi_id || '7696639192@upi';
-  const cafeName = settings.cafe_name || 'Townside Cafe';
+  // Never fall back to another business's UPI ID: no configured VPA = no payment QR on the slip.
+  const upiId = String(settings.upi_id || '').trim();
+  const cafeName = settings.cafe_name || 'Cafe';
   const cleanRef = String(order.order_number || order.id || '').replace(/[^a-zA-Z0-9]/g, '');
   const cleanNote = `Order #${order.order_number || order.id} - ${cafeName}`.replace(/[^\w\s-]/g, '').trim();
   const upiString = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(cafeName)}&am=${Number(order.total || 0).toFixed(2)}&cu=INR&tn=${encodeURIComponent(cleanNote)}&tr=${cleanRef}`;
@@ -10942,6 +10943,7 @@ function generateThermalBillSVG(order, items, settings = {}) {
   elements.push(svgVectorText(`₹${Number(order.total || 0).toFixed(2)}`, W / 2, Y + 34, { size: 13.5, bold: true, align: 'middle', fill: '#0b6623' }));
 
   try {
+    if (!upiId) throw new Error('UPI ID not configured for this business');
     const qrCode = QRCode.create(upiString, { errorCorrectionLevel: 'M' });
     const qrGridSize = qrCode.modules.size;
     const boxSize = 120;

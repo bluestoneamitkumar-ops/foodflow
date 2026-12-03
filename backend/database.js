@@ -32,6 +32,14 @@ try {
 }
 db.pragma('foreign_keys = ON');
 
+// FoodFlow: INSERTs that forget cafe_id are stamped with the current request's tenant instead of
+// silently falling back to the 'townside' column default (see tenantGuard.js).
+require('./tenantGuard').installTenantGuard(db, getActiveCafeId, {
+  // Tenant of the current HTTP request; null outside requests and for Super Admin platform endpoints
+  getScopedCafeId: () => { const st = tenantStorage.getStore(); return st && !st.unscoped && st.cafeId ? st.cafeId : null; },
+  log: (m) => console.warn(m)
+});
+
 function init() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (

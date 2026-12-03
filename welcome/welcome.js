@@ -1273,7 +1273,7 @@ function onPasscodeFormatChange() {
   const inp = document.getElementById('reset-input-new-passcode');
   if (!inp) return;
   if (sel === 'num4') {
-    inp.placeholder = 'Enter 4-digit PIN (e.g. 9988)';
+    inp.placeholder = 'Enter your PIN';
     inp.maxLength = 4;
   } else if (sel === 'num6') {
     inp.placeholder = 'Enter 6-digit PIN (e.g. 240988)';

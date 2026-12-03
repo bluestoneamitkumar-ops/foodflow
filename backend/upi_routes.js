@@ -1,6 +1,7 @@
 const QRCode = require('qrcode');
 const http = require('http');
 const https = require('https');
+const security = require('./security');
 
 /**
  * ⚡ Antigravity Multi-Cafe SaaS — UPI Payment Gateway Engine
@@ -182,7 +183,7 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
       setting = getCafeSettings(targetCafeId);
     } catch (_) { }
 
-    const upiId = (setting && setting.upi_id) || (row && row.upi_id) || (targetCafeId === 'townside' ? '7696639192@upi' : '');
+    const upiId = (setting && setting.upi_id) || (row && row.upi_id) || '';
     const merchantName = (setting && setting.upi_merchant_name) || (row && row.upi_merchant_name) || (setting && setting.cafe_name) || (row && row.name) || 'Cafe POS';
     const gatewayUrl = (setting && setting.upi_gateway_url) || 'https://appnk.site';
     const apiKey = (setting && setting.upi_gateway_api_key) || '';
@@ -237,7 +238,7 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
       const cleanMode = (upi_gateway_mode || 'direct_upi').trim();
 
       if (!cleanUpiId) {
-        return res.status(400).json({ success: false, error: 'Merchant UPI ID is required (e.g. 7696639192@upi)' });
+        return res.status(400).json({ success: false, error: 'Merchant UPI ID is required (e.g. yourbusiness@okaxis)' });
       }
 
       const targetCafeId = cafe_id || req.cafeId || getActiveCafeId('townside');
@@ -277,9 +278,15 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
 
       const numAmount = parseFloat(amount || 0);
 
-      const cfg = getUPIConfig(cafe_id);
-      const activeVpa = (upi_id || cfg.upi_id || '7696639192@upi').trim();
-      const activeMerchant = (upi_merchant_name || cfg.upi_merchant_name || 'Townside Cafe').trim();
+      // Tenant comes from the verified request context, never from the body. Only signed-in staff with
+      // UPI permission may preview a different VPA (settings screen); the public always gets the configured one.
+      const canOverride = !!(req.authUser && security.hasPermission(req.authUser.role, 'upi', req.authUser.is_super_admin));
+      const cfg = getUPIConfig(req.cafeId || cafe_id);
+      const activeVpa = String((canOverride && upi_id) || cfg.upi_id || '').trim();
+      const activeMerchant = String((canOverride && upi_merchant_name) || cfg.upi_merchant_name || 'Cafe').trim();
+      if (!activeVpa) {
+        return res.status(400).json({ success: false, error: 'UPI payments are not configured for this business yet.' });
+      }
       const displayOrderNo = order_number || order_id || ('ORD-' + Date.now());
       const txNote = note || `Order #${displayOrderNo} - ${activeMerchant}`;
 
@@ -368,9 +375,13 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
     try {
       const amount = parseFloat(req.query.amount || 0);
       const orderId = req.query.order_id || ('ORD-' + Date.now());
-      const cfg = getUPIConfig(req.query.cafe_id);
-      const activeVpa = (req.query.vpa || req.query.upi_id || cfg.upi_id || '7696639192@upi').trim();
-      const activeMerchant = (req.query.pn || req.query.merchant_name || cfg.upi_merchant_name || 'Townside Cafe').trim();
+      const canOverride = !!(req.authUser && security.hasPermission(req.authUser.role, 'upi', req.authUser.is_super_admin));
+      const cfg = getUPIConfig(req.cafeId || req.query.cafe_id);
+      const activeVpa = String((canOverride && (req.query.vpa || req.query.upi_id)) || cfg.upi_id || '').trim();
+      const activeMerchant = String((canOverride && (req.query.pn || req.query.merchant_name)) || cfg.upi_merchant_name || 'Cafe').trim();
+      if (!activeVpa) {
+        return res.status(404).json({ success: false, error: 'UPI payments are not configured for this business yet.' });
+      }
 
       const cleanNote = (req.query.note || `Bill - ${activeMerchant}`).replace(/[^\w\s]/g, '').trim().slice(0, 30);
       let upiQuery = `pa=${activeVpa}&pn=${encodeURIComponent(activeMerchant)}&cu=INR`;

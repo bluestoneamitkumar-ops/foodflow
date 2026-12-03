@@ -529,12 +529,8 @@ function haversineKm(lat1, lon1, lat2, lon2) {
 async function fetchCafes() {
   try { S.cafes = await api('/cafes'); }
   catch(e) {
-    S.cafes = [{
-      id:'townside', name:'Townside Cafe', tagline:'Sip · Bite · Vibe',
-      address:'Bhanguri Mor, Dalhousie Road, Bhatwan, Nalloh — 145022',
-      city:'Pathankot', upi_id:'7696639192@upi', upi_merchant_name:'Townside Cafe',
-      lat:32.2733, lng:75.6522
-    }];
+    // Offline: never invent a business (or its UPI ID). The app retries when back online.
+    S.cafes = [];
   }
   if (!S.activeCafe && S.cafes.length) S.activeCafe = S.cafes[0];
   populateRiderCafeDropdown();
@@ -1483,9 +1479,9 @@ function setTip(amt, el) {
 }
 
 function getUpiUri(amount, scheme='upi') {
-  const pa = S.activeCafe?.upi_id || '7696639192@upi';
+  const pa = S.activeCafe?.upi_id || '';
   const pn = encodeURIComponent(S.activeCafe?.upi_merchant_name || S.activeCafe?.name || 'Townside Cafe');
-  const tn = encodeURIComponent('Townside Order Payment');
+  const tn = encodeURIComponent((S.activeCafe?.name || 'Cafe') + ' Order Payment');
   const prefix = scheme === 'tez' ? 'tez://upi/pay' : scheme === 'phonepe' ? 'phonepe://pay' : scheme === 'paytmmp' ? 'paytmmp://pay' : 'upi://pay';
   return `${prefix}?pa=${pa}&pn=${pn}&am=${amount}&cu=INR&tn=${tn}`;
 }
@@ -1516,7 +1512,7 @@ function openCheckout() {
   document.getElementById('co-addr-sec').style.display = S.mode === 'delivery' ? 'block' : 'none';
   document.getElementById('co-tbl-sec').style.display = S.mode === 'dine-in' ? 'block' : 'none';
   document.getElementById('upi-amt-lbl').textContent = `₹${tot}`;
-  document.getElementById('upi-id-lbl').textContent = `UPI: ${S.activeCafe?.upi_id || '7696639192@upi'}`;
+  document.getElementById('upi-id-lbl').textContent = `UPI: ${S.activeCafe?.upi_id || ''}`;
   const upiStr = getUpiUri(tot, 'upi');
   document.getElementById('upi-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(upiStr)}`;
   document.getElementById('com').classList.add('open');
@@ -2495,7 +2491,7 @@ async function settleOrder(id, amt, method='cash', ticketId=0) {
 }
 
 function openOrderQr(id, amt, ticketId=0) {
-  const vpa = S.activeCafe?.upi_id || '7696639192@upi';
+  const vpa = S.activeCafe?.upi_id || '';
   document.getElementById('pos-qr-amt').textContent = `Order #${id} · ₹${amt}`;
   document.getElementById('pos-qr-vpa').textContent = `UPI ID: ${vpa}`;
   document.getElementById('pos-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getUpiUri(amt,'upi'))}`;
@@ -2558,7 +2554,7 @@ function openPosUpiQr() {
   const sub = S.posCart.reduce((s, i) => s + i.price * i.qty, 0);
   const disc = Math.max(0, Number(document.getElementById('pb-disc')?.value || 0));
   const tot = Math.max(0, sub - disc);
-  const vpa = S.activeCafe?.upi_id || '7696639192@upi';
+  const vpa = S.activeCafe?.upi_id || '';
   document.getElementById('pos-qr-amt').textContent = `₹${tot}`;
   document.getElementById('pos-qr-vpa').textContent = `UPI ID: ${vpa}`;
   document.getElementById('pos-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getUpiUri(tot,'upi'))}`;
@@ -2948,7 +2944,7 @@ async function riderDeliverOrder(orderId, total, alreadyPaid, method='cash') {
 }
 
 function openRiderQr(id, amt) {
-  const vpa = S.activeCafe?.upi_id || '7696639192@upi';
+  const vpa = S.activeCafe?.upi_id || '';
   document.getElementById('pos-qr-amt').textContent = `COD Order #${id} · ₹${amt}`;
   document.getElementById('pos-qr-vpa').textContent = `UPI ID: ${vpa}`;
   document.getElementById('pos-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getUpiUri(amt,'upi'))}`;
