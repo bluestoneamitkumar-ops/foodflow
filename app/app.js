@@ -1580,6 +1580,8 @@ async function placeOrder() {
     const placedOrder = {
       dbId: r.id || null, id: oid, cafeId: S.activeCafe?.id || 'townside',
       cafeName: S.activeCafe?.name || 'Townside Cafe',
+      trackToken: r.tracking_token || null,
+      slipToken: r.slip_token || null,
       date: new Date().toISOString(), items: [...S.cart],
       total: r.total || total, mode: S.mode, status: 'active',
       kitchen_status: 'pending', payment_status: isUpiPaid && utr ? 'paid' : 'unpaid',
@@ -1663,12 +1665,13 @@ async function loadOrders(forceSync = false) {
 }
 
 async function syncLiveOrders() {
-  const activeWithId = visibleOrders().filter(o => o.dbId && !['completed','voided','cancelled'].includes(o.status));
+    const activeWithId = visibleOrders().filter(o => o.dbId && !['completed','voided','cancelled'].includes(o.status));
   if (!activeWithId.length) return;
   let changed = false;
   await Promise.all(activeWithId.map(async h => {
     try {
-      const live = await api(`/orders/${h.dbId}`);
+      const tqs = h.trackToken ? `?track=${encodeURIComponent(h.trackToken)}` : '';
+      const live = await api(`/orders/${h.dbId}${tqs}`);
       if (live && live.id) {
         const prevKey = orderStatusKey(h);
         h.status = live.status;
@@ -2000,6 +2003,7 @@ async function verifyPosOTP() {
       isRider,
     };
     save('pos');
+    if (typeof connectWS === 'function') connectWS(true);
     if (isRider) { showRiderDash(); toast(`🛵 Welcome Rider ${S.pos.name}!`, 'ok'); }
     else { showDash(); toast(`👑 POS Unlocked!`, 'ok'); }
   } catch(e) { toast(`❌ ${e.message}`, 'er'); }
@@ -2015,7 +2019,9 @@ async function verifyPasscode() {
     if (r.success === false) return toast(`❌ ${r.error || 'Wrong passcode'}`, 'er');
     S.otpPending = false; try { localStorage.removeItem('ts_otp_pending'); } catch(e) {}
     S.pos = { token: r.token || null, id: r.user?.id || 1, role: r.user?.role || 'Owner', name: r.user?.name || 'Owner / Chef', phone: ph, isRider: false };
-    save('pos'); showDash(); toast(`👑 POS Unlocked!`, 'ok');
+    save('pos');
+    if (typeof connectWS === 'function') connectWS(true);
+    showDash(); toast(`👑 POS Unlocked!`, 'ok');
   } catch(e) { toast(`❌ ${e.message || 'Wrong passcode'}`, 'er'); }
 }
 
@@ -2094,31 +2100,19 @@ async function registerRiderWithCompliance() {
   const emergencyField = `${pccPs}|${vnum}|${upi}`;
 
   try {
-    const existingList = await api(`/staff?cafe=${encodeURIComponent(cafeId)}`);
-    const dup = (existingList || []).find(s => String(s.phone || '').replace(/\D/g,'').slice(-10) === ph);
-    let staffId;
     const sal = (model === 'salary' || model === 'hybrid') ? Number(p.fixedSalary || 0) : 0;
-    if (dup) {
-      await api(`/staff/${dup.id}?cafe=${encodeURIComponent(cafeId)}`, 'PUT', {
-        name, role: 'Delivery Rider', email: `${ph}@rider.townside`, phone: ph,
-        salary: sal,
-        status: 'active', address: addressField, aadhar: aadharField, emergency_contact: emergencyField
-      });
-      staffId = dup.id;
-    } else {
-      const r = await api(`/staff?cafe=${encodeURIComponent(cafeId)}`, 'POST', {
-        name, role: 'Delivery Rider', email: `${ph}@rider.townside`, phone: ph,
-        salary: sal, join_date: new Date().toISOString().slice(0,10),
-        status: 'active', address: addressField, aadhar: aadharField, emergency_contact: emergencyField
-      });
-      staffId = r.id;
-    }
+    const r = await api(`/rider/apply?cafe=${encodeURIComponent(cafeId)}`, 'POST', {
+      name, phone: ph, pin, aadhar, salary: sal, address: addressField, emergency_contact: emergencyField
+    });
+    const staffId = r.staff_id;
 
     S.pos = {
+      token: r.token || null,
       id: staffId, name, phone: ph, role: 'Delivery Rider',
       vehicle: `${vtype} ${vnum}`, cafeId, isRider: true, kyc: kycPayload
     };
     save('pos');
+    if (typeof connectWS === 'function') connectWS(true);
     selectCafe(cafeId);
 
     try {
@@ -2142,25 +2136,19 @@ async function loginRiderPin() {
   if (ph.length !== 10) return toast('⚠️ Enter 10-digit rider mobile', 'er');
   if (!pin) return toast('⚠️ Enter your 4-digit PIN', 'er');
   try {
-    const list = await api('/staff');
-    const rider = (list || []).find(s => String(s.phone || '').replace(/\D/g,'').slice(-10) === ph && ((s.role||'').toLowerCase().includes('rider') || (s.role||'').toLowerCase().includes('delivery')));
-    if (!rider) return toast('❌ Rider registered nahi hai! Hiring form bharein', 'er');
-    if (rider.status === 'inactive') return toast('⛔ Aapka Rider account Owner dwara paused hai', 'er');
-    const pinMatch = (rider.aadhar || '').match(/PIN:([0-9A-Za-z]+)/);
-    const savedPin = pinMatch ? pinMatch[1] : (rider.aadhar || '').replace('PIN:', '').trim();
-    if (savedPin && savedPin !== pin) return toast('❌ Galat Rider PIN!', 'er');
-
-    let kyc = null;
-    if ((rider.address || '').startsWith('KYC:')) {
-      try { kyc = JSON.parse(rider.address.slice(4)); } catch(e) {}
-    }
+    const r = await api('/rider/login', 'POST', { phone: ph, pin });
+    const rider = r.rider || r.user || {};
+    const kyc = rider.kyc || null;
 
     S.pos = {
+      token: r.token || null,
       id: rider.id, name: rider.name, phone: ph, role: rider.role || 'Delivery Rider',
       vehicle: kyc ? `${kyc.vtype} ${kyc.vnum}` : 'Delivery Bike',
       cafeId: rider.cafe_id || S.activeCafe?.id || 'townside', isRider: true, kyc
     };
-    save('pos'); showRiderDash();
+    save('pos');
+    if (typeof connectWS === 'function') connectWS(true);
+    showRiderDash();
     speakVoice(`Welcome back ${rider.name}`);
     toast(`🛵 Welcome back ${rider.name}!`, 'ok');
   } catch(e) { toast(`❌ ${e.message}`, 'er'); }
@@ -2261,8 +2249,10 @@ function showRiderDash() {
 }
 
 function posLogout() {
+  try { if (S.pos?.token) api('/auth/logout', 'POST').catch(() => {}); } catch (_) {}
   S.pos = null; del('pos');
   if (S.kdsTimer) clearInterval(S.kdsTimer);
+  if (typeof connectWS === 'function') connectWS(true);
   stopUpiAutoSync();
   if (S.riderWatchId) { navigator.geolocation.clearWatch(S.riderWatchId); S.riderWatchId = null; S.riderActive = false; }
   document.getElementById('pos-login').style.display = 'block';
@@ -3996,9 +3986,19 @@ function initNetworkWatch() {
   });
 }
 
-function connectWS() {
+function connectWS(forceReconnect = false) {
   try {
-    const ws = new WebSocket(WSU);
+    if (S.ws && forceReconnect) {
+      try { S.ws.onclose = null; S.ws.close(); } catch (_) {}
+      S.ws = null;
+    }
+    const tok = S.pos?.token || '';
+    const cid = S.activeCafe?.slug || S.activeCafe?.id || 'townside';
+    const qs = tok
+      ? `?token=${encodeURIComponent(tok)}`
+      : `?cafe=${encodeURIComponent(cid)}&scope=public`;
+    const ws = new WebSocket(`${WSU}${qs}`);
+    S.ws = ws;
     ws.onmessage = e => {
       try {
         const m = JSON.parse(e.data);
@@ -4123,7 +4123,8 @@ async function openSlipModal(orderOrId, initialMode = 'bill') {
   const lookupId = ord?.dbId || ord?.id || orderOrId;
   if ((!ord || !ord.items?.length) && lookupId) {
     try {
-      const fresh = await api(`/orders/${lookupId}`);
+      const tqs = ord?.trackToken ? `?track=${encodeURIComponent(ord.trackToken)}` : '';
+      const fresh = await api(`/orders/${lookupId}${tqs}`);
       if (fresh && fresh.id) ord = { ...(ord || {}), ...fresh };
     } catch (_) {}
   }
@@ -4870,9 +4871,11 @@ async function appDownloadDailyLatest() {
   if (!ok) openExternal(`${API}/backup/download-daily-latest`);
 }
 
-function appDownloadMasterZip() {
+async function appDownloadMasterZip() {
   toast('📦 Preparing Full Master ZIP (all code, apps, DB & media)...', 'info');
-  openExternal(`${API}/backup/download-master-zip`);
+  const today = new Date().toISOString().slice(0, 10);
+  const ok = await triggerAppBlobDownload(`${API}/backup/download-master-zip`, `Townside_Cafe_MASTER_FULL_${today}.zip`);
+  if (!ok) toast('❌ Master ZIP download failed — verify login session', 'er');
 }
 
 async function appCopyAiHandoffPrompt() {
@@ -4966,14 +4969,14 @@ async function appCreateLiveBackup() {
   }
 }
 
-function appDownloadLiveBackup() {
+async function appDownloadLiveBackup() {
   const actor = encodeURIComponent(S.pos?.name || 'App Admin');
-  openExternal(`${API}/backup/download-live?source=app_admin&actor=${actor}`);
+  await triggerAppBlobDownload(`${API}/backup/download-live?source=app_admin&actor=${actor}`, `townside_live_${Date.now()}.db`);
   setTimeout(() => loadAppBackups(), 1500);
 }
 
-function appDownloadBackupFile(filename) {
-  openExternal(`${API}/backup/download/${encodeURIComponent(filename)}`);
+async function appDownloadBackupFile(filename) {
+  await triggerAppBlobDownload(`${API}/backup/download/${encodeURIComponent(filename)}`, filename);
 }
 
 async function appVerifyBackup(filename) {

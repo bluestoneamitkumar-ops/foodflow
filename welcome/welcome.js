@@ -228,27 +228,86 @@ document.addEventListener('keydown', (e) => {
 
 // 5. Switch Tabs
 function switchAuthTab(tab) {
-  const btnWa = document.getElementById('tab-btn-wa');
-  const btnPin = document.getElementById('tab-btn-pin');
-  const panelWa = document.getElementById('auth-panel-wa');
-  const panelPin = document.getElementById('auth-panel-pin');
+  const btns = {
+    wa: document.getElementById('tab-btn-wa'),
+    pin: document.getElementById('tab-btn-pin'),
+    email: document.getElementById('tab-btn-email'),
+    signup: document.getElementById('tab-btn-signup')
+  };
+  const panels = {
+    wa: document.getElementById('auth-panel-wa'),
+    pin: document.getElementById('auth-panel-pin'),
+    email: document.getElementById('auth-panel-email'),
+    signup: document.getElementById('auth-panel-signup')
+  };
 
   clearAuthMsg();
+  Object.entries(btns).forEach(([k, el]) => { if (el) el.classList.toggle('active', k === tab); });
+  Object.entries(panels).forEach(([k, el]) => { if (el) el.style.display = k === tab ? 'block' : 'none'; });
 
-  if (tab === 'wa') {
-    btnWa.classList.add('active');
-    btnPin.classList.remove('active');
-    panelWa.style.display = 'block';
-    panelPin.style.display = 'none';
-  } else {
-    btnPin.classList.add('active');
-    btnWa.classList.remove('active');
-    panelPin.style.display = 'block';
-    panelWa.style.display = 'none';
-    const pinInput = document.getElementById('auth-input-passcode');
-    if (pinInput) pinInput.focus();
+  if (tab === 'pin') document.getElementById('auth-input-passcode')?.focus();
+  if (tab === 'email') document.getElementById('saas-login-email')?.focus();
+  if (tab === 'signup') document.getElementById('reg-cafe-name')?.focus();
+}
+
+async function handleSaasEmailLogin(e) {
+  if (e) e.preventDefault();
+  const email = document.getElementById('saas-login-email')?.value.trim();
+  const password = document.getElementById('saas-login-password')?.value;
+  const btn = document.getElementById('btn-saas-email-login');
+  if (btn) { btn.disabled = true; btn.textContent = 'Signing in...'; }
+  try {
+    const res = await fetch(`${API}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.token) throw new Error(data.error || 'Login failed');
+    localStorage.setItem('townside_token', data.token);
+    localStorage.setItem('townside_user', JSON.stringify(data.user));
+    if (data.cafe) localStorage.setItem('townside_active_cafe', JSON.stringify(data.cafe));
+    window.location.href = '/admin/';
+  } catch (err) {
+    showAuthMsg('❌ ' + err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🔓 Sign In with Email'; }
   }
 }
+window.handleSaasEmailLogin = handleSaasEmailLogin;
+
+async function handleSaasRegister(e) {
+  if (e) e.preventDefault();
+  const [country_code, currency_code, currency_symbol, timezone, tax_system, tax_rate] = (document.getElementById('reg-country')?.value || 'IN|INR|₹|Asia/Kolkata|GST|5').split('|');
+  const btn = document.getElementById('btn-saas-register');
+  if (btn) { btn.disabled = true; btn.textContent = 'Provisioning Workspace...'; }
+  try {
+    const res = await fetch(`${API}/auth/register-restaurant`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        restaurant_name: document.getElementById('reg-cafe-name')?.value,
+        owner_name: document.getElementById('reg-owner-name')?.value,
+        email: document.getElementById('reg-email')?.value,
+        phone: document.getElementById('reg-phone')?.value,
+        password: document.getElementById('reg-password')?.value,
+        country_code, currency_code, currency_symbol, timezone, tax_system, tax_rate: Number(tax_rate)
+      })
+    });
+    const data = await res.json();
+    if (!res.ok || !data.token) throw new Error(data.error || 'Registration failed');
+    localStorage.setItem('townside_token', data.token);
+    localStorage.setItem('townside_user', JSON.stringify(data.user));
+    if (data.cafe) localStorage.setItem('townside_active_cafe', JSON.stringify(data.cafe));
+    showAuthMsg(`🎉 Workspace created! Launching ${data.cafe?.name || 'POS'}...`, 'success');
+    setTimeout(() => { window.location.href = '/admin/'; }, 600);
+  } catch (err) {
+    showAuthMsg('❌ ' + err.message, 'error');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🚀 Start 14-Day Free Trial & Launch POS'; }
+  }
+}
+window.handleSaasRegister = handleSaasRegister;
 
 // 6. UI State Handlers for WhatsApp
 function showQRState(qrDataUrl, pairingCode = null) {
@@ -707,8 +766,10 @@ window.submitLeadInquiry = submitLeadInquiry;
 
 // 11. WebSocket Connection for Instant QR / Status Updates
 function connectStatusWebSocket() {
+  const token = localStorage.getItem('townside_token') || '';
+  if (!token) return; // Auth WS connects only when session token is active
   const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const wsUrl = `${protocol}//${window.location.host}/ws`;
+  const wsUrl = `${protocol}//${window.location.host}/ws?token=${encodeURIComponent(token)}`;
 
   try {
     ws = new WebSocket(wsUrl);
@@ -810,7 +871,7 @@ function playSuccessSound() {
 // Dynamic Cafe Settings Loader (Multi-Cafe SaaS / White-label Support)
 async function loadCafeSettings() {
   try {
-    const res = await fetch(`${API}/settings`);
+    const res = await fetch(`${API}/public/cafe-info`);
     if (!res.ok) return;
     const s = await res.json();
     if (!s) return;

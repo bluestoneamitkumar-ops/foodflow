@@ -628,9 +628,12 @@ function updateClock() {
   const clockEl = document.getElementById('topbar-clock');
   if (!clockEl) return;
   const now = new Date();
-  const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
-  const dateStr = now.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-  clockEl.textContent = `${timeStr} | ${dateStr} | Pathankot, Punjab`;
+  const tz = window.__tsCafeLocale?.timezone || 'Asia/Kolkata';
+  const loc = window.__tsCafeLocale?.locale || 'en-IN';
+  const city = window.__tsCafeLocale?.city || 'Pathankot, Punjab';
+  const timeStr = now.toLocaleTimeString(loc, { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+  const dateStr = now.toLocaleDateString(loc, { timeZone: tz, day: 'numeric', month: 'short', year: 'numeric' });
+  clockEl.textContent = `${timeStr} | ${dateStr} | ${city}`;
 }
 
 // ==========================================
@@ -1242,6 +1245,7 @@ function showDashboardView() {
     try { applyRolePermissions(); } catch (e) { console.error('applyRolePermissions error:', e); }
     try { loadCommonData(); } catch (e) { console.error('loadCommonData error:', e); }
     try { switchSection(getDefaultSectionForRole(currentRole)); } catch (e) { console.error('switchSection error:', e); }
+    try { connectWebSocket(true); } catch (_) { }
   } catch (err) {
     console.error('showDashboardView error:', err);
   }
@@ -1289,6 +1293,8 @@ function applyRolePermissions() {
 
 function handleLogout() {
   try {
+    const tok = localStorage.getItem('townside_token');
+    if (tok) fetch(`${API}/auth/logout`, { method: 'POST', headers: { 'Authorization': `Bearer ${tok}` } }).catch(() => {});
     localStorage.clear();
     sessionStorage.clear();
   } catch (_) {}
@@ -1385,9 +1391,16 @@ document.addEventListener('submit', function (e) {
 // 2. WEBSOCKET & REAL-TIME UPDATES
 // ==========================================
 
-function connectWebSocket() {
+function connectWebSocket(force = false) {
   try {
-    ws = new WebSocket(WS_URL);
+    const token = localStorage.getItem('townside_token') || '';
+    if (!token) return;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      if (!force) return;
+      try { ws.onclose = null; ws.close(); } catch (_) {}
+    }
+    const wsSep = WS_URL.includes('?') ? '&' : '?';
+    ws = new WebSocket(`${WS_URL}${wsSep}token=${encodeURIComponent(token)}`);
     const indicator = document.getElementById('ws-indicator');
 
     ws.onopen = () => {
@@ -12566,12 +12579,12 @@ async function createBackup(trigger = 'pos_admin') {
 
 function downloadLiveBackup() {
   const actor = encodeURIComponent((typeof currentUser !== 'undefined' && currentUser?.name) ? currentUser.name : 'POS Admin');
-  window.open(`${API}/backup/download-live?source=pos_admin&actor=${actor}`, '_blank');
+  triggerPosBlobDownload(`${API}/backup/download-live?source=pos_admin&actor=${actor}`, `townside_live_${Date.now()}.db`);
   setTimeout(() => loadBackup(), 1500);
 }
 
 function downloadBackupFile(filename) {
-  window.open(`${API}/backup/download/${encodeURIComponent(filename)}`, '_blank');
+  triggerPosBlobDownload(`${API}/backup/download/${encodeURIComponent(filename)}`, filename);
 }
 
 async function togglePosAutoBackup(enabled) {
@@ -12653,9 +12666,11 @@ async function verifyBackup(filename) {
   }
 }
 
-function downloadMasterZip() {
+async function downloadMasterZip() {
   notify('📦 Preparing Complete Master Folder ZIP (all apps, code, DB & media)...');
-  window.open(`${API}/backup/download-master-zip`, '_blank');
+  const today = new Date().toISOString().slice(0, 10);
+  const ok = await triggerPosBlobDownload(`${API}/backup/download-master-zip`, `Townside_Cafe_MASTER_FULL_${today}.zip`);
+  if (!ok) notify('⚠️ Master ZIP download failed — verify login session', 'error');
 }
 
 window.createBackup = createBackup;

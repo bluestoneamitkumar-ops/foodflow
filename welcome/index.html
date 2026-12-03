@@ -591,13 +591,19 @@
         <p style="font-size:0.78rem; color:var(--text-muted); margin:0">Staff &amp; Owner Access · Quick &amp; Easy Sign In</p>
       </div>
 
-      <!-- Tab Switcher: WhatsApp OTP vs Master Passcode -->
-      <div class="auth-tabs">
+      <!-- Tab Switcher: WhatsApp OTP, Master Passcode, Email, Register Restaurant -->
+      <div class="auth-tabs" style="display:flex; flex-wrap:wrap; gap:4px;">
         <button type="button" class="auth-tab-btn active" id="tab-btn-wa" onclick="switchAuthTab('wa')">
           📱 WhatsApp OTP
         </button>
         <button type="button" class="auth-tab-btn" id="tab-btn-pin" onclick="switchAuthTab('pin')">
-          🔑 Master Passcode
+          🔑 Passcode
+        </button>
+        <button type="button" class="auth-tab-btn" id="tab-btn-email" onclick="switchAuthTab('email')">
+          📧 Email
+        </button>
+        <button type="button" class="auth-tab-btn" id="tab-btn-signup" onclick="switchAuthTab('signup')">
+          🚀 Register Cafe
         </button>
       </div>
 
@@ -797,6 +803,50 @@
         </form>
       </div>
 
+      <!-- TAB 3: SAAS EMAIL LOGIN & PASSWORD RESET -->
+      <div id="auth-panel-email" style="display:none">
+        <form onsubmit="handleSaasEmailLogin(event)">
+          <div class="form-group-custom" style="margin-bottom:12px">
+            <label style="font-size:0.78rem; font-weight:700; color:var(--cream)">Work Email *</label>
+            <input type="email" id="saas-login-email" placeholder="owner@yourrestaurant.com" required style="width:100%; background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--cream); padding:10px; border-radius:var(--radius-sm); font-size:0.92rem" />
+          </div>
+          <div class="form-group-custom" style="margin-bottom:14px">
+            <label style="font-size:0.78rem; font-weight:700; color:var(--cream)">Password *</label>
+            <input type="password" id="saas-login-password" placeholder="Enter password" required style="width:100%; background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--cream); padding:10px; border-radius:var(--radius-sm); font-size:0.95rem" />
+          </div>
+          <button type="submit" id="btn-saas-email-login" class="btn-gold" style="width:100%; justify-content:center; padding:12px">
+            🔓 Sign In with Email
+          </button>
+        </form>
+      </div>
+
+      <!-- TAB 4: SELF-SERVE RESTAURANT SAAS SIGNUP -->
+      <div id="auth-panel-signup" style="display:none">
+        <form onsubmit="handleSaasRegister(event)">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px">
+            <input type="text" id="reg-cafe-name" placeholder="Restaurant / Cafe Name *" required style="background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--cream); padding:9px; border-radius:6px; font-size:0.84rem" />
+            <input type="text" id="reg-owner-name" placeholder="Owner Full Name *" required style="background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--cream); padding:9px; border-radius:6px; font-size:0.84rem" />
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px">
+            <input type="email" id="reg-email" placeholder="Work Email *" required style="background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--cream); padding:9px; border-radius:6px; font-size:0.84rem" />
+            <input type="tel" id="reg-phone" placeholder="Phone (optional)" style="background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--cream); padding:9px; border-radius:6px; font-size:0.84rem" />
+          </div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:10px">
+            <select id="reg-country" style="background:#0b1d12; border:1px solid var(--border-gold); color:var(--cream); padding:9px; border-radius:6px; font-size:0.84rem">
+              <option value="IN|INR|₹|Asia/Kolkata|GST|5">🇮🇳 India (INR ₹ · GST)</option>
+              <option value="US|USD|$|America/New_York|Sales Tax|8">🇺🇸 USA (USD $ · Sales Tax)</option>
+              <option value="GB|GBP|£|Europe/London|VAT|20">🇬🇧 UK (GBP £ · VAT)</option>
+              <option value="EU|EUR|€|Europe/Berlin|VAT|19">🇪🇺 Europe (EUR € · VAT)</option>
+              <option value="AE|AED|AED|Asia/Dubai|VAT|5">🇦🇪 UAE (AED · VAT)</option>
+            </select>
+            <input type="password" id="reg-password" placeholder="Password (min 8 chars) *" minlength="8" required style="background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--cream); padding:9px; border-radius:6px; font-size:0.84rem" />
+          </div>
+          <button type="submit" id="btn-saas-register" class="btn-gold" style="width:100%; justify-content:center; padding:12px">
+            🚀 Start 14-Day Free Trial &amp; Launch POS
+          </button>
+        </form>
+      </div>
+
       <!-- Status & Error Alert Container -->
       <div id="auth-msg-box" style="display:none; padding:10px 14px; border-radius:8px; margin-top:14px; font-size:0.82rem; text-align:center"></div>
     </div>
@@ -820,7 +870,7 @@
     })();
   </script>
 
-  <script src="/welcome/welcome.js?v=15.0"></script>
+  <script src="/welcome/welcome.js?v=16.0"></script>
 
   <!-- ========================================== -->
   <!-- 🔐 RESET SECRET MASTER PASSCODE MODAL -->

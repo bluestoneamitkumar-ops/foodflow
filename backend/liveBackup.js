@@ -576,7 +576,68 @@ function initLiveBackup({ app, db, dbPath, backupDir, broadcast, auditLog }) {
     };
   }
 
-  // ── API Routes ──
+  // ── API Routes (Protected: Server-wide backups restricted to SuperAdmin / Primary Host Owner) ──
+  const security = require('./security');
+  const crypto = require('crypto');
+
+  function getOrInitBackupSyncKey() {
+    db.exec(`CREATE TABLE IF NOT EXISTS platform_secrets (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )`);
+    let row = db.prepare('SELECT value FROM platform_secrets WHERE key = ?').get('backup_sync_key');
+    if (!row) {
+      const k = crypto.randomBytes(24).toString('hex');
+      db.prepare('INSERT INTO platform_secrets (key, value) VALUES (?, ?)').run('backup_sync_key', k);
+      return k;
+    }
+    return row.value;
+  }
+
+  function requireSystemBackupAccess(req, res, next) {
+    // Allow automated Task Scheduler sync ONLY on /download-daily-latest with verified X-Backup-Sync-Key
+    if (req.method === 'GET' && req.path === '/download-daily-latest') {
+      const syncKey = String(req.get('x-backup-sync-key') || '').trim();
+      if (syncKey) {
+        try {
+          const expected = getOrInitBackupSyncKey();
+          const a = Buffer.from(syncKey, 'utf8');
+          const b = Buffer.from(expected, 'utf8');
+          if (a.length === b.length && crypto.timingSafeEqual(a, b)) {
+            req.isBackupSyncKey = true;
+            return next();
+          }
+        } catch (_) { }
+        return res.status(401).json({ error: 'Invalid backup sync key' });
+      }
+    }
+    if (!req.authUser) {
+      return res.status(401).json({ error: 'Authentication required for system backups' });
+    }
+    if (!security.hasPermission(req.authUser.role, 'backup', req.authUser.is_super_admin)) {
+      return res.status(403).json({ error: 'Permission denied: backup access required' });
+    }
+    if (!req.authUser.is_super_admin && String(req.authUser.cafe_id || '') !== 'townside') {
+      return res.status(403).json({ error: 'Full-database backup & restore is restricted to Platform SuperAdmin' });
+    }
+    next();
+  }
+
+  app.use('/api/backup', requireSystemBackupAccess);
+
+  app.get('/api/backup/sync-key', (req, res) => {
+    if (!req.authUser?.is_super_admin) return res.status(403).json({ error: 'SuperAdmin only' });
+    res.json({ success: true, sync_key: getOrInitBackupSyncKey() });
+  });
+
+  app.post('/api/backup/sync-key/rotate', (req, res) => {
+    if (!req.authUser?.is_super_admin) return res.status(403).json({ error: 'SuperAdmin only' });
+    const k = crypto.randomBytes(24).toString('hex');
+    getOrInitBackupSyncKey();
+    db.prepare('UPDATE platform_secrets SET value = ?, created_at = CURRENT_TIMESTAMP WHERE key = ?').run(k, 'backup_sync_key');
+    res.json({ success: true, sync_key: k });
+  });
 
   app.get('/api/backup', (req, res) => {
     try {

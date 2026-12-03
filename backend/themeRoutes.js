@@ -86,9 +86,10 @@ function createThemeRouter(db, broadcast, auditLog) {
         }
       });
 
-      // Include active cafe menu dish photos
+      // Include active cafe menu dish photos (tenant-scoped)
       try {
-        const dishRows = db.prepare('SELECT id, name, image FROM menu_items WHERE image IS NOT NULL AND available = 1 LIMIT 50').all();
+        const cafeId = req.cafeId || 'townside';
+        const dishRows = db.prepare('SELECT id, name, image FROM menu_items WHERE cafe_id = ? AND image IS NOT NULL AND available = 1 LIMIT 50').all(cafeId);
         dishRows.forEach(d => {
           const imgClean = (d.image || '').replace(/^\.?\//, '').trim();
           if (imgClean && !assets.some(a => a.url === imgClean)) {
