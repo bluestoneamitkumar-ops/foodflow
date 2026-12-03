@@ -532,10 +532,29 @@ async function fetchCafes() {
     // Offline: never invent a business (or its UPI ID). The app retries when back online.
     S.cafes = [];
   }
-  if (!S.activeCafe && S.cafes.length) S.activeCafe = S.cafes[0];
+  // A business's own QR code links to /Menu/?cafe=<id or slug>: open that business directly
+  let qrCafe = '';
+  try { qrCafe = (new URLSearchParams(window.location.search).get('cafe') || '').trim().toLowerCase(); } catch (_) { }
+  const fromQr = qrCafe ? S.cafes.find(c => String(c.id).toLowerCase() === qrCafe || String(c.slug || '').toLowerCase() === qrCafe) : null;
+  if (fromQr) {
+    // White-label: a business's own QR shows only that business, never other cafes on the platform
+    S.activeCafe = fromQr;
+    S.cafes = [fromQr];
+  } else if (!S.activeCafe && S.cafes.length) S.activeCafe = S.cafes[0];
   populateRiderCafeDropdown();
   sortAndRenderCafes();
+  applyCafeBranding();
 }
+
+// White-label: every static brand slot shows the active business's own name
+function applyCafeBranding() {
+  const name = (S.activeCafe && S.activeCafe.name) || '';
+  if (!name) return;
+  document.querySelectorAll('.js-cafe-name').forEach(el => { el.textContent = name; });
+  document.querySelectorAll('.js-cafe-name-upper').forEach(el => { el.textContent = name.toUpperCase(); });
+  try { document.title = name; } catch (_) { }
+}
+window.applyCafeBranding = applyCafeBranding;
 
 function populateRiderCafeDropdown() {
   const sel = document.getElementById('rr-cafe');
@@ -624,6 +643,7 @@ function selectCafe(id) {
   S.activeCafe = c;
   S.cat = 'all'; S.subcat = 'all';
   updateTopCafeBar();
+  applyCafeBranding();
   sortAndRenderCafes();
   loadCafeConfig(id);
   fetchCats();
@@ -1194,7 +1214,7 @@ function updateHeroBanner() {
   S.heroItem = pick;
   document.getElementById('hero-name').textContent = pick.name;
   document.getElementById('hero-price').textContent = `₹${pick.price}`;
-  document.getElementById('hero-sub').textContent = `${S.activeCafe?.name || 'Townside Cafe'} · ${pick.category_name || 'Special'}`;
+  document.getElementById('hero-sub').textContent = `${S.activeCafe?.name || 'Cafe'} · ${pick.category_name || 'Special'}`;
   const hi = document.getElementById('hero-img');
   hi.src = productImg(pick);
   hi.onerror = () => { hi.src = smartFallback(pick); };
@@ -1282,7 +1302,7 @@ function openDM(encoded) {
   const dmImg = document.getElementById('dm-img');
   dmImg.src = productImg(i);
   dmImg.onerror = () => { dmImg.src = smartFallback(i); };
-  document.getElementById('dm-cafe-lbl').textContent = `${S.activeCafe?.name || 'Townside Cafe'} ✓`;
+  document.getElementById('dm-cafe-lbl').textContent = `${S.activeCafe?.name || 'Cafe'} ✓`;
   document.getElementById('dm-name').textContent = i.name;
   document.getElementById('dm-cat').textContent = i.category_name || 'Fresh Kitchen';
   document.getElementById('dm-desc').textContent = i.description || 'Freshly prepared with quality ingredients.';
@@ -1480,7 +1500,7 @@ function setTip(amt, el) {
 
 function getUpiUri(amount, scheme='upi') {
   const pa = S.activeCafe?.upi_id || '';
-  const pn = encodeURIComponent(S.activeCafe?.upi_merchant_name || S.activeCafe?.name || 'Townside Cafe');
+  const pn = encodeURIComponent(S.activeCafe?.upi_merchant_name || S.activeCafe?.name || 'Cafe');
   const tn = encodeURIComponent((S.activeCafe?.name || 'Cafe') + ' Order Payment');
   const prefix = scheme === 'tez' ? 'tez://upi/pay' : scheme === 'phonepe' ? 'phonepe://pay' : scheme === 'paytmmp' ? 'paytmmp://pay' : 'upi://pay';
   return `${prefix}?pa=${pa}&pn=${pn}&am=${amount}&cu=INR&tn=${tn}`;
@@ -1575,7 +1595,7 @@ async function placeOrder() {
     }
     const placedOrder = {
       dbId: r.id || null, id: oid, cafeId: S.activeCafe?.id || 'townside',
-      cafeName: S.activeCafe?.name || 'Townside Cafe',
+      cafeName: S.activeCafe?.name || 'Cafe',
       trackToken: r.tracking_token || null,
       slipToken: r.slip_token || null,
       date: new Date().toISOString(), items: [...S.cart],
@@ -2173,7 +2193,7 @@ function openOfferLetterModal(riderId, isCurrentRider=false) {
     } catch(e) {}
   }
 
-  const cafeName = S.activeCafe?.name || 'Townside Cafe';
+  const cafeName = S.activeCafe?.name || 'Cafe';
   const cafeAddr = S.activeCafe?.address || 'Dalhousie Road, Pathankot';
   const p = kyc?.policySnapshot || S.riderPolicy || DEFAULT_RIDER_POLICY;
 
@@ -3337,7 +3357,7 @@ function mergeServerOrders(list) {
   list.forEach(o => {
     const mapped = {
       dbId: o.id, id: o.order_number || o.id, cafeId: o.cafe_id,
-      cafeName: o.cafe_name || S.activeCafe?.name || 'Townside Cafe',
+      cafeName: o.cafe_name || S.activeCafe?.name || 'Cafe',
       date: o.created_at, total: o.total, mode: o.type,
       status: o.status, kitchen_status: o.kitchen_status,
       payment_status: o.payment_status, notes: o.notes,
@@ -3404,7 +3424,7 @@ async function initCustomerAuth(deferPrompt) {
 // ══════════════ CUSTOMER ENHANCEMENTS: NOTIFICATIONS / ADDRESSES / OFFERS / ONBOARDING ══════════════
 const NOTIF_KEY = 'ts_n7', ADDR_KEY = 'ts_addr7', ONB_KEY = 'ts_onb7';
 const OFFER_CARDS = [
-  { code:'WELCOME15', icon:'🎁', eyebrow:'First order', title:'15% OFF', sub:'Up to ₹100 off on your first Townside order', tone:'gold', best:'BEST' },
+  { code:'WELCOME15', icon:'🎁', eyebrow:'First order', title:'15% OFF', sub:'Up to ₹100 off on your first order', tone:'gold', best:'BEST' },
   { code:'TEGA10', icon:'🏷️', eyebrow:'Every order', title:'10% OFF', sub:'No minimum order value — applies to all dishes', tone:'green' },
   { code:'FREEDEL', icon:'🛵', eyebrow:'Delivery', title:'FREE DELIVERY', sub:'Delivery fee ₹0 on any order, any distance', tone:'amber' }
 ];
@@ -3712,7 +3732,7 @@ function orderMapData(id) {
   if (!o) return null;
   const meta = parseOrderMeta(o.notes);
   const cafeRaw = S.activeCafe || {};
-  const cafe = { lat: Number(cafeRaw.lat || 32.2733), lng: Number(cafeRaw.lng || 75.6522), name: cafeRaw.name || o.cafeName || 'Townside Cafe' };
+  const cafe = { lat: Number(cafeRaw.lat || 32.2733), lng: Number(cafeRaw.lng || 75.6522), name: cafeRaw.name || o.cafeName || 'Cafe' };
   const custRaw = meta.custGps || o.gps || S.userGps || null;
   const cust = custRaw && isFinite(custRaw.lat) && isFinite(custRaw.lng) ? { lat: Number(custRaw.lat), lng: Number(custRaw.lng), name: 'Delivery address' } : null;
   const riderRaw = meta.riderGps;
@@ -3751,7 +3771,7 @@ function openOrderMap(id) {
   if (!d) return toast('❌ Order not found', 'er');
   S.mapOrderId = String(id);
   const sub = document.getElementById('omap-sub');
-  if (sub) sub.textContent = `#${d.o.id} · ${d.o.cafeName || 'Townside Cafe'} · ${d.o.mode === 'delivery' ? 'Delivery' : d.o.mode}`;
+  if (sub) sub.textContent = `#${d.o.id} · ${d.o.cafeName || 'Cafe'} · ${d.o.mode === 'delivery' ? 'Delivery' : d.o.mode}`;
   document.getElementById('ordmap-m').classList.add('open');
   renderOrderMap(d, true);
   setTimeout(() => { if (S.mapState?.map) S.mapState.map.invalidateSize(); }, 380);
@@ -3913,7 +3933,7 @@ function mapOpenExternal() {
 /* ── First-run onboarding ── */
 const ONB_SLIDES = [
   { emoji:'🌿', title:'Townside Cafe', desc:'Dark emerald luxury, gold accents aur ek forest-fresh food experience — welcome to your new favourite.' },
-  { emoji:'🍕', title:'Recipe-Accurate Menu', desc:'148 dishes ke real photos, exact add-ons aur combo meals — jo dikhta hai wahi milta hai.' },
+  { emoji:'🍕', title:'Recipe-Accurate Menu', desc:'Har dish ke real photos, exact add-ons aur combo meals — jo dikhta hai wahi milta hai.' },
   { emoji:'🛵', title:'Live Order Tracking', desc:'Order place karein aur kitchen se doorstep tak har stage live track karein — ETA ke saath.' }
 ];
 let _onbIndex = 0;
@@ -3926,7 +3946,7 @@ function maybeShowOnboarding() {
 function renderOnbSlide() {
   const s = ONB_SLIDES[_onbIndex];
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  set('onb-emoji', s.emoji); set('onb-title', s.title); set('onb-desc', s.desc);
+  set('onb-emoji', s.emoji); set('onb-title', _onbIndex === 0 ? (S.activeCafe?.name || s.title) : s.title); set('onb-desc', s.desc);
   const dots = document.getElementById('onb-dots');
   if (dots) dots.innerHTML = ONB_SLIDES.map((_, i) => `<span class="onb-dot ${i===_onbIndex?'on':''}"></span>`).join('');
   const btn = document.getElementById('onb-next');
@@ -3952,7 +3972,7 @@ function skipOnboarding() {
 function initEnhancements() {
   S.notifs = notifLoad();
   loadUserAddresses();
-  if (!S.notifs.length) notifAdd('offer', '🎁 Welcome to Townside', 'First order par 15% off — code WELCOME15 use karein.', 'welcome-welcome15');
+  if (!S.notifs.length) notifAdd('offer', '🎁 Welcome to ' + (S.activeCafe?.name || 'our cafe'), 'First order par 15% off — code WELCOME15 use karein.', 'welcome-welcome15');
   updateNotifBadge();
   renderOffers();
   renderSavedAddrChips();
@@ -4144,7 +4164,7 @@ function renderSlipBody() {
   const o = _activeSlipOrder;
   if (!box || !o) return;
   const cafe = S.activeCafe || {};
-  const cafeName = cafe.name || o.cafeName || 'Townside Cafe';
+  const cafeName = cafe.name || o.cafeName || 'Cafe';
   const cafeAddr = cafe.address || 'Bhanguri Mor, Pathankot';
   const orderNo = o.order_number || o.id || 'LIVE';
   const modeType = String(o.type || o.mode || 'takeaway').toUpperCase();
@@ -4251,7 +4271,7 @@ async function sendSlipWhatsApp(type = 'bill') {
   if (!o) return;
   const isKot = type === 'kot';
   const orderIdent = o.dbId || o.id || o.order_number;
-  const cafeName = S.activeCafe?.name || o.cafeName || 'Townside Cafe';
+  const cafeName = S.activeCafe?.name || o.cafeName || 'Cafe';
   const items = (o.items && o.items.length) ? o.items : (o.ticket_items || []);
   const slipLink = `${getSlipBaseOrigin()}/slip/${isKot ? 'kot' : 'bill'}/${encodeURIComponent(o.order_number || orderIdent)}`;
 
@@ -4677,7 +4697,7 @@ function stopAppLoaderAnimation() {
 
 
 function sendReservationWhatsApp(r) {
-  const cafe = (S.activeCafe && S.activeCafe.name) || 'Townside Cafe';
+  const cafe = (S.activeCafe && S.activeCafe.name) || 'Cafe';
   const raw = String((r && r.phone) || '').replace(/\D/g, '');
   const target = raw.length === 10 ? '91' + raw : raw;
   const msg = `🪑 Table Reservation - ${cafe}%0AName: ${r.name || 'Guest'}%0ADate: ${r.reservation_date || ''} ${r.reservation_time || ''}%0AGuests: ${r.guests || 1}%0APreference: ${r.seating_preference || 'any'}${r.notes ? '%0ANote: ' + r.notes : ''}%0AStatus: ${r.status || 'pending'}`;

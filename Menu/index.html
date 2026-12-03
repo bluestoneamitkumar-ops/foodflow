@@ -676,7 +676,7 @@ select.inp option{background:#092113;color:#fff;}
 <body>
 <div id="app-loader" style="position:fixed;inset:0;z-index:945;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 12%,#184e2c 0%,#071a10 55%,#030d07 100%);transition:opacity .35s ease;overflow:hidden;">
   <div style="text-align:center;padding:20px;width:100%;max-width:360px;">
-    <div style="font-size:20px;font-weight:900;color:var(--gold);letter-spacing:.6px;margin-bottom:18px;">Townside Cafe</div>
+    <div style="font-size:20px;font-weight:900;color:var(--gold);letter-spacing:.6px;margin-bottom:18px;" class="js-cafe-name"></div>
     <div class="loader-stage" style="position:relative;width:132px;height:132px;margin:0 auto 16px;background:#071a10;border-radius:50%;overflow:hidden;">
       <img class="loader-slide" decoding="sync" fetchpriority="high" src="/images/img_pizza.jpg" alt="" style="animation-delay:0s">
       <img class="loader-slide" decoding="sync" fetchpriority="high" src="/images/img_coffee.jpg" alt="" style="animation-delay:.2s">
@@ -716,7 +716,7 @@ select.inp option{background:#092113;color:#fff;}
       <img src="app/images/logo.png" alt="Logo" onerror="this.style.display='none';this.parentNode.textContent='🍽️'">
     </div>
     <div class="loc-center" onclick="openCafeSheet()">
-      <div class="loc-lbl">📍 <span id="gps-badge">Fetching GPS...</span> · <span id="tb-cafe-name">Townside Cafe</span> ▾</div>
+      <div class="loc-lbl">📍 <span id="gps-badge">Fetching GPS...</span> · <span id="tb-cafe-name" class="js-cafe-name"></span> ▾</div>
       <div class="loc-val" id="tb-mode-sub">Bhanguri Mor, Pathankot · Takeaway</div>
     </div>
     <button class="bag-btn bell-btn" onclick="openNotifSheet()" aria-label="Notifications">
@@ -764,7 +764,7 @@ select.inp option{background:#092113;color:#fff;}
           <img class="hero-img" id="hero-img" src="app/images/img_pizza.jpg" alt="Featured">
           <div style="flex:1;min-width:0;">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
-              <div style="font-size:15px;font-weight:900;line-height:1.2;color:var(--gold-light);" id="hero-name">Townside Special</div>
+              <div style="font-size:15px;font-weight:900;line-height:1.2;color:var(--gold-light);" id="hero-name"></div>
               <div style="font-size:16px;font-weight:900;color:var(--gold);font-family:'Outfit',sans-serif;" id="hero-price">₹189</div>
             </div>
             <div style="font-size:11px;color:var(--text2);margin-top:3px;" id="hero-sub">100% Pure Veg · Forest Luxury Vibe</div>
@@ -1352,7 +1352,7 @@ select.inp option{background:#092113;color:#fff;}
     <div class="dm-top">
       <div style="display:flex;align-items:center;gap:8px;">
         <img src="app/images/logo.png" style="width:28px;height:28px;border-radius:50%;border:1px solid var(--gold);" onerror="this.style.display='none'">
-        <div><div style="font-size:12px;font-weight:900;color:var(--gold-light);" id="dm-cafe-lbl">Townside Cafe ✓</div><div style="font-size:10px;color:var(--text2);" id="dm-cat">Fresh Kitchen</div></div>
+        <div><div style="font-size:12px;font-weight:900;color:var(--gold-light);" id="dm-cafe-lbl"></div><div style="font-size:10px;color:var(--text2);" id="dm-cat">Fresh Kitchen</div></div>
       </div>
       <button onclick="document.getElementById('dm').classList.remove('open')" style="width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,0.1);font-size:14px;font-weight:800;color:#fff;">✕</button>
     </div>
@@ -1499,7 +1499,7 @@ select.inp option{background:#092113;color:#fff;}
       <div class="letter-box" id="letter-content">
         <div class="letter-hdr">
           <div>
-            <div class="letter-title" id="ol-cafe-title">TOWNSIDE CAFE & LOGISTICS</div>
+            <div class="letter-title js-cafe-name-upper" id="ol-cafe-title"></div>
             <div style="font-size:10px;color:#4b5563;" id="ol-cafe-addr">Dalhousie Road, Bhanguri Mor, Pathankot — 145022</div>
             <div style="font-size:10px;color:#2e8b57;font-weight:800;">HR & Partner Operations Division</div>
           </div>
@@ -1522,7 +1522,7 @@ select.inp option{background:#092113;color:#fff;}
 
         <p style="margin-bottom:8px;">
           Dear <span id="ol-fname" style="font-weight:800;">Rahul</span>,<br>
-          We are pleased to appoint you as an official <strong>Delivery Partner</strong> for <strong id="ol-cafe-inline">Townside Cafe</strong>. Based on your submitted KYC documents (Aadhaar Card, Valid Driving License, and Police Clearance Verification), your onboarding is approved under our restaurant's dynamic payout & allowance terms:
+          We are pleased to appoint you as an official <strong>Delivery Partner</strong> for <strong id="ol-cafe-inline" class="js-cafe-name"></strong>. Based on your submitted KYC documents (Aadhaar Card, Valid Driving License, and Police Clearance Verification), your onboarding is approved under our restaurant's dynamic payout & allowance terms:
         </p>
 
         <div class="letter-sec">
@@ -1549,7 +1549,7 @@ select.inp option{background:#092113;color:#fff;}
           </div>
           <div style="text-align:right;">
             <div style="font-weight:900;font-size:12px;color:#071a10;">Amit Kumar</div>
-            <div style="font-size:10px;color:#6b7280;">Director / Authorized Signatory<br>Townside Cafe & Logistics</div>
+            <div style="font-size:10px;color:#6b7280;">Director / Authorized Signatory<br><span class="js-cafe-name"></span></div>
           </div>
         </div>
       </div>
@@ -1882,7 +1882,7 @@ select.inp option{background:#092113;color:#fff;}
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;">
         <div>
           <div style="font-size:18px;font-weight:900;color:var(--gold);">🪑 Book a Table</div>
-          <div style="font-size:11px;color:var(--text2);margin-top:2px;">Dine-in reservation — Townside Cafe</div>
+          <div style="font-size:11px;color:var(--text2);margin-top:2px;">Dine-in reservation — <span class="js-cafe-name"></span></div>
         </div>
         <button class="btn secondary sm" onclick="closeReserveModal()">✕</button>
       </div>
@@ -1968,7 +1968,7 @@ select.inp option{background:#092113;color:#fff;}
   <div class="auth-card">
     <div class="auth-brand">
       <div class="auth-logo">🌿</div>
-      <div class="auth-kicker">TOWNSIDE CAFE</div>
+      <div class="auth-kicker js-cafe-name-upper"></div>
       <div class="auth-title">Welcome to the forest table</div>
       <div class="auth-sub" id="auth-sub">Login karein — orders, addresses aur offers ek hi jagah milenge.</div>
     </div>
@@ -2014,8 +2014,8 @@ select.inp option{background:#092113;color:#fff;}
   <div class="onb-card">
     <button id="onb-skip" class="onb-skip" onclick="skipOnboarding()">Skip</button>
     <div class="onb-emoji" id="onb-emoji">🌿</div>
-    <div class="onb-kicker">TOWNSIDE CAFE</div>
-    <div class="onb-title" id="onb-title">Townside Cafe</div>
+    <div class="onb-kicker js-cafe-name-upper"></div>
+    <div class="onb-title js-cafe-name" id="onb-title"></div>
     <div class="onb-desc" id="onb-desc"></div>
     <div class="onb-dots" id="onb-dots"></div>
     <button class="btn primary full" id="onb-next" onclick="onbNext()">Next ›</button>

@@ -36,3 +36,10 @@ Original project folder `D:\Townside Cafe` and its `_backups` are untouched.
 6. Branches end-to-end (POS, inventory, reports per branch).
 7. PostgreSQL data-access layer and tested migration of Townside data.
 8. UI/UX refresh (FoodFlow branding, navigation, responsive), PWA hardening.
+
+## Phase 2 — Tenant-safe data (in progress, branch `phase2-tenancy`)
+- Database tenant guard (`backend/tenantGuard.js`): INSERTs without cafe_id are stamped with the request's business; simple SELECT/UPDATE/DELETE are limited to it. 106 GET endpoints return identical status codes before and after.
+- Fixed money-routing bugs: new businesses inherited Townside's UPI ID (column default); public callers could inject any UPI ID into a business's payment QR; receipts/slips fell back to Townside's UPI and phone.
+- AI prompts, receipts, customer app and labels use each business's own name; a business's own QR link opens only that business (white-label).
+- Tests: tenancy 8/8, second-business browser walkthrough 7/7, plus all earlier suites.
+- Known, not yet fixed: built-in menu section labels say "Townside …"; theme presets are a shared library; menu links use the townsidecafe.in domain; global UNIQUE keys on `menu_attributes.code`, `whatsapp_templates.template_key`, `ai_usage_log`; seeded customer testimonials in Townside's data look like real reviews (owner should review).
