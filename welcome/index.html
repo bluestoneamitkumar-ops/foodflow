@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title class="page-title-dynamic">Townside Cafe — Sip, Bite, Vibe | Smart Cloud POS &amp; Cafe Operating System</title>
+  <meta name="description"
+    content="Smart Cloud POS &amp; Cafe Operating System. 80mm Thermal Receipts, Kitchen KDS, 24x7 WhatsApp Automations, Digital QR Ordering. Software Platform by Amit Kumar." />
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="apple-touch-icon" href="/logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Inter:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="/welcome/welcome.css?v=13.0" />
+</head>
+
+<body>
+
+  <!-- ==================== AUTHENTIC CAFE BACKGROUND LAYERS ==================== -->
+  <div class="cafe-backdrop-layer"></div>
+  <div class="cafe-warmth-glow"></div>
+  <canvas id="ambient-particles" class="ambient-canvas-layer"></canvas>
+
+  <!-- ==================== TOP NAVIGATION (FULL WIDTH EDGE-TO-EDGE) ==================== -->
+  <header class="top-nav">
+    <div class="nav-inner">
+      <a href="/" class="brand-wrap">
+        <div class="brand-logo-ring">
+          <img src="/logo.png" alt="Townside Cafe Logo" />
+        </div>
+        <div class="brand-info">
+          <h1 class="dynamic-cafe-name">Townside Cafe</h1>
+          <div class="brand-tagline dynamic-cafe-tagline">Sip · Bite · Vibe</div>
+        </div>
+      </a>
+
+      <!-- Desktop Navigation Menu -->
+      <nav class="nav-links">
+        <a href="#hero" class="nav-link active">🏠 Home</a>
+        <a href="/Menu/" class="nav-link">🍽️ Food Menu</a>
+        <a href="#specialties" class="nav-link">⭐ Specialties</a>
+        <a href="#whatsapp-suite" class="nav-link">📱 WhatsApp Hub</a>
+        <a href="#features" class="nav-link">⚡ Cloud POS &amp; KDS</a>
+        <a href="#about" class="nav-link">📍 Visit Us</a>
+      </nav>
+
+      <!-- Right Action Bar -->
+      <div class="nav-actions">
+        <div id="wa-gateway-indicator" class="status-badge">
+          <span class="pulse-dot"></span>
+          <span id="wa-gateway-text">Checking Gateway...</span>
+        </div>
+        <button type="button" class="btn-gold nav-login-btn" onclick="openAuthModal()">
+          🔐 Staff &amp; Owner Login
+        </button>
+        <button type="button" class="nav-mobile-toggle" id="mobile-menu-btn" onclick="toggleMobileNav()" aria-label="Toggle Navigation Menu">
+          ☰
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile Slide-Down Navigation Drawer (placed outside header so backdrop-filter does not trap fixed stacking) -->
+  <div class="mobile-nav-drawer" id="mobile-nav-drawer">
+    <a href="#hero" class="nav-link active" onclick="closeMobileNav()">🏠 Home</a>
+    <a href="/app/" class="nav-link" onclick="closeMobileNav()">📱 Launch Mobile WebApp (Live GPS &amp; Order)</a>
+    <a href="/Menu/" class="nav-link" onclick="closeMobileNav()">🍽️ Explore Digital Menu</a>
+    <a href="/app/#rider" class="nav-link" onclick="closeMobileNav()">🛵 Delivery Partner Login</a>
+    <a href="/app/#hiring" class="nav-link" onclick="closeMobileNav()">📝 Delivery Partner Hiring &amp; KYC</a>
+    <a href="#specialties" class="nav-link" onclick="closeMobileNav()">⭐ Signature Specialties</a>
+    <a href="#whatsapp-suite" class="nav-link" onclick="closeMobileNav()">📱 WhatsApp 9-in-1 Suite</a>
+    <a href="#features" class="nav-link" onclick="closeMobileNav()">⚡ Cloud POS &amp; Kitchen KDS</a>
+    <a href="#about" class="nav-link" onclick="closeMobileNav()">📍 Location, Timings &amp; Contact</a>
+    <div class="mobile-drawer-actions">
+      <div id="mobile-wa-gateway-indicator" class="status-badge" style="width:100%; justify-content:center; padding:8px 12px">
+        <span class="pulse-dot"></span>
+        <span id="mobile-wa-gateway-text">Checking Gateway...</span>
+      </div>
+      <button type="button" class="btn-gold" onclick="closeMobileNav(); openAuthModal();" style="width:100%; justify-content:center; padding:12px">
+        🔐 Staff &amp; Owner Login
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== MAIN PAGE CONTAINER ==================== -->
+  <div class="welcome-container">
+
+    <!-- HERO SECTION -->
+    <section class="hero-section" id="hero">
+      <div class="hero-glass-card">
+        <div class="hero-pill-badge">
+          <span class="live-open-dot"></span>
+          <span>Open 10 AM – 10:30 PM</span>
+          <span class="pill-sep">•</span>
+          <span class="dynamic-food-badge">🌱 100% Pure Veg Cafe</span>
+          <span class="pill-sep">•</span>
+          <span>⭐ 4.9 Rated</span>
+        </div>
+
+        <h1 class="hero-title">
+          Crafted Flavours &amp; <br />
+          <span class="gold-highlight">Smart Cloud POS &amp; Cafe Experience</span>
+        </h1>
+
+        <p class="hero-sub">
+          Discover <b>189+ freshly prepared vegetarian dishes</b> at Bhanguri Mor, Pathankot — powered by instant
+          table QR ordering, 3-second counter billing, live kitchen screens &amp; 24x7 automated WhatsApp bills.
+        </p>
+
+        <div class="hero-cta-group">
+          <a href="/app/" class="btn-gold hero-main-cta" style="font-size:1.02rem; padding:13px 26px">
+            📱 Open Full Cafe &amp; Rider App
+          </a>
+          <a href="/Menu/" class="btn-outline-gold" style="font-size:1.02rem; padding:12px 24px">
+            📖 Digital Menu (189+ Items)
+          </a>
+          <a href="/app/#hiring" class="btn-outline-gold" style="font-size:0.95rem; padding:12px 22px">
+            🛵 Rider Login &amp; Hiring
+          </a>
+          <button type="button" class="btn-outline-gold" style="font-size:1.02rem; padding:12px 24px" onclick="openAuthModal()">
+            🔐 Staff &amp; Owner POS Login
+          </button>
+        </div>
+
+        <!-- KEY METRICS STRIP -->
+        <div class="metrics-strip">
+          <div class="metric-card">
+            <div class="val">3.0s</div>
+            <div class="lbl">⚡ Ultra-Fast POS Billing</div>
+          </div>
+          <div class="metric-card">
+            <div class="val">9-in-1</div>
+            <div class="lbl">📱 Live WhatsApp Automations</div>
+          </div>
+          <div class="metric-card">
+            <div class="val">100%</div>
+            <div class="lbl">🍳 Paperless Kitchen KDS</div>
+          </div>
+          <div class="metric-card">
+            <div class="val">0.0s</div>
+            <div class="lbl">⏱️ Real-time Cloud Sync</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SIGNATURE CAFE FOOD SHOWCASE (Real Cafe Food Cards) -->
+    <section id="specialties" style="margin-bottom:60px">
+      <div class="food-strip-header">
+        <div>
+          <div style="color:var(--gold); font-size:0.8rem; font-weight:800; text-transform:uppercase; letter-spacing:1.5px">
+            Townside Specialties
+          </div>
+          <h3>Handcrafted Cafe Delights · 100% Pure Veg</h3>
+        </div>
+        <a href="/Menu/" class="btn-outline-gold" style="font-size:0.82rem; padding:6px 16px">
+          View All 189+ Items ➔
+        </a>
+      </div>
+
+      <div class="category-quick-pills">
+        <a href="/Menu/" class="category-quick-pill active">✨ Full Menu (189+)</a>
+        <a href="/Menu/" class="category-quick-pill">🍕 Artisanal Pizzas</a>
+        <a href="/Menu/" class="category-quick-pill">☕ Kulhad Chai &amp; Coffee</a>
+        <a href="/Menu/" class="category-quick-pill">🍔 Veg Burgers</a>
+        <a href="/Menu/" class="category-quick-pill">🥪 Grilled Sandwiches</a>
+        <a href="/Menu/" class="category-quick-pill">🍟 Crispy Snacks</a>
+        <a href="/Menu/" class="category-quick-pill">🥤 Shakes &amp; Coolers</a>
+        <a href="/Menu/" class="category-quick-pill">🍱 Value Combos</a>
+      </div>
+
+      <div class="food-strip-grid">
+        <!-- Dish 1: Pizza -->
+        <div class="food-card">
+          <div class="food-card-img-wrap">
+            <img src="/img_pizza.jpg" alt="Artisanal Pizza" />
+            <span class="food-card-badge">🍕 Chef Special</span>
+          </div>
+          <div class="food-card-body">
+            <div>
+              <div class="food-card-title">Artisanal Thin-Crust Pizza</div>
+              <div class="food-card-desc">Stone-baked golden crust, rich Italian herb marinara sauce, bubbling mozzarella &amp; fresh garden toppings.</div>
+            </div>
+            <div class="food-card-footer">
+              <span class="food-card-price">₹189</span>
+              <a href="/Menu/" class="food-order-pill">Order ➔</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dish 2: Kulhad Chai -->
+        <div class="food-card">
+          <div class="food-card-img-wrap">
+            <img src="/img_kulhad.jpg" alt="Kulhad Chai" />
+            <span class="food-card-badge">☕ Signature</span>
+          </div>
+          <div class="food-card-body">
+            <div>
+              <div class="food-card-title">Authentic Kulhad Chai</div>
+              <div class="food-card-desc">Slow-brewed rich masala tea served in traditional clay kulhads with crushed ginger, cardamom &amp; roasted spices.</div>
+            </div>
+            <div class="food-card-footer">
+              <span class="food-card-price">₹30</span>
+              <a href="/Menu/" class="food-order-pill">Order ➔</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dish 3: Gourmet Burgers -->
+        <div class="food-card">
+          <div class="food-card-img-wrap">
+            <img src="/img_burgers.jpg" alt="Gourmet Burger" />
+            <span class="food-card-badge">🍔 Bestseller</span>
+          </div>
+          <div class="food-card-body">
+            <div>
+              <div class="food-card-title">Crisp Gourmet Burger</div>
+              <div class="food-card-desc">Handcrafted crispy veg patty, melted cheddar slice, farm-fresh lettuce, sliced tomatoes &amp; secret house sauce.</div>
+            </div>
+            <div class="food-card-footer">
+              <span class="food-card-price">₹89</span>
+              <a href="/Menu/" class="food-order-pill">Order ➔</a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Dish 4: Sizzling Sandwiches -->
+        <div class="food-card">
+          <div class="food-card-img-wrap">
+            <img src="/img_sandwiches.jpg" alt="Grilled Sandwich" />
+            <span class="food-card-badge">🥪 High-Protein</span>
+          </div>
+          <div class="food-card-body">
+            <div>
+              <div class="food-card-title">Sizzling Grilled Paneer Sandwich</div>
+              <div class="food-card-desc">Jumbo multigrain bread filled with marinated spiced paneer cubes, capsicum, mint chutney &amp; grilled golden brown.</div>
+            </div>
+            <div class="food-card-footer">
+              <span class="food-card-price">₹120</span>
+              <a href="/Menu/" class="food-order-pill">Order ➔</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9-IN-1 WHATSAPP AUTOMATION SHOWCASE BANNER -->
+    <section class="wa-suite-banner reveal-on-scroll" id="whatsapp-suite">
+      <div>
+        <div class="wa-badge">
+          <span>● LIVE BAILEYS ENGINE</span>
+          <span>100% SELF-HOSTED GATEWAY</span>
+        </div>
+        <h2>Automated <span>9-in-1 WhatsApp</span> Intelligence Suite</h2>
+        <p>
+          Silently runs your cafe operations around the clock. Automatically delivers thermal bills to guests,
+          sends instant KOT images to the chef, shares digital menus, tracks loyalty rewards, and handles customer inquiries.
+        </p>
+
+        <div class="wa-pill-list">
+          <span class="wa-pill-item">🧾 80mm Thermal Receipt Photo</span>
+          <span class="wa-pill-item">👨‍🍳 KOT Direct to Chef WhatsApp</span>
+          <span class="wa-pill-item">📋 Instant Digital Menu Delivery</span>
+          <span class="wa-pill-item">👋 Welcome Greeting for New Guests</span>
+          <span class="wa-pill-item">🎁 Loyalty Points &amp; Cashback Alert</span>
+          <span class="wa-pill-item">⭐ Google Review Auto-Collection</span>
+          <span class="wa-pill-item">🎂 10 AM Birthday Wishes &amp; Promo</span>
+          <span class="wa-pill-item">🤖 24x7 Intelligent AI Auto-Bot</span>
+          <span class="wa-pill-item">⏰ 10-Min Kitchen Prep Alarm</span>
+        </div>
+      </div>
+
+      <div class="wa-terminal-box">
+        <div class="wa-term-header">
+          <div style="display:flex; align-items:center; gap:8px">
+            <div style="width:26px; height:26px; border-radius:50%; background:#25D366; display:flex; align-items:center; justify-content:center; font-size:0.75rem">☕</div>
+            <div style="font-size:0.8rem; font-weight:700; color:#fff">Townside Cafe Verified</div>
+          </div>
+          <span style="font-size:0.68rem; color:#4ade80">● ONLINE</span>
+        </div>
+        <div class="wa-term-chat">
+          <div class="wa-msg-balloon">
+            <b>🧾 Townside Cafe — Bill Receipt</b><br />
+            👤 Guest: Deeksha Pathania<br />
+            🍕 Farmhouse Pizza + Kulhad Chai<br />
+            💰 Total: ₹209.00 (Paid via UPI)<br />
+            📄 Slip: townsidecafe.in/slip/ORD002<br />
+            ✨ <i>Thank you for dining with us!</i>
+          </div>
+          <div class="wa-msg-balloon" style="align-self:flex-start; background:#1f2c34">
+            <b>👨‍🍳 Kitchen KOT Ticket #ORD002</b><br />
+            ⏱️ Prep Time: 15 Mins · Chef Alert Sent!
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CORE FEATURES SECTION -->
+    <section id="features" class="reveal-on-scroll" style="padding-top:10px">
+      <div class="section-header">
+        <div class="section-tag">Operations Ecosystem</div>
+        <h2>Engineered for Modern Cafe Management</h2>
+        <p>From table QR scans to automated inventory costing and real-time kitchen screens, every touchpoint is connected.</p>
+      </div>
+
+      <div class="features-grid">
+        <!-- Feature 1 -->
+        <div class="feature-box">
+          <div class="feature-icon-wrap">⚡</div>
+          <h3>3-Second POS Billing</h3>
+          <p>Instant item lookup, customizable table floor maps, one-click combo add, split billing, and automated tax calculation.</p>
+          <ul class="feature-bullets">
+            <li><span class="check">✓</span> 80mm ESC/POS Slip Printing</li>
+            <li><span class="check">✓</span> QR Standee Instant Auto-Add</li>
+            <li><span class="check">✓</span> Offline Local Resilient Sync</li>
+          </ul>
+        </div>
+
+        <!-- Feature 2 -->
+        <div class="feature-box">
+          <div class="feature-icon-wrap">🍳</div>
+          <h3>Live Kitchen Display (KDS)</h3>
+          <p>Paperless order routing direct to chef screens with countdown timers, audio prep bell chimes, and order status tracking.</p>
+          <ul class="feature-bullets">
+            <li><span class="check">✓</span> Visual Color-coded Prep Timers</li>
+            <li><span class="check">✓</span> Order Ready WhatsApp Alert</li>
+            <li><span class="check">✓</span> Zero Lost Paper KOTs</li>
+          </ul>
+        </div>
+
+        <!-- Feature 3 -->
+        <div class="feature-box">
+          <div class="feature-icon-wrap">📱</div>
+          <h3>WhatsApp Automation Hub</h3>
+          <p>Direct Baileys WhatsApp socket connection. Zero per-message API fees, zero meta template approvals, pure operational speed.</p>
+          <ul class="feature-bullets">
+            <li><span class="check">✓</span> 2-Way Chatbot for Customer Enquiries</li>
+            <li><span class="check">✓</span> Smart Segment Broadcasts</li>
+            <li><span class="check">✓</span> 2.5s Anti-Ban Throttling</li>
+          </ul>
+        </div>
+
+        <!-- Feature 4 -->
+        <div class="feature-box">
+          <div class="feature-icon-wrap">📊</div>
+          <h3>Recipe &amp; Raw Material Costing</h3>
+          <p>Track every gram of cheese, paneer, and tea leaves. Auto-deduct inventory as orders are billed and monitor profit margins.</p>
+          <ul class="feature-bullets">
+            <li><span class="check">✓</span> Real-Time Ingredient Depletion</li>
+            <li><span class="check">✓</span> Low-Stock Auto Restock Alerts</li>
+            <li><span class="check">✓</span> Supplier Purchase Order Master</li>
+          </ul>
+        </div>
+
+        <!-- Feature 5 -->
+        <div class="feature-box">
+          <div class="feature-icon-wrap">💳</div>
+          <h3>Cash Drawer &amp; P&amp;L Intelligence</h3>
+          <p>End-of-day cash reconciliation, cashier shift handovers, expense audits, and live revenue vs. cost reporting.</p>
+          <ul class="feature-bullets">
+            <li><span class="check">✓</span> Shift Opening &amp; Closing Tallies</li>
+            <li><span class="check">✓</span> Daily Expense Categorization</li>
+            <li><span class="check">✓</span> One-Click Excel / PDF Export</li>
+          </ul>
+        </div>
+
+        <!-- Feature 6 -->
+        <div class="feature-box">
+          <div class="feature-icon-wrap">🛡️</div>
+          <h3>Role-Based Access &amp; Audit Trail</h3>
+          <p>Strict access tiers for Owner, Manager, Cashier, and Kitchen Staff. Every bill cancellation, discount, and setting change is logged.</p>
+          <ul class="feature-bullets">
+            <li><span class="check">✓</span> WhatsApp OTP Multi-Factor Login</li>
+            <li><span class="check">✓</span> Manager Emergency Passcode</li>
+            <li><span class="check">✓</span> Timestamped Security Audit Logs</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- CUSTOMER TESTIMONIALS SECTION -->
+    <section class="testimonials-section reveal-on-scroll" id="testimonials">
+      <div class="section-header">
+        <div class="section-tag">What Guests Say</div>
+        <h2>Loved by Our Regulars ☕</h2>
+        <p>Real experiences from our happy customers at Townside Cafe, Pathankot.</p>
+      </div>
+      <div class="testimonials-grid">
+        <div class="testimonial-card reveal-on-scroll">
+          <div class="testimonial-stars">★★★★★</div>
+          <div class="testimonial-text">Best kulhad chai in Pathankot! The ambiance is so cozy and the staff is incredibly warm. The pizza is stone-baked to perfection — I visit every week!</div>
+          <div class="testimonial-author">
+            <div class="testimonial-avatar">🧑</div>
+            <div>
+              <div class="testimonial-name">Rahul Sharma</div>
+              <div class="testimonial-loc">📍 Pathankot, Punjab</div>
+            </div>
+          </div>
+        </div>
+        <div class="testimonial-card reveal-on-scroll">
+          <div class="testimonial-stars">★★★★★</div>
+          <div class="testimonial-text">Love the digital QR menu — so convenient! The paneer sandwich is my absolute favourite. Super fast service and the WhatsApp bill was a nice touch!</div>
+          <div class="testimonial-author">
+            <div class="testimonial-avatar">👩</div>
+            <div>
+              <div class="testimonial-name">Priya Verma</div>
+              <div class="testimonial-loc">📍 Dalhousie Road, Pathankot</div>
+            </div>
+          </div>
+        </div>
+        <div class="testimonial-card reveal-on-scroll">
+          <div class="testimonial-stars">★★★★★</div>
+          <div class="testimonial-text">Came for the burgers, stayed for the vibes. 100% pure veg and so tasty! The birthday wish on WhatsApp was such a lovely surprise. Highly recommended!</div>
+          <div class="testimonial-author">
+            <div class="testimonial-avatar">🧔</div>
+            <div>
+              <div class="testimonial-name">Amit Thakur</div>
+              <div class="testimonial-loc">📍 Bhanguri Mor, Pathankot</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- LOCATION & ABOUT SECTION -->
+    <section id="about" style="margin-bottom:60px">
+      <div class="section-header">
+        <div class="section-tag">Find Townside Cafe</div>
+        <h2>Visit Us &amp; Experience The Vibe</h2>
+        <p>Premium handcrafted vegetarian cafe nestled near Dalhousie Road, Pathankot.</p>
+      </div>
+
+      <div class="visit-us-grid">
+        <div>
+          <h3 style="color:var(--gold-light); font-size:1.3rem; margin-bottom:12px">Townside Cafe &amp; Lounge</h3>
+          <p style="color:var(--text-muted); font-size:0.92rem; margin-bottom:16px">
+            📍 Bhanguri Mor, Dalhousie Road, Pathankot, Punjab<br />
+            📞 Contact / WhatsApp: +91 76966 39192<br />
+            ✉️ Email: info@townsidecafe.in
+          </p>
+
+          <div style="margin-bottom:18px">
+            <div style="font-weight:700; color:#fff; font-size:0.85rem; margin-bottom:6px">🕒 Operating Hours:</div>
+            <div style="color:var(--text-dim); font-size:0.82rem">Monday – Sunday: 10:00 AM – 10:30 PM</div>
+            <div style="color:#4ade80; font-size:0.82rem; margin-top:4px">● Open Now for Dine-in &amp; Takeaway</div>
+          </div>
+
+          <div style="display:flex; gap:12px; flex-wrap:wrap">
+            <a href="/Menu/" class="btn-gold" style="font-size:0.85rem; padding:8px 18px">
+              📖 Open Digital Menu
+            </a>
+            <a href="https://maps.google.com/?q=Townside+Cafe+Bhanguri+Mor+Pathankot" target="_blank" rel="noopener" class="btn-outline-gold" style="font-size:0.85rem; padding:8px 18px">
+              📍 Get Directions
+            </a>
+          </div>
+        </div>
+
+        <div style="display:flex; flex-direction:column; justify-content:center; background:rgba(0,0,0,0.4); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:22px; text-align:center">
+          <div style="font-size:1.8rem; margin-bottom:8px">☕ 🍕 🍔 🍰</div>
+          <h4 style="color:var(--gold); font-size:1.08rem; margin-bottom:10px">Why Guests Love Townside</h4>
+          <div class="visit-info-mini-grid">
+            <div class="visit-mini-tile"><b>🌱 100% Pure Veg</b><span>Fresh Daily Prep</span></div>
+            <div class="visit-mini-tile"><b>📱 Table QR Order</b><span>Zero Wait Billing</span></div>
+            <div class="visit-mini-tile"><b>🧾 WhatsApp Bills</b><span>Instant Digital Slip</span></div>
+            <div class="visit-mini-tile"><b>🚗 Easy Parking</b><span>Bhanguri Mor</span></div>
+          </div>
+          <div style="margin-top:14px">
+            <button type="button" class="btn-gold" style="width:100%; justify-content:center; padding:10px" onclick="openAuthModal()">
+              🔐 Staff &amp; Owner Login
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </div><!-- /welcome-container -->
+
+  <!-- ==================== FULL-WIDTH EDGE-TO-EDGE FOOTER ==================== -->
+  <footer class="welcome-footer">
+    <div class="footer-inner">
+      <div class="footer-top">
+        <!-- Column 1: Brand & Identity -->
+        <div class="footer-brand">
+          <div style="display:flex; align-items:center; gap:12px; margin-bottom:10px">
+            <div style="width:42px; height:42px; border-radius:50%; border:2px solid var(--gold); overflow:hidden; box-shadow:0 0 16px rgba(245,200,66,0.35)">
+              <img src="/logo.png" alt="Logo" style="width:100%; height:100%; object-fit:cover" />
+            </div>
+            <div>
+              <h3 class="dynamic-cafe-name" style="margin:0; font-size:1.35rem; color:var(--gold-light)">Townside Cafe</h3>
+              <div class="dynamic-cafe-tagline" style="font-family:'Dancing Script', cursive; font-size:1.05rem; color:var(--gold)">Sip · Bite · Vibe</div>
+            </div>
+          </div>
+          <div style="margin-bottom:10px">
+            <span class="dynamic-food-badge" style="font-size:0.75rem; font-weight:700; color:#4ade80; background:rgba(34,197,94,0.15); border:1px solid rgba(34,197,94,0.35); padding:3px 10px; border-radius:12px; display:inline-block">
+              🌱 100% Pure Vegetarian Cafe
+            </span>
+          </div>
+          <p style="color:var(--text-dim); font-size:0.85rem; line-height:1.6; margin-bottom:14px">
+            Artisanal stone-baked pizzas, slow-brewed kulhad chai, gourmet burgers, instant thermal WhatsApp receipts, and paperless kitchen screens.
+          </p>
+          <div class="footer-pill-row">
+            <a href="https://maps.google.com/?q=Townside+Cafe+Bhanguri+Mor+Pathankot" target="_blank" rel="noopener" class="footer-pill-btn">
+              🗺️ Directions
+            </a>
+            <a href="tel:7696639192" class="footer-pill-btn">
+              📞 Call Helpline
+            </a>
+            <a href="/Menu/" class="footer-pill-btn">
+              📖 Digital Menu
+            </a>
+          </div>
+        </div>
+
+        <!-- Column 2: Delicious Food Menu -->
+        <div class="footer-links">
+          <h4>🍽️ Cafe Specialties</h4>
+          <ul>
+            <li><a href="/Menu/">🍕 Artisanal Stone-Baked Pizza</a></li>
+            <li><a href="/Menu/">☕ Authentic Kulhad Chai</a></li>
+            <li><a href="/Menu/">🍔 Gourmet Veg Burgers</a></li>
+            <li><a href="/Menu/">🥪 Sizzling Grilled Sandwiches</a></li>
+            <li><a href="/Menu/">🍟 Peri Peri Crispy Fries</a></li>
+            <li><a href="/Menu/">🍱 Curated Value Combos</a></li>
+            <li><a href="/Menu/" style="color:var(--gold); font-weight:700">📖 View Full Menu ➔</a></li>
+          </ul>
+        </div>
+
+        <!-- Column 3: Cloud POS & Suite -->
+        <div class="footer-links">
+          <h4>⚡ Management &amp; POS</h4>
+          <ul>
+            <li><a href="javascript:void(0)" onclick="openAuthModal()">🔐 Staff &amp; Owner Login</a></li>
+            <li><a href="javascript:void(0)" onclick="openAuthModal()">🧾 Fast POS Counter Billing Desk</a></li>
+            <li><a href="javascript:void(0)" onclick="openAuthModal()">🍳 Kitchen Display System (KDS)</a></li>
+            <li><a href="#whatsapp-suite">📱 9-in-1 WhatsApp Automations</a></li>
+            <li><a href="#features">📊 Raw Material &amp; Recipe Costing</a></li>
+            <li><a href="javascript:void(0)" onclick="openAuthModal()">🛡️ Security Audit Logs &amp; Passcode</a></li>
+          </ul>
+        </div>
+
+        <!-- Column 4: Location & Contact -->
+        <div class="footer-links">
+          <h4>📍 Visit Us &amp; Contact</h4>
+          <div class="footer-contact-item">
+            <span>📍</span>
+            <span class="dynamic-cafe-address">Bhanguri Mor, Dalhousie Road, Pathankot, Punjab — 145022</span>
+          </div>
+          <div class="footer-contact-item">
+            <span>📞</span>
+            <div>Order / Helpline:<br /><a href="tel:7696639192" class="dynamic-cafe-phone">+91 76966 39192</a></div>
+          </div>
+          <div class="footer-contact-item">
+            <span>✉️</span>
+            <div>Email Support:<br /><a href="mailto:info@townsidecafe.in" class="dynamic-cafe-email">info@townsidecafe.in</a></div>
+          </div>
+          <div class="footer-contact-item">
+            <span>🕒</span>
+            <div>Hours: <b>10:00 AM – 10:30 PM</b><br /><span style="color:#4ade80">● Open 7 Days a Week</span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Footer Bottom Bar -->
+      <div class="footer-bottom">
+        <div class="copyright-text">
+          &copy; 2026 <b class="dynamic-cafe-name">Townside Cafe</b>. All Rights Reserved. · <span class="dynamic-cafe-address">Bhanguri Mor, Dalhousie Road</span>
+        </div>
+
+        <div class="made-by-badge">
+          <span>Software Platform Crafted with ❤️ by</span>
+          <b>Amit Kumar</b>
+          <span>for <span class="dynamic-cafe-name">Townside Cafe</span></span>
+        </div>
+      </div>
+        </div><!-- /footer-inner -->
+  </footer>
+
+  <!-- ==================== REAL WHATSAPP AUTHENTICATION MODAL ==================== -->
+  <div id="auth-modal" class="auth-modal-overlay">
+    <div class="auth-modal-card">
+      <button type="button" class="modal-close-btn" onclick="closeAuthModal()">&times;</button>
+
+      <div style="text-align:center; margin-bottom:20px">
+        <div style="width:56px; height:56px; border-radius:50%; border:2px solid var(--gold); margin:0 auto 10px auto; overflow:hidden; box-shadow:0 0 16px rgba(245,200,66,0.3)">
+          <img src="/logo.png" alt="Logo" style="width:100%; height:100%; object-fit:cover" />
+        </div>
+        <h2 style="font-size:1.35rem; color:var(--gold-light); margin-bottom:2px">Cafe Management &amp; POS Portal</h2>
+        <p style="font-size:0.78rem; color:var(--text-muted); margin:0">Staff &amp; Owner Access · Quick &amp; Easy Sign In</p>
+      </div>
+
+      <!-- Tab Switcher: WhatsApp OTP vs Master Passcode -->
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab-btn active" id="tab-btn-wa" onclick="switchAuthTab('wa')">
+          📱 WhatsApp OTP
+        </button>
+        <button type="button" class="auth-tab-btn" id="tab-btn-pin" onclick="switchAuthTab('pin')">
+          🔑 Master Passcode
+        </button>
+      </div>
+
+      <!-- TAB 1: REAL WHATSAPP OTP & QR PAIRING -->
+      <div id="auth-panel-wa">
+        <!-- Gateway Offline / QR Scan State -->
+        <div id="auth-wa-qr-box" style="display:none; text-align:center; padding:6px 0">
+          <div style="margin-bottom:12px">
+            <span class="wa-security-pill">
+              <span>🛡️</span> STRICT ACCESS · REGISTERED NUMBERS ONLY
+            </span>
+          </div>
+
+          <!-- Dynamic Unauthorized Scan Alert Box -->
+          <div id="auth-unauth-alert" style="display:none; background:rgba(239,68,68,0.2); border:1.5px solid #ef4444; border-radius:10px; padding:12px; margin-bottom:14px; text-align:center">
+            <div style="font-size:1.5rem; margin-bottom:4px">⛔</div>
+            <div style="font-weight:900; color:#f87171; font-size:0.88rem; margin-bottom:3px">UNAUTHORIZED WHATSAPP SCAN REJECTED!</div>
+            <div id="auth-unauth-desc" style="font-size:0.77rem; color:#fecaca; line-height:1.45"></div>
+          </div>
+
+          <!-- PC ONLY: QR SCAN SECTION (Hidden on Mobile because same phone can't scan itself) -->
+          <div class="wa-pc-only">
+            <div style="background:rgba(245,200,66,0.09); border:1px solid rgba(245,200,66,0.35); border-radius:12px; padding:12px 14px; margin-bottom:12px; text-align:left">
+              <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px">
+                <span style="font-size:1.15rem">📷</span>
+                <div style="font-size:0.9rem; font-weight:800; color:var(--gold-light)">Option 1: Scan QR with WhatsApp (PC View)</div>
+              </div>
+              <p style="font-size:0.75rem; color:#e2e8f0; line-height:1.5; margin:0 0 8px 0">
+                1. Phone me <b>WhatsApp</b> kholein &gt; <b>Linked Devices</b> &gt; <b>Link a Device</b> dabayein.<br />
+                2. Niche screen par display ho raha QR code scan karein (ya Option 2 me 8-Digit Key use karein).
+              </p>
+              <div style="font-size:0.72rem; color:#fca5a5; background:rgba(0,0,0,0.35); padding:6px 10px; border-radius:6px; border-left:3px solid #ef4444">
+                🔒 <b>Security Protection:</b> Sirf registered cafe owner ya authorized staff ka WhatsApp link ho sakta hai.
+              </div>
+            </div>
+
+            <!-- Animated QR Container with Neon Laser Sweep -->
+            <div class="wa-qr-container">
+              <div class="wa-qr-laser"></div>
+              <img id="auth-qr-img" src="" alt="WhatsApp QR Code" style="width:185px; height:185px; display:block" />
+            </div>
+
+            <p id="auth-qr-wait-hint" style="font-size:0.74rem; color:#4ade80; margin:10px 0 10px 0">
+              ⏳ Waiting for WhatsApp QR scan... Link hote hi OTP screen unlock hogi!
+            </p>
+          </div>
+
+          <!-- MOBILE ONLY NOTICE -->
+          <div class="wa-mobile-only" style="background:rgba(34,197,94,0.1); border:1px solid rgba(34,197,94,0.35); border-radius:12px; padding:10px 12px; margin-bottom:10px; text-align:left">
+            <div style="font-size:0.84rem; font-weight:800; color:#4ade80; margin-bottom:3px">📱 Mobile Mode: Link WhatsApp with Key</div>
+            <p style="font-size:0.73rem; color:#e2e8f0; margin:0; line-height:1.45">
+              Same phone par QR scan nahi ho sakta — niche apna registered WhatsApp number daal kar <b>8-Digit Key</b> se turant link karein!
+            </p>
+          </div>
+
+          <!-- 8-DIGIT KEY PAIRING (Always visible on Mobile, and visible alongside QR on PC) -->
+          <div id="welcome-pairing-key-box" class="wa-pairing-key-panel" style="margin-top:8px; background:rgba(6,24,14,0.92); border:1.5px solid rgba(34,197,94,0.45); border-radius:12px; padding:12px; text-align:center">
+            <div style="font-size:0.8rem; font-weight:800; color:#4ade80; margin-bottom:6px">
+              <span class="wa-pc-only">🔑 Option 2: Link with 8-Digit Key (No Scan)</span>
+              <span class="wa-mobile-only">🔑 Enter Number to Get 8-Digit Key</span>
+            </div>
+            <div style="display:flex; gap:6px; align-items:center; margin-bottom:8px">
+              <span style="padding:8px 10px; background:rgba(0,0,0,0.45); border:1px solid rgba(245,200,66,0.35); border-radius:8px; color:var(--gold); font-weight:800; font-size:0.84rem">+91</span>
+              <input type="tel" id="welcome-pair-phone-input" placeholder="Registered 10-digit No." maxlength="10" style="flex:1; min-width:0; padding:8px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.2); background:rgba(0,0,0,0.45); color:#fff; font-size:0.9rem" onkeydown="if(event.key==='Enter'){event.preventDefault(); requestWelcomeWhatsAppPairingKey();}" />
+              <button type="button" id="welcome-get-key-btn" onclick="requestWelcomeWhatsAppPairingKey()" style="padding:8px 12px; border-radius:8px; border:none; background:#22c55e; color:#000; font-weight:900; font-size:0.78rem; cursor:pointer; white-space:nowrap">
+                Get Key
+              </button>
+            </div>
+            <div id="welcome-pair-code-result" style="display:none; background:rgba(34,197,94,0.12); border:1px dashed #22c55e; border-radius:10px; padding:10px">
+              <div style="font-size:0.7rem; color:#bbf7d0; margin-bottom:4px">WhatsApp → ⋮ Linked Devices → Link with phone number instead:</div>
+              <div style="display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap">
+                <div id="welcome-pair-code-value" style="font-size:1.45rem; font-weight:900; font-family:monospace; letter-spacing:4px; color:#fde047; user-select:all">---- ----</div>
+                <button type="button" onclick="copyPairingKey('welcome-pair-code-value', this)" style="padding:5px 10px; border-radius:7px; border:1px solid rgba(253,224,71,0.45); background:rgba(245,200,66,0.15); color:#fde047; font-size:0.72rem; font-weight:800; cursor:pointer">
+                  📋 Copy Key
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; gap:8px; align-items:center; border-top:1px solid rgba(255,255,255,0.08); padding-top:12px; margin-top:12px">
+            <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap">
+              <button type="button" class="btn-outline-gold wa-pc-only" onclick="checkGatewayStatus()" style="font-size:0.76rem; padding:6px 14px">
+                🔄 Refresh QR Code
+              </button>
+              <button type="button" class="btn-outline-gold" onclick="switchAuthTab('pin')" style="font-size:0.76rem; padding:6px 14px">
+                🔐 Master Passcode Login
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- WhatsApp Connected / Mobile Number Input State -->
+        <div id="auth-wa-phone-box">
+          <div style="display:flex; align-items:center; gap:8px; background:rgba(34,197,94,0.12); border:1px solid rgba(34,197,94,0.3); border-radius:8px; padding:8px 12px; margin-bottom:14px">
+            <span class="pulse-dot"></span>
+            <div style="font-size:0.75rem; color:#4ade80">
+              Gateway Active: <b id="auth-active-phone">24x7 WhatsApp Active</b>
+            </div>
+          </div>
+
+          <form id="auth-phone-form" onsubmit="requestWhatsAppOTP(event)">
+            <div class="form-group-custom">
+              <label>Enter Registered Staff / Owner Mobile</label>
+              <div style="display:flex; align-items:center; gap:8px">
+                <span style="background:rgba(245,200,66,0.15); border:1px solid var(--border-gold); padding:11px 12px; border-radius:var(--radius-sm); font-weight:700; color:var(--gold); font-size:0.9rem">+91</span>
+                <input type="tel" id="auth-input-phone" placeholder="Enter 10-digit Mobile Number" maxlength="10" value="" autocomplete="tel-national" inputmode="numeric" required style="flex:1" />
+              </div>
+              <div style="font-size:0.72rem; color:var(--text-dim); margin-top:4px">
+                Aapke registered WhatsApp number par turant 6-digit verification code aur live security alert bheja jayega.
+              </div>
+            </div>
+
+            <button type="submit" id="btn-send-otp" class="btn-gold" style="width:100%; justify-content:center; padding:12px">
+              📲 Send WhatsApp OTP
+            </button>
+          </form>
+        </div>
+
+        <!-- OTP Verification State -->
+        <div id="auth-wa-otp-box" style="display:none">
+          <div style="text-align:center; margin-bottom:12px">
+            <div style="display:inline-flex; width:44px; height:44px; border-radius:50%; background:rgba(34,197,94,0.2); border:1.5px solid #22c55e; align-items:center; justify-content:center; font-size:1.4rem; margin-bottom:6px">
+              💬
+            </div>
+            <h3 style="font-size:1.05rem; color:#fff; margin-bottom:2px">Enter WhatsApp OTP</h3>
+          </div>
+          <p style="font-size:0.76rem; color:var(--text-muted); margin:0 0 14px 0">
+            Aapke WhatsApp <b id="otp-target-phone" style="color:#fff">+91 ••••••••••</b> par 6-digit OTP code deliver kiya gaya hai:
+          </p>
+
+          <!-- Live OTP Expiry Timer -->
+          <div id="welcome-otp-expiry-box" style="display:none; margin-bottom:12px; background:rgba(0,0,0,0.35); border:1px solid rgba(245,200,66,0.3); border-radius:8px; padding:6px 12px; font-size:0.75rem; justify-content:space-between; align-items:center;">
+            <span style="color:var(--text-muted)">⏱️ OTP Expire Hoga:</span>
+            <b id="welcome-otp-expiry-val" style="font-family:monospace; color:var(--gold-light); font-size:0.92rem">05:00</b>
+          </div>
+          <form id="auth-otp-form" onsubmit="verifyWhatsAppOTP(event)">
+            <div class="otp-digit-wrap">
+              <input type="text" maxlength="1" class="otp-box" data-idx="0" inputmode="numeric" autofocus />
+              <input type="text" maxlength="1" class="otp-box" data-idx="1" inputmode="numeric" />
+              <input type="text" maxlength="1" class="otp-box" data-idx="2" inputmode="numeric" />
+              <input type="text" maxlength="1" class="otp-box" data-idx="3" inputmode="numeric" />
+              <input type="text" maxlength="1" class="otp-box" data-idx="4" inputmode="numeric" />
+              <input type="text" maxlength="1" class="otp-box" data-idx="5" inputmode="numeric" />
+            </div>
+
+            <button type="submit" id="btn-verify-otp" class="btn-gold" style="width:100%; justify-content:center; padding:12px; margin-top:10px">
+              🚀 Verify OTP &amp; Enter Dashboard
+            </button>
+
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-top:14px; font-size:0.75rem">
+              <button type="button" onclick="changePhoneNumber()" style="background:transparent; border:none; color:var(--text-muted); cursor:pointer; text-decoration:underline">
+                ← Change Number
+              </button>
+              <button type="button" id="btn-resend-otp" onclick="resendWhatsAppOTP()" style="background:transparent; border:none; color:var(--gold); cursor:pointer; font-weight:700">
+                Resend New OTP in (<span id="resend-countdown">45s</span>)
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <!-- TAB 2: OWNER MASTER PASSCODE BACKUP -->
+      <div id="auth-panel-pin" style="display:none">
+        <div style="background:rgba(245,200,66,0.08); border:1px solid rgba(245,200,66,0.25); border-radius:8px; padding:10px 12px; margin-bottom:14px; text-align:center">
+          <div style="font-size:0.85rem; font-weight:800; color:var(--gold)">🔐 Registered Cafe Owner PIN Access</div>
+          <p style="font-size:0.75rem; color:var(--text-muted); margin:4px 0 0 0; line-height:1.45">
+            Apna registered WhatsApp mobile number aur secret cafe passcode enter karke login karein.
+          </p>
+        </div>
+
+        <form id="auth-passcode-form" onsubmit="verifyMasterPasscode(event)">
+          <div class="form-group-custom" style="margin-bottom:12px">
+            <label style="font-size:0.78rem; font-weight:700; color:var(--cream)">Registered WhatsApp Mobile *</label>
+            <div style="display:flex; gap:8px">
+              <span style="background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--gold-light); font-weight:700; padding:10px 12px; border-radius:var(--radius-sm); font-size:0.9rem">+91</span>
+              <input type="tel" id="auth-input-phone-pin" placeholder="10-digit mobile number" maxlength="10" autocomplete="tel-national" inputmode="numeric" required style="flex:1; background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--cream); padding:10px; border-radius:var(--radius-sm); font-size:0.95rem" />
+            </div>
+          </div>
+
+          <div class="form-group-custom" style="margin-bottom:14px">
+            <label style="font-size:0.78rem; font-weight:700; color:var(--cream)">Secret Cafe Passcode *</label>
+            <input type="password" id="auth-input-passcode" placeholder="Enter secret passcode" maxlength="10" required style="width:100%; background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--cream); padding:10px; border-radius:var(--radius-sm); font-size:1.1rem; letter-spacing:3px; text-align:center" />
+          </div>
+
+          <button type="submit" id="btn-verify-passcode" class="btn-gold" style="width:100%; justify-content:center; padding:12px">
+            🔓 Unlock &amp; Sign In
+          </button>
+
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-top:12px; font-size:0.75rem">
+            <button type="button" onclick="openResetPasscodeModal()" style="background:none; border:none; color:var(--gold); font-weight:700; cursor:pointer; text-decoration:underline">
+              🔑 Forgot / Reset Passcode?
+            </button>
+            <button type="button" onclick="togglePasscodeVisibility('auth-input-passcode', this)" style="background:none; border:none; color:var(--text-muted); cursor:pointer">
+              👁️ Show Passcode
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Status & Error Alert Container -->
+      <div id="auth-msg-box" style="display:none; padding:10px 14px; border-radius:8px; margin-top:14px; font-size:0.82rem; text-align:center"></div>
+    </div>
+  </div>
+
+  <!-- Audio Chimes -->
+  <audio id="audio-success" preload="auto" src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbqWE1KWizm245PXGlzOapZzMqbK7Q5aljNCdtsZpsNztxo9Hjp2UzJ2mxmWs5PHCi0OSmZDQnabCYajk7caPQ4qhlMydpsZlrOTxwotDkpWQ0"></audio>
+
+  <!-- Scroll Reveal Animation -->
+  <script>
+    (function() {
+      const revealElements = document.querySelectorAll('.reveal-on-scroll');
+      const observer = new IntersectionObserver((entries) => {
+        entries.forEach((entry, i) => {
+          if (entry.isIntersecting) {
+            setTimeout(() => entry.target.classList.add('revealed'), i * 80);
+          }
+        });
+      }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+      revealElements.forEach(el => observer.observe(el));
+    })();
+  </script>
+
+  <script src="/welcome/welcome.js?v=15.0"></script>
+
+  <!-- ========================================== -->
+  <!-- 🔐 RESET SECRET MASTER PASSCODE MODAL -->
+  <!-- ========================================== -->
+  <div id="modal-reset-passcode" class="auth-modal-overlay" style="display:none; position:fixed; inset:0; z-index:999999; align-items:center; justify-content:center; background:rgba(0,0,0,0.85); backdrop-filter:blur(8px); padding:20px;">
+    <div class="auth-modal-card" style="max-width:500px; width:100%; background:linear-gradient(145deg, #0e2417 0%, #06150c 100%); border:1.5px solid rgba(245,200,66,0.4); border-radius:14px; padding:26px; box-shadow:0 24px 64px rgba(0,0,0,0.85); position:relative;">
+      <button type="button" class="modal-close-btn" onclick="closeResetPasscodeModal()" style="position:absolute; top:14px; right:16px; background:transparent; border:none; color:var(--text-muted); font-size:1.5rem; line-height:1; cursor:pointer;">&times;</button>
+      
+      <div style="text-align:center; margin-bottom:18px">
+        <div style="font-size:2.2rem; margin-bottom:6px">🔐</div>
+        <h3 style="margin:0 0 4px 0; color:var(--gold-light); font-size:1.35rem; font-weight:900">
+          Reset Secret Master Passcode
+        </h3>
+        <p style="margin:0; color:var(--text-muted); font-size:0.8rem">
+          Registered WhatsApp par verification code mangwakar naya passcode set karein
+        </p>
+      </div>
+
+      <div id="reset-modal-msg" style="display:none; padding:10px 14px; border-radius:8px; font-size:0.82rem; text-align:center; margin-bottom:14px"></div>
+
+      <!-- STEP 1: Phone Verification -->
+      <div id="reset-step-1">
+        <form onsubmit="handleRequestPasscodeReset(event)" style="display:flex; flex-direction:column; gap:12px;">
+          <div>
+            <label style="display:block; font-size:0.78rem; font-weight:700; color:var(--cream); margin-bottom:5px">Registered WhatsApp Mobile Number *</label>
+            <div style="display:flex; gap:8px">
+              <span style="background:rgba(0,0,0,0.4); border:1px solid rgba(245,200,66,0.3); color:var(--gold-light); font-weight:700; padding:10px 12px; border-radius:8px; font-size:0.9rem">+91</span>
+              <input type="tel" id="reset-input-phone" placeholder="10-digit mobile number" maxlength="10" required style="flex:1; padding:10px; background:rgba(0,0,0,0.45); border:1px solid rgba(255,255,255,0.18); border-radius:8px; color:var(--cream); font-size:0.95rem;" />
+            </div>
+          </div>
+
+          <button type="submit" id="btn-request-reset" class="btn-primary" style="margin-top:6px; padding:12px; background:linear-gradient(135deg, #f59e0b, #d97706); color:#000; font-weight:900; font-size:0.9rem; border-radius:8px; border:none; cursor:pointer;">
+            📲 Send WhatsApp Verification Code
+          </button>
+        </form>
+      </div>
+
+      <!-- STEP 2: Enter OTP & New Passcode -->
+      <div id="reset-step-2" style="display:none">
+        <form onsubmit="handleConfirmPasscodeReset(event)" style="display:flex; flex-direction:column; gap:12px;">
+          <div>
+            <label style="display:block; font-size:0.78rem; font-weight:700; color:var(--cream); margin-bottom:5px">6-Digit WhatsApp Verification Code *</label>
+            <input type="text" id="reset-input-otp" placeholder="Enter 6-digit code from WhatsApp" maxlength="6" required style="width:100%; padding:10px; font-size:1.15rem; font-family:monospace; text-align:center; letter-spacing:4px; background:rgba(0,0,0,0.45); border:1px solid rgba(34,197,94,0.4); border-radius:8px; color:#4ade80;" />
+          </div>
+
+          <div>
+            <label style="display:block; font-size:0.78rem; font-weight:700; color:var(--cream); margin-bottom:5px">Passcode Format Type</label>
+            <select id="reset-passcode-format" onchange="onPasscodeFormatChange()" style="width:100%; padding:10px; background:#0b1d12; border:1px solid rgba(255,255,255,0.18); border-radius:8px; color:var(--cream); font-size:0.86rem;">
+              <option value="num4">🔢 4-Digit Numeric PIN (e.g. 9988)</option>
+              <option value="num6">🔢 6-Digit Numeric PIN (e.g. 240988)</option>
+              <option value="alpha">🔤 Alphanumeric Key (Letters + Numbers, e.g. CafeBoss2026)</option>
+              <option value="complex">🛡️ Complex Key (Special Characters, e.g. Townside@2026!)</option>
+            </select>
+          </div>
+
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px">
+              <label style="font-size:0.78rem; font-weight:700; color:var(--cream)">Naya Secret Master Passcode *</label>
+              <button type="button" onclick="autoGenerateSecretPasscode()" style="background:transparent; border:none; color:var(--gold); font-size:0.72rem; cursor:pointer; font-weight:700">🎲 Auto-Generate</button>
+            </div>
+            <div style="position:relative">
+              <input type="password" id="reset-input-new-passcode" placeholder="Enter new secret passcode" maxlength="40" required style="width:100%; padding:10px 40px 10px 12px; background:rgba(0,0,0,0.45); border:1px solid rgba(245,200,66,0.35); border-radius:8px; color:var(--cream); font-size:0.95rem;" />
+              <button type="button" onclick="togglePasscodeVisibility('reset-input-new-passcode', this)" style="position:absolute; right:8px; top:50%; transform:translateY(-50%); background:transparent; border:none; color:var(--text-muted); cursor:pointer; font-size:1rem;">👁️</button>
+            </div>
+          </div>
+
+          <button type="submit" id="btn-confirm-reset" class="btn-primary" style="margin-top:6px; padding:12px; background:linear-gradient(135deg, #22c55e, #16a34a); color:#000; font-weight:900; font-size:0.92rem; border-radius:8px; border:none; cursor:pointer;">
+            💾 Update &amp; Save Secret Passcode
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- MOBILE STICKY QUICK ACTION BAR -->
+  <div class="mobile-bottom-bar">
+    <a href="/Menu/" class="mobile-bottom-btn primary">📖 Open Menu</a>
+    <button type="button" class="mobile-bottom-btn" onclick="openAuthModal()">🔐 POS Login</button>
+    <a href="https://maps.google.com/?q=Townside+Cafe+Bhanguri+Mor+Pathankot" target="_blank" rel="noopener" class="mobile-bottom-btn icon-only" aria-label="Directions">📍</a>
+  </div>
+
+</body>
+
+</html>

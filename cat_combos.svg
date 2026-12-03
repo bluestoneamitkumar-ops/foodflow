@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 58 58" width="58" height="58">
+  <defs>
+    <radialGradient id="combosBg" cx="50%" cy="40%" r="55%">
+      <stop offset="0%" stop-color="#144227"/>
+      <stop offset="100%" stop-color="#082013"/>
+    </radialGradient>
+    <linearGradient id="combosGold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE885"/>
+      <stop offset="60%" stop-color="#F5C842"/>
+      <stop offset="100%" stop-color="#B88A1E"/>
+    </linearGradient>
+  </defs>
+  <!-- Background Circle -->
+  <circle cx="29" cy="29" r="27" fill="url(#combosBg)" stroke="#06180E" stroke-width="1"/>
+  <!-- Elegant Crescent Gold Ring -->
+  <path d="M 44 14 A 25 25 0 0 0 14 44 A 27 27 0 1 1 44 14 Z" fill="none" stroke="url(#combosGold)" stroke-width="1.8" opacity="0.9"/>
+  <!-- Minimalist Line Art Burger & Drink -->
+  <!-- Drink Cup -->
+  <path d="M33 22 L39 22 L37 38 L31 38 Z" fill="none" stroke="#FFFFFF" stroke-width="1.6" stroke-linejoin="round"/>
+  <line x1="32" y1="22" x2="38" y2="22" stroke="url(#combosGold)" stroke-width="1.8"/>
+  <line x1="36" y1="16" x2="34" y2="22" stroke="url(#combosGold)" stroke-width="1.6" stroke-linecap="round"/>
+  <!-- Burger -->
+  <path d="M17 28 C17 23 29 23 29 28 Z" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+  <path d="M16 30 Q23 32 30 30" fill="none" stroke="url(#combosGold)" stroke-width="1.6" stroke-linecap="round"/>
+  <rect x="17" y="32" width="12" height="3" rx="1.5" fill="none" stroke="#FFFFFF" stroke-width="1.4"/>
+  <path d="M18 36 C18 38 28 38 28 36 Z" fill="none" stroke="#FFFFFF" stroke-width="1.6"/>
+  <!-- Sparkle star -->
+  <path d="M42 27 L43 29 L45 30 L43 31 L42 33 L41 31 L39 30 L41 29 Z" fill="url(#combosGold)"/>
+</svg>

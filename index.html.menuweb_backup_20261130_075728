@@ -1,0 +1,2491 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Townside Cafe — Sip, Bite, Vibe | Digital Menu &amp; Combos</title>
+  <meta name="description"
+    content="Townside Cafe complete digital menu &amp; super combos — 100% Pure Vegetarian. Bhanguri Mor, Dalhousie Road, Bhatwan, Nalloh, Punjab – 145022. Sip, Bite, Vibe." />
+  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="apple-touch-icon" href="logo.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Poppins:wght@300;400;500;600;700&family=Dancing+Script:wght@700&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=75.0" />
+  <link rel="stylesheet" href="hero3d.css?v=57.0" />
+</head>
+
+<body class="digital-menu">
+
+  <!-- Ambient Particle Atmosphere Canvas (60fps Canvas 2D) -->
+  <canvas id="ambient-canvas" class="ambient-canvas-layer"
+    style="position:fixed; top:0; left:0; width:100vw; height:100vh; pointer-events:none; z-index:1;"></canvas>
+
+  <!-- Live Custom Background Animation Root & Dynamic Style Injector -->
+  <div id="custom-background-animation-container" class="custom-animation-container"
+    style="position:fixed; top:0; left:0; width:100vw; height:100vh; pointer-events:none; z-index:2; overflow:hidden">
+  </div>
+  <style id="custom-theme-animation-style"></style>
+
+  <!-- ===== 3D PARALLAX HERO ===== -->
+
+  <!-- FESTIVAL ANNOUNCEMENT & FAIRY LIGHTS TICKER LAYER -->
+  <div id="theme-announcement-bar" class="announcement announcement-ticker"
+    style="display:none; width:100%; position:relative; z-index:99;"></div>
+  <div id="theme-fairy-lights" class="diwali-lights" style="display:none; width:100%; position:relative; z-index:98;">
+  </div>
+
+  <header class="hero3d hero hero-section" id="hero">
+
+    <!-- 0. Golden Ambient Festive Bokeh Layer (Strictly Scoped inside Hero) -->
+    <div id="theme-bokeh-layer" class="diwali-bokeh"
+      style="display:none; position:absolute; inset:0; pointer-events:none; z-index:3;"></div>
+
+    <!-- 1. Animated Food Photo Background -->
+    <div class="h3-bg-photo" id="h3BgPhoto"></div>
+
+    <!-- 2. Rich Luxury Emerald Vignette & Lighting Layer -->
+    <div class="h3-bg-overlay"></div>
+    <div class="h3-bg-glow"></div>
+
+    <!-- 3. Steam Effects for Hot Food Ambiance -->
+    <div class="h3-steam-layer">
+      <div class="h3-steam s1"></div>
+      <div class="h3-steam s2"></div>
+      <div class="h3-steam s3"></div>
+    </div>
+
+    <!-- 4. Drifting Leaves Layer (Permanently Removed) -->
+
+    <!-- 5. Hanging Vintage Edison Lights -->
+    <div class="h3-lights">
+      <div class="h3-light"></div>
+      <div class="h3-light"></div>
+      <div class="h3-light"></div>
+    </div>
+
+    <!-- 6. 3D Floating Stage with Zero-Overlap Container -->
+
+    <!-- Fireworks Layer for Festive Themes -->
+    <div id="theme-fireworks-layer" class="theme-festival-fireworks"
+      style="display:none; position:absolute; inset:0; pointer-events:none; z-index:7;">
+      <div class="diwali-firework" style="top:18%; left:12%;"></div>
+      <div class="diwali-firework" style="top:14%; right:14%; animation-delay:1.1s;"></div>
+      <div class="diwali-firework" style="top:26%; left:28%; animation-delay:2.2s;"></div>
+      <div class="diwali-firework" style="top:22%; right:30%; animation-delay:1.6s;"></div>
+    </div>
+
+    <!-- Festive Diyas Stage Flank (Elevated Above Category Strip to Prevent Collision) -->
+    <div id="theme-diya-stage" class="theme-festival-diyas" style="display:none;">
+      <div class="diwali-diya diya-flank-left" style="pointer-events:auto;" title="Shubh Deepavali"></div>
+      <div class="diwali-diya diya-flank-right" style="pointer-events:auto;" title="Shubh Deepavali"></div>
+    </div>
+
+    <div class="h3-food-stage" id="foodStage">
+      <div class="h3-stage-container">
+
+        <!-- Side text slogans (elevated above food cards - zero collision) -->
+        <div class="h3-side-text left" data-depth="0.25">
+          <p class="h3-slogan">Good Food</p>
+          <p class="h3-slogan gold">Good Vibes</p>
+        </div>
+        <div class="h3-side-text right" data-depth="0.25">
+          <p class="h3-slogan">Freshly</p>
+          <p class="h3-slogan gold">Served</p>
+        </div>
+
+        <!-- 3D Interactive Clickable Food Cards -->
+        <!-- Left Flank -->
+        <button class="food-obj hero-circle" id="fo-pizza" style="left: 4%; top: 12%;" data-depth="0.55" data-rot="-12"
+          onclick="navScrollTo('pizza')" title="View Pizza Menu">
+          <div class="food-img-wrap"><img src="img_pizza.jpg" alt="Pizza" class="food-circle" /></div>
+          <span class="food-label">Pizza</span>
+        </button>
+        <button class="food-obj hero-circle" id="fo-burger" style="left: 5%; top: 31%;" data-depth="0.7" data-rot="8"
+          onclick="navScrollTo('burgers')" title="View Burgers Menu">
+          <div class="food-img-wrap"><img src="img_burgers.jpg?v=6.0" alt="Burger" class="food-circle" /></div>
+          <span class="food-label">Burger</span>
+        </button>
+        <button class="food-obj hero-circle" id="fo-shake" style="left: 5%; top: 50%;" data-depth="0.45" data-rot="-6"
+          onclick="navScrollTo('shakes')" title="View Shakes Menu">
+          <div class="food-img-wrap"><img src="img_shakes.jpg" alt="Shake" class="food-circle" /></div>
+          <span class="food-label">Shake</span>
+        </button>
+
+        <!-- Right Flank -->
+        <button class="food-obj hero-circle" id="fo-coffee" style="right: 4%; top: 12%;" data-depth="0.6" data-rot="12"
+          onclick="navScrollTo('coffee')" title="View Coffee Menu">
+          <div class="food-img-wrap"><img src="img_coffee.jpg" alt="Coffee" class="food-circle" /></div>
+          <span class="food-label">Coffee</span>
+        </button>
+        <button class="food-obj hero-circle" id="fo-sandwich" style="right: 5%; top: 31%;" data-depth="0.5"
+          data-rot="-10" onclick="navScrollTo('sandwiches')" title="View Sandwiches Menu">
+          <div class="food-img-wrap"><img src="img_sandwiches.jpg" alt="Sandwich" class="food-circle" /></div>
+          <span class="food-label">Sandwich</span>
+        </button>
+        <button class="food-obj hero-circle" id="fo-pasta" style="right: 5%; top: 50%;" data-depth="0.65" data-rot="7"
+          onclick="navScrollTo('pasta')" title="View Pasta Menu">
+          <div class="food-img-wrap"><img src="img_pasta.jpg?v=6.0" alt="Pasta" class="food-circle" /></div>
+          <span class="food-label">Pasta</span>
+        </button>
+
+      </div>
+    </div>
+
+    <!-- 7. Center Brand Block (Luxury Redesign) -->
+    <div class="h3-center" id="h3Center">
+      <!-- Brand Logo Seal with 24K Radiant Gold Aura -->
+      <div class="h3-logo-outer">
+        <div class="h3-logo-halo"></div>
+        <div class="h3-logo-inner-ring">
+          <img src="logo.png" alt="Townside Cafe Official Logo" class="h3-actual-logo" id="hero-logo-img" />
+        </div>
+      </div>
+
+      <!-- Dynamic Festive Luxury Hero Badge (Vector SVG, Glassmorphic, Zero Cheap Emojis) -->
+      <div class="h3-festive-badge" id="h3FestiveBadge" style="display:none;" onclick="navScrollTo('combos')"
+        title="View Celebration Deals">
+        <span class="h3-festive-badge-glow"></span>
+        <span class="h3-festive-badge-icon" id="h3FestiveBadgeIcon"></span>
+        <span class="h3-festive-badge-text" id="h3FestiveBadgeText">✦ ROYAL DIWALI CELEBRATION ✦</span>
+        <span class="h3-festive-badge-tag">OFFERS LIVE</span>
+      </div>
+
+      <!-- Luxury Typography Block -->
+      <div class="h3-brand-hero-text">
+        <h1 class="h3-hero-main-title">Townside Café</h1>
+        <p class="h3-tagline">Sip · Bite · Vibe</p>
+        <p class="h3-sub-tagline">Good Food · Great Vibes · Freshly Served</p>
+      </div>
+
+      <!-- Unified Luxury Glassmorphic Trust Card -->
+      <div class="h3-trust-card">
+        <div class="h3-trust-row">
+          <span class="h3-trust-pill veg-pill">
+            <span class="veg-dot"></span> 100% Pure Veg
+          </span>
+          <span class="h3-trust-sep">·</span>
+          <a href="#customer-love-section" class="h3-trust-pill rating-pill"
+            onclick="event.preventDefault(); document.getElementById('customer-love-section')?.scrollIntoView({behavior:'smooth'});"
+            title="See 1,200+ Guest Reviews">
+            <span class="gold-star">★</span> 4.9 <span class="review-count">(1.2k+ Reviews)</span>
+          </a>
+        </div>
+        <div class="h3-trust-address">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="#f5c842" style="flex-shrink:0;">
+            <path
+              d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z" />
+          </svg>
+          <span>Bhanguri Mor, Dalhousie Road, Pathankot</span>
+        </div>
+      </div>
+
+      <!-- Primary Conversion CTA & Quick Links -->
+      <div class="h3-actions-wrap">
+        <a href="#offers" class="h3-cta" id="explore-menu-btn" onclick="event.preventDefault(); navScrollTo('offers');">
+          <span>Explore Combos &amp; Menu</span>
+          <span class="h3-arrow">↓</span>
+        </a>
+        <div class="h3-sub-actions">
+          <a href="https://instagram.com/townsidecafe" target="_blank" rel="noopener" class="h3-action-link insta"
+            title="Follow @townsidecafe on Instagram">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor">
+              <path
+                d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zm0-2.163c-3.259 0-3.667.014-4.947.072-4.358.2-6.78 2.618-6.98 6.98-.059 1.281-.073 1.689-.073 4.948 0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98 1.281.058 1.689.072 4.948.072 3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98-1.281-.059-1.69-.073-4.949-.073zm0 5.838c-3.403 0-6.162 2.759-6.162 6.162s2.759 6.163 6.162 6.163 6.162-2.759 6.162-6.163c0-3.403-2.759-6.162-6.162-6.162zm0 10.162c-2.209 0-4-1.79-4-4 0-2.209 1.791-4 4-4s4 1.791 4 4c0 2.21-1.791 4-4 4zm6.406-11.845c-.796 0-1.441.645-1.441 1.44s.645 1.44 1.441 1.44c.795 0 1.439-.645 1.439-1.44s-.644-1.44-1.439-1.44z" />
+            </svg>
+            <span>@townsidecafe</span>
+          </a>
+          <span class="h3-sub-sep">·</span>
+          <a href="tel:7696639192" class="h3-action-link phone" title="Call Townside Cafe">
+            <svg viewBox="0 0 24 24" width="13" height="13" fill="#f5c842">
+              <path
+                d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z" />
+            </svg>
+            <span>7696639192</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== CATEGORY ICON STRIP (6 glassy frosted tiles with gold rim) ===== -->
+    <div class="h3-cat-strip" id="h3CatStrip">
+      <button class="h3-cat-item active" onclick="navScrollTo('offers')">
+        <span class="cat-premium-icon"><img class="cat-3d-img" src="icons3d/offers.png" alt="offers"></span>
+<span>Offers</span>
+      </button>
+      <button class="h3-cat-item" onclick="navScrollTo('combos')">
+        <span class="cat-premium-icon"><img class="cat-3d-img" src="icons3d/combos.png" alt="combos"></span>
+<span>Combos</span>
+      </button>
+      <button class="h3-cat-item" onclick="navScrollTo('pizza')">
+        <span class="cat-premium-icon"><img class="cat-3d-img" src="icons3d/pizza.png" alt="pizza"></span>
+<span>Pizza</span>
+      </button>
+      <button class="h3-cat-item" onclick="navScrollTo('burgers')">
+        <span class="cat-premium-icon"><img class="cat-3d-img" src="icons3d/burgers.png" alt="burgers"></span>
+<span>Burgers</span>
+      </button>
+      <button class="h3-cat-item" onclick="navScrollTo('sandwiches')">
+        <span class="cat-premium-icon"><img class="cat-3d-img" src="icons3d/sandwiches.png" alt="sandwiches"></span>
+<span>Sandwiches</span>
+      </button>
+      <button class="h3-cat-item" onclick="navScrollTo('pasta')">
+        <span class="cat-premium-icon"><img class="cat-3d-img" src="icons3d/pasta.png" alt="pasta"></span>
+<span>Pasta</span>
+      </button>
+    </div>
+
+  </header>
+
+  <!-- ===== STICKY NAV ===== -->
+  <nav class="sticky-nav" id="sticky-nav">
+    <div class="nav-inner">
+      <button class="nav-logo-btn" onclick="scrollToTop()">
+        <img src="logo.png" alt="Townside Cafe" class="nav-brand-img" />
+        <span class="nav-brand">Townside Cafe</span>
+      </button>
+      <!-- Left Arrow -->
+      <button class="nav-arrow nav-arrow-left" id="navArrowLeft" onclick="slideNav(-1)"
+        aria-label="Scroll left">&#8249;</button>
+      <div class="nav-scroll" id="nav-scroll">
+        <button class="nav-pill active" data-target="offers" onclick="navScrollTo('offers')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/offers.png" alt=""></span> Offers</button>
+        <button class="nav-pill" data-target="combos" onclick="navScrollTo('combos')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/combos.png" alt=""></span> Combos</button>
+        <button class="nav-pill" data-target="pizza" onclick="navScrollTo('pizza')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/pizza.png" alt=""></span> Pizza</button>
+        <button class="nav-pill" data-target="burgers" onclick="navScrollTo('burgers')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/burgers.png" alt=""></span> Burgers</button>
+        <button class="nav-pill" data-target="sandwiches" onclick="navScrollTo('sandwiches')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/sandwiches.png" alt=""></span> Sandwiches</button>
+        <button class="nav-pill" data-target="pasta" onclick="navScrollTo('pasta')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/pasta.png" alt=""></span> Pasta</button>
+        <button class="nav-pill" data-target="garlic" onclick="navScrollTo('garlic')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/garlic.png" alt=""></span> Garlic Bread</button>
+        <button class="nav-pill" data-target="wraps" onclick="navScrollTo('wraps')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/wraps.png" alt=""></span> Wraps</button>
+        <button class="nav-pill" data-target="maggi" onclick="navScrollTo('maggi')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/maggi.png" alt=""></span> Maggi</button>
+        <button class="nav-pill" data-target="sides" onclick="navScrollTo('sides')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/sides.png" alt=""></span> Crispy Sides</button>
+        <button class="nav-pill" data-target="coffee" onclick="navScrollTo('coffee')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/coffee.png" alt=""></span> Coffee</button>
+        <button class="nav-pill" data-target="tea" onclick="navScrollTo('tea')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/tea.png" alt=""></span> Tea Tales</button>
+        <button class="nav-pill" data-target="kulhad" onclick="navScrollTo('kulhad')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/kulhad.png" alt=""></span> Kulhad Tea</button>
+        <button class="nav-pill" data-target="shakes" onclick="navScrollTo('shakes')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/shakes.png" alt=""></span> Shakes</button>
+        <button class="nav-pill" data-target="mojito" onclick="navScrollTo('mojito')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/mojito.png" alt=""></span> Mojito &amp; Mocktails</button>
+        <button class="nav-pill" data-target="sweets" onclick="navScrollTo('sweets')"><span class="nav-pill-premium-icon"><img class="nav-3d-img" src="icons3d/sweets.png" alt=""></span> Sweets</button>
+      </div>
+      <!-- Right Arrow -->
+      <button class="nav-arrow nav-arrow-right" id="navArrowRight" onclick="slideNav(1)"
+        aria-label="Scroll right">&#8250;</button>
+    </div>
+  </nav>
+
+  <!-- ===== LIVE BIRTHDAY SPOTLIGHT BANNER ===== -->
+  <div id="live-birthday-spotlight" style="display:none; max-width:1200px; margin:14px auto 6px; padding:0 16px"></div>
+
+  <!-- ===== LIVE INTERACTIVE MENU SEARCH & FILTER STRIP ===== -->
+  <div class="menu-search-strip" id="menu-search-strip">
+    <div class="menu-search-inner">
+      <div class="search-input-wrapper">
+        <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+          stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input type="text" id="live-dish-search"
+          placeholder="Search 188 pure-veg gourmet dishes, pizzas, kulhad chai, shakes..."
+          oninput="handleLiveDishSearch(this.value)" autocomplete="off" />
+        <button type="button" id="clear-search-btn" onclick="clearLiveDishSearch()" style="display:none;"
+          title="Clear search">✕</button>
+      </div>
+      <div class="search-quick-tags">
+        <span style="font-size:0.75rem; color:var(--text-muted); font-weight:600; white-space:nowrap">Popular:</span>
+        <button type="button" class="quick-tag" onclick="quickTagSearch('Pizza')">🍕 Pizza</button>
+        <button type="button" class="quick-tag" onclick="quickTagSearch('Burger')">🍔 Burger</button>
+        <button type="button" class="quick-tag" onclick="quickTagSearch('Kulhad')">☕ Kulhad Chai</button>
+        <button type="button" class="quick-tag" onclick="quickTagSearch('Coffee')">🧊 Cold Coffee</button>
+        <button type="button" class="quick-tag" onclick="quickTagSearch('Sandwich')">🥪 Sandwich</button>
+        <button type="button" class="quick-tag" onclick="quickTagSearch('Pasta')">🍝 Pasta</button>
+        <button type="button" class="quick-tag" onclick="quickTagSearch('Shake')">🥤 Shakes</button>
+        <button type="button" class="quick-tag" onclick="quickTagSearch('Combo')">🪔 Combos</button>
+      </div>
+      <div id="search-results-feedback" class="search-results-badge" style="display:none;"></div>
+    </div>
+  </div>
+
+  <!-- ===== INSTAGRAM OFFERS & CAFE LOCATION PROMO BANNER ===== -->
+  <section class="promo-banner" id="promo-bar">
+    <div class="promo-card">
+      <div class="promo-text">
+        <span class="promo-badge-tag">Exclusive Offers &amp; Daily Updates</span>
+        <h3>Follow <span>@townsidecafe</span> on Instagram!</h3>
+        <p>Daily secret discounts, combo flash offers aur new menu drops pane ke liye humein Instagram par follow
+          karein. 100% Pure Vegetarian Cafe in Nalloh, Dalhousie Road.</p>
+      </div>
+      <div class="promo-actions">
+        <a href="https://instagram.com/townsidecafe" target="_blank" rel="noopener" class="btn-insta"
+          id="promo-insta-btn">
+          <span>Follow @townsidecafe</span>
+        </a>
+        <a href="https://maps.google.com/?q=Bhanguri+Mor+Near+Bus+Stop+Dalhousie+Road+Bhatwan+Nalloh+Punjab+145022"
+          target="_blank" rel="noopener" class="btn-location" id="promo-directions-btn">
+          <span>Get Directions</span>
+        </a>
+        <a href="tel:7696639192" class="btn-location" id="promo-call-btn">
+          <span>Call 7696639192</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== MAIN MENU ===== -->
+  <!-- ===== MAIN MENU ===== -->
+  <main class="menu-wrap" id="menu">
+
+    <!-- 0A. SPECIAL FESTIVAL OFFERS & REWARDS (FIRST!) -->
+    <section class="offers-section" id="offers">
+      <div class="combos-hero-img" id="offers-hero-banner"
+        style="background-image:linear-gradient(rgba(8,29,17,0.70),rgba(8,29,17,0.88)),url('/uploads/banner-offers_1794038976964_z41t4.png')">
+        <div class="combos-img-overlay">
+          <span class="combos-badge-top" id="offers-badge-top"
+            style="background:linear-gradient(135deg,#f59e0b,#ea580c); color:#000; font-weight:900; box-shadow:0 0 14px rgba(245,158,11,0.5)">🪔 DIWALI DHAMAKA OFFERS</span>
+          <h2 id="offers-headline-title">Diwali Special Offers &amp; Deals</h2>
+          <p id="offers-headline-subtitle">BOGO Specials, Festive Rewards &amp; Pure Vegetarian Flash Deals · Verified Zero-Wait Ordering</p>
+        </div>
+      </div>
+
+      <!-- Live Dynamic Active Offers Grid (Only is_active === 1) -->
+      <div id="public-offers-grid"
+        style="display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap:22px; padding:20px 16px; max-width:1200px; margin:0 auto">
+      </div>
+    </section>
+
+    <!-- 0B. SUPREME COMBOS SECTION (SECOND!) -->
+    <section class="combos-section" id="combos">
+      <div class="combos-hero-img" id="combos-hero-banner">
+        <div class="combos-img-overlay">
+          <span class="combos-badge-top" id="combos-badge-top">Value Meal Deals · 100% Pure Vegetarian</span>
+          <h2 id="combos-headline-title">Townside Super Combos</h2>
+          <p id="combos-headline-subtitle">Sip, Bite, Vibe · Curated Combos with Burgers, Pizza, Wraps, Pasta, Desserts &amp; Chilled Drinks</p>
+        </div>
+      </div>
+
+      <!-- Dynamic Active Combos Grid (strictly is_active === 1) -->
+      <div id="public-combos-grid"
+        style="display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap:22px; padding:20px 16px; max-width:1200px; margin:0 auto">
+      </div>
+      <div id="live-active-combos-container" style="display:none"></div>
+    </section>
+
+    <section class="menu-section" id="pizza">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_pizza.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">03–07</span>
+          </div>
+          <h2>Say Cheese Pizza</h2>
+          <p>Stone-baked, 100% mozzarella, freshly rolled crust</p>
+        </div>
+      </div>
+
+      <div class="pizza-legend">
+        <span>Size Guide:</span>
+        <span class="size-tag">Small — 7 inch (7″)</span>
+        <span class="size-tag">Medium — 9 inch (9″)</span>
+        <span class="size-tag">Large — 12 inch (12″)</span>
+      </div>
+
+      <!-- 3. Say Cheese Pizza -->
+      <div class="pizza-sub-title"><span class="sub-badge">03. Say Cheese</span> Margherita Pizza</div>
+      <div class="pizza-card-grid">
+        <div class="pizza-card" id="pizza-margherita">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pizza_margherita.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Margherita Pizza</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small (7″)</span><strong>₹159</strong></div>
+            <div class="size-price"><span>Medium (9″)</span><strong>₹269</strong></div>
+            <div class="size-price"><span>Large (12″)</span><strong>₹369</strong></div>
+          </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Exotic Pizza -->
+      <div class="pizza-sub-title"><span class="sub-badge exotic">04. Exotic</span> Pizza</div>
+      <div class="pizza-card-grid">
+        <div class="pizza-card" id="pizza-garden">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pizza_garden_fresh.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Garden Fresh</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small (7″)</span><strong>₹169</strong></div>
+            <div class="size-price"><span>Medium (9″)</span><strong>₹279</strong></div>
+            <div class="size-price"><span>Large (12″)</span><strong>₹379</strong></div>
+          </div>
+          </div>
+        </div>
+        <div class="pizza-card" id="pizza-country">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pizza_country_special.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Country Special</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small (7″)</span><strong>₹169</strong></div>
+            <div class="size-price"><span>Medium (9″)</span><strong>₹279</strong></div>
+            <div class="size-price"><span>Large (12″)</span><strong>₹379</strong></div>
+          </div>
+          </div>
+        </div>
+        <div class="pizza-card" id="pizza-golden">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pizza_golden_veg.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Golden Veg</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small (7″)</span><strong>₹169</strong></div>
+            <div class="size-price"><span>Medium (9″)</span><strong>₹279</strong></div>
+            <div class="size-price"><span>Large (12″)</span><strong>₹379</strong></div>
+          </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 5. Premium Pizza -->
+      <div class="pizza-sub-title"><span class="sub-badge premium">05. Premium</span> Pizza</div>
+      <div class="pizza-card-grid">
+        <div class="pizza-card" id="pizza-veggie-delight">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pizza_veggie_delight.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Veggie Delight</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small (7″)</span><strong>₹179</strong></div>
+            <div class="size-price"><span>Medium (9″)</span><strong>₹289</strong></div>
+            <div class="size-price"><span>Large (12″)</span><strong>₹389</strong></div>
+          </div>
+          </div>
+        </div>
+        <div class="pizza-card" id="pizza-mexican">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pizza_mexican_veg.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Mexican Veg</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small (7″)</span><strong>₹179</strong></div>
+            <div class="size-price"><span>Medium (9″)</span><strong>₹289</strong></div>
+            <div class="size-price"><span>Large (12″)</span><strong>₹389</strong></div>
+          </div>
+          </div>
+        </div>
+        <div class="pizza-card" id="pizza-farmhouse">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pizza_farmhouse.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Farm House</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small (7″)</span><strong>₹179</strong></div>
+            <div class="size-price"><span>Medium (9″)</span><strong>₹289</strong></div>
+            <div class="size-price"><span>Large (12″)</span><strong>₹389</strong></div>
+          </div>
+          </div>
+        </div>
+        <div class="pizza-card bestseller" id="pizza-periperi">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pizza_peri_peri.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Best</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Signature Peri Peri <span class="badge">Best</span></div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small (7″)</span><strong>₹179</strong></div>
+            <div class="size-price"><span>Medium (9″)</span><strong>₹289</strong></div>
+            <div class="size-price"><span>Large (12″)</span><strong>₹389</strong></div>
+          </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6. Veg Overload Pizza -->
+      <div class="pizza-sub-title"><span class="sub-badge overload">06. Veg Overload</span> Pizza</div>
+      <div class="pizza-card-grid">
+        <div class="pizza-card bestseller" id="pizza-overload">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pizza_veg_overload.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Must Try</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Veg Overload Pizza <span class="badge">Must Try</span></div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small (7″)</span><strong>₹189</strong></div>
+            <div class="size-price"><span>Medium (9″)</span><strong>₹299</strong></div>
+            <div class="size-price"><span>Large (12″)</span><strong>₹399</strong></div>
+          </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 7. Desi Pizza -->
+      <div class="pizza-sub-title"><span class="sub-badge desi">07. Desi</span> Pizza</div>
+      <div class="pizza-card-grid">
+        <div class="pizza-card" id="pizza-makhni">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pizza_makhni_paneer.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Makhni Paneer</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small (7″)</span><strong>₹209</strong></div>
+            <div class="size-price"><span>Medium (9″)</span><strong>₹319</strong></div>
+            <div class="size-price"><span>Large (12″)</span><strong>₹419</strong></div>
+          </div>
+          </div>
+        </div>
+        <div class="pizza-card bestseller" id="pizza-kadai">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pizza_kadai_paneer.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Best</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Kadai Paneer <span class="badge">Best</span></div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small (7″)</span><strong>₹209</strong></div>
+            <div class="size-price"><span>Medium (9″)</span><strong>₹319</strong></div>
+            <div class="size-price"><span>Large (12″)</span><strong>₹419</strong></div>
+          </div>
+          </div>
+        </div>
+        <div class="pizza-card" id="pizza-lababdar">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pizza_paneer_lababdar.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Paneer Lababdar</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small (7″)</span><strong>₹209</strong></div>
+            <div class="size-price"><span>Medium (9″)</span><strong>₹319</strong></div>
+            <div class="size-price"><span>Large (12″)</span><strong>₹419</strong></div>
+          </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. SANDWICHES -->
+
+    <section class="menu-section" id="burgers">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_burger.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">01</span>
+          </div>
+          <h2>Townside Burgers</h2>
+          <p>Juicy, loaded, gourmet vegetarian patties</p>
+        </div>
+      </div>
+      <div class="items-grid">
+        <div class="item-card" id="burger-northern">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/burger_northern_state.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Northern State Burger</h3>
+              <p class="item-desc">Crispy veg patty, fresh onions, tomatoes &amp; signature sauce</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹59</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="burger-spicy">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/burger_spicy_veggie.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Spicy Veggie Burger</h3>
+              <p class="item-desc">Zesty spiced patty topped with jalapeños &amp; chipotle mayo</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹69</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="burger-veggie">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/burger_veggie.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Veggie Burger</h3>
+              <p class="item-desc">The classic all-time favorite loaded with crisp lettuce</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹79</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="burger-slider">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/burger_ultimate_slider.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Popular</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Ultimate Slider Burger <span class="badge">Popular</span></h3>
+              <p class="item-desc">Double cheese layer, caramelized onions &amp; toasted sesame bun</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹99</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="burger-makhni">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/burger_makhni_paneer.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Makhni Paneer Burger</h3>
+              <p class="item-desc">Rich paneer slice glazed with creamy Delhi makhni gravy</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹119</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="burger-periperi">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/burger_periperi_paneer.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Best</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Peri Peri Fried Paneer Burger <span class="badge">Best</span></h3>
+              <p class="item-desc">Crunchy peri-peri coated paneer slab with hot spicy drizzle</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹139</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. PASTA -->
+
+    <section class="menu-section alt-bg" id="sandwiches">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_sandwich.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">08</span>
+          </div>
+          <h2>Healthy Brown Bread Jumbo Sandwiches</h2>
+          <p>Wholesome · Hearty · Grilled to golden crispness</p>
+        </div>
+      </div>
+      <div class="items-grid">
+        <div class="item-card" id="sandwich-veggie">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/sandwich_veggie.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Veggie B Sandwich</h3>
+              <p class="item-desc">Fresh crunchy veggies layered in healthy toasted brown bread</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹149</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="sandwich-paneer">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/sandwich_paneer_tikka.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Best</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Paneer Tikka Sandwich <span class="badge">Best</span></h3>
+              <p class="item-desc">Smoky marinated tandoori paneer cubes with mint mayonnaise</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹179</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="sandwich-bombay">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/sandwich_bombay.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Bombay Sandwich</h3>
+              <p class="item-desc">Authentic Mumbai street masala, potatoes, beetroot &amp; spicy chutneys</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹199</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 9. CHEESY STUFFED GARLIC BREAD -->
+
+    <section class="menu-section alt-bg" id="pasta">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_pasta.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">02</span>
+          </div>
+          <h2>Townside Pasta</h2>
+          <p>Authentic Italian recipes, rich creamy sauces</p>
+        </div>
+      </div>
+      <div class="items-grid">
+        <div class="item-card" id="pasta-alfredo">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pasta_alfredo.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Alfredo Pasta</h3>
+              <p class="item-desc">Velvety white garlic cream sauce with garden vegetables</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹179</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="pasta-red">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pasta_red_sauce.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Red Sauce Pasta</h3>
+              <p class="item-desc">Sun-ripened tomatoes, fresh basil, garlic &amp; Italian herbs</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹179</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="pasta-mix">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pasta_mix_sauce.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Popular</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Mix Sauce Pasta <span class="badge">Popular</span></h3>
+              <p class="item-desc">The best of both worlds — pink sauce loaded with cheese</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹189</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="pasta-tandoori">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/pasta_tandoori.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Tandoori Pasta</h3>
+              <p class="item-desc">Desi tandoori spiced smoky sauce with crunchy bell peppers</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹189</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3–7. PIZZA -->
+
+    <section class="menu-section" id="garlic">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_garlic.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">09</span>
+          </div>
+          <h2>Cheesy Stuffed Garlic Bread</h2>
+          <p>Pull-apart, cheesy, garlic butter infused goodness</p>
+        </div>
+      </div>
+      <div class="items-grid">
+        <div class="item-card bestseller" id="garlic-jalapeno">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/garlic_jalapeno_corn.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Spicy</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Jalapeño &amp; Corn Garlic Bread <span class="badge">Spicy</span></h3>
+              <p class="item-desc">Cheesy garlic bread stuffed with spicy jalapeño &amp; sweet corn</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹159</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="garlic-paprika">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/garlic_paneer_paprika.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Red Paprika &amp; Paneer Garlic Bread</h3>
+              <p class="item-desc">Spiced paneer chunks, red paprika flakes &amp; molten mozzarella</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹169</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="garlic-mushroom">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/garlic_mushroom_paprika.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Mushroom &amp; Red Paprika Garlic Bread</h3>
+              <p class="item-desc">Earthy sautéed mushrooms, paprika seasoning &amp; garlic glaze</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹159</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 10. WRAPS -->
+
+    <section class="menu-section alt-bg" id="wraps">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_sandwich.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">10</span>
+          </div>
+          <h2>Townside Signature Wraps</h2>
+          <p>Roll it up, bite the vibe · Freshly grilled tortilla</p>
+        </div>
+      </div>
+      <div class="items-grid">
+        <div class="item-card" id="wrap-aloo">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/wrap_aloo_tikki.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Aloo Tikki Wrap</h3>
+              <p class="item-desc">Crispy golden potato tikki with mint chutney, crisp onions &amp; spices</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹139</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="wrap-tandoori">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/wrap_tandoori_paneer.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Best</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Tandoori Paneer Wrap <span class="badge">Best</span></h3>
+              <p class="item-desc">Charred tandoori cottage cheese cubes rolled with gourmet sauces</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹159</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="wrap-crispy">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/wrap_crispy_paneer.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Crispy Paneer Wrap</h3>
+              <p class="item-desc">Crispy fried spiced paneer strips with creamy house garlic mayo</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹179</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="wrap-creamy">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/wrap_creamy_veg.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Creamy Mixed Veggie Wrap</h3>
+              <p class="item-desc">Loaded assortment of seasoned crunchy vegetables in rich dressing</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹179</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 11. MAGGI MANIA -->
+
+    <section class="menu-section" id="maggi">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_pasta.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">11</span>
+          </div>
+          <h2>Townside Maggi Mania</h2>
+          <p>Nostalgia in every slurp · Steaming hot &amp; comforting</p>
+        </div>
+      </div>
+      <div class="items-grid">
+        <div class="item-card" id="maggi-classic">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/maggi_classic.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Classic Maggi</h3>
+              <p class="item-desc">The original 2-minute comfort noodles with authentic masala</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹69</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="maggi-cheesy">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/maggi_cheesy.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Popular</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Cheesy Maggi <span class="badge">Popular</span></h3>
+              <p class="item-desc">Classic noodles crowned with a thick molten cheese blanket</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹109</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="maggi-tandoori">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/maggi_tandoori.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Tandoori Tadka Maggi</h3>
+              <p class="item-desc">Smoky tandoori tadka seasoning with butter &amp; chili flakes</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹139</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="maggi-kulhad">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/maggi_kulhad.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Signature</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Kulhad Maggi <span class="badge">Signature</span></h3>
+              <p class="item-desc">Baked inside an authentic earthen kulhad with herbs &amp; extra cheese</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹159</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 12. SIDES -->
+
+    <section class="menu-section alt-bg" id="sides">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_burger.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">12</span>
+          </div>
+          <h2>Townside Crispy Bites &amp; Sides</h2>
+          <p>Golden, crispy, the perfect companions to your meal</p>
+        </div>
+      </div>
+      <div class="items-grid">
+        <div class="item-card" id="sides-salted">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/fries_salted.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Salted Fries</h3>
+              <p class="item-desc">Golden crispy fries dusted with sea salt — Regular</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹99</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="sides-periperi">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/fries_peri_peri.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Peri Peri Fries</h3>
+              <p class="item-desc">Tossed in fiery African peri-peri spice blend — Regular</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹119</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="sides-masala">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/fries_masala.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Masala Fries</h3>
+              <p class="item-desc">Indian chatpata spice mix coated crispy fries — Regular</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹139</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="sides-cheesy">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/fries_cheesy.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Popular</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Cheesy Fries <span class="badge">Popular</span></h3>
+              <p class="item-desc">Smothered in creamy warm cheddar cheese sauce — Regular</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹149</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="sides-nuggets">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/sides_veggie_nuggets.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Veggie Nuggets</h3>
+              <p class="item-desc">10 crispy golden crumb bites served with tangy dip</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹149</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="sides-strips">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/sides_veggie_strips.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Veggie Strips</h3>
+              <p class="item-desc">7 pieces of crunchy seasoned vegetable fingers</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹169</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 13. SWEET CRAVINGS -->
+
+    <section class="menu-section alt-bg" id="coffee">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_coffee.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">16</span>
+          </div>
+          <h2>Townside Coffee Menu</h2>
+          <p>Freshly Brewed Aromas · Handcrafted Hot &amp; Chilled Bliss</p>
+        </div>
+      </div>
+
+      <!-- Hot Coffee Subheading -->
+      <div class="sub-sec-heading">
+        <div class="sub-badge"><span class="badge-icon">☕</span> Townside Hot Coffee</div>
+        <span class="sub-serving">Freshly Brewed · Suggested serving: 150–180 ml</span>
+      </div>
+      <div class="items-grid">
+        <div class="item-card bestseller" id="coffee-classic-hot">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/coffee_classic_hot.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Popular</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Classic Hot Coffee <span class="badge">Popular</span></h3>
+              <p class="item-desc">Steaming handcrafted blend brewed to rich velvety perfection</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹59</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="coffee-choco-hot">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/coffee_chocolate_hot.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Chocolate Hot Coffee</h3>
+              <p class="item-desc">Rich cocoa infused espresso topped with frothy warm milk</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹69</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="coffee-vanilla-hot">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/coffee_vanilla_hot.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Vanilla Hot Coffee</h3>
+              <p class="item-desc">Smooth French vanilla infused warmth with a creamy finish</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹69</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="coffee-caramel-hot">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/coffee_caramel_hot.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Caramel Hot Coffee</h3>
+              <p class="item-desc">Golden caramel drizzle swirled into freshly brewed espresso</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹79</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cold Coffee Subheading -->
+      <div class="sub-sec-heading" style="margin-top: 32px;">
+        <div class="sub-badge cold"><span class="badge-icon">❄️</span> Townside Cold Coffee</div>
+        <span class="sub-serving">Chilled &amp; Blended Frappe · Suggested serving: 250–300 ml</span>
+      </div>
+      <div class="items-grid">
+        <div class="item-card" id="coffee-classic-cold">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/coffee_classic_cold.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Classic Cold Coffee</h3>
+              <p class="item-desc">Thick, frothy chilled espresso frappe blended with ice</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹99</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="coffee-choco-cold">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/coffee_chocolate_cold.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Chocolate Cold Coffee</h3>
+              <p class="item-desc">Dark chocolate syrup blended with rich creamy cold coffee</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹119</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="coffee-ice-cream">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/coffee_with_icecream.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Best</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Cold Coffee with Ice Cream <span class="badge">Best</span></h3>
+              <p class="item-desc">Creamy cold coffee crowned with a rich vanilla scoop</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹129</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="coffee-oreo">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/coffee_oreo_cold.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Oreo Cold Coffee</h3>
+              <p class="item-desc">Crushed chocolate Oreo cookies blended into thick coffee frappe</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹149</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="coffee-special">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/coffee_townside_special.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Signature</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Townside Special Cold Coffee <span class="badge">Signature</span></h3>
+              <p class="item-desc">House special loaded recipe with chocolate swirls, nuts &amp; ice cream</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹159</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Additional Beverages Callout -->
+      <div class="beverages-addon-banner">
+        <div class="bev-card">
+          <div class="bev-card-left">
+            <img src="cat_mojito.png" alt="Pepsi" class="bev-card-img" />
+            <div>
+              <h4>Pepsi Glass</h4>
+              <p>Chilled refreshing soda</p>
+            </div>
+          </div>
+          <span class="bev-price">₹30</span>
+        </div>
+        <div class="bev-card">
+          <div class="bev-card-left">
+            <img src="cat_tea.png" alt="Water" class="bev-card-img" />
+            <div>
+              <h4>Water Bottle</h4>
+              <p>Packaged pure mineral water</p>
+            </div>
+          </div>
+          <span class="bev-price">₹30</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 17. TEA TALES -->
+
+    <section class="menu-section alt-bg" id="tea">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_tea.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">17</span>
+          </div>
+          <h2>Townside Tea Tales</h2>
+          <p class="tea-subtitle">Every Cup Tells a Tale · Handcrafted Masalas &amp; Fresh Herbs</p>
+          <div class="tea-badge-disposable"><span class="dot"></span> Served in Disposable Cups &amp; Cutting Tea
+            Glasses</div>
+        </div>
+      </div>
+      <div class="items-grid tea-grid">
+        <div class="item-card" id="tea-pepper">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/tea_black_pepper.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Black Pepper Tea</h3>
+              <p class="item-desc">Freshly crushed black pepper infused with rich Assam black tea</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹40</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="tea-cardamom">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/tea_cardamom.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Cardamom (Elaichi) Tea</h3>
+              <p class="item-desc">Fragrant hand-crushed green elaichi simmered in rich milk tea</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹40</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="tea-cinnamon">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/tea_cinnamon.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Cinnamon Tea</h3>
+              <p class="item-desc">Sweet-woody Ceylon dalchini infusion with robust tea leaves</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹40</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="tea-ginger">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/tea_ginger.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Popular</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Ginger Tea <span class="badge">Popular</span></h3>
+              <p class="item-desc">Freshly crushed spicy adrak simmered to a warm, comforting boil</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹40</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="tea-green">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/tea_green.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Green Tea</h3>
+              <p class="item-desc">Antioxidant-rich whole green tea leaves, soothing &amp; refreshing</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹40</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="tea-gud">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/tea_gud_shakkar.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Gud Shakkar Tea</h3>
+              <p class="item-desc">Traditional organic jaggery chai, naturally sweetened &amp; rich</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹40</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="tea-long">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/tea_long.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Long Tea</h3>
+              <p class="item-desc">Aromatic whole cloves (laung) infused with strong kadak chai</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹40</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="tea-masala">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/tea_masala.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Favourite</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Masala Tea <span class="badge">Favourite</span></h3>
+              <p class="item-desc">Authentic 7-spice royal masala blend slow-boiled to perfection</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹40</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="tea-choco">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/tea_chocolate.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Chocolate Tea</h3>
+              <p class="item-desc">Smooth dark cocoa melted into steaming rich milk tea</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹50</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="tea-kesar">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/tea_kesar.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Kesar Tea</h3>
+              <p class="item-desc">Pure Kashmiri saffron strands steeped in fragrant golden chai</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹50</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="tea-vanilla">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/tea_vanilla.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Vanilla Tea</h3>
+              <p class="item-desc">Warm sweet Madagascar vanilla bean notes blended with spiced tea</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹50</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 18. KULHAD TEA -->
+
+    <section class="menu-section" id="kulhad">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_tea.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">18</span>
+          </div>
+          <h2>Townside Kulhad Tea</h2>
+          <p>Mitti Ki Khushboo, Chai Ki Pyaas · Steaming in Baked Clay</p>
+        </div>
+      </div>
+
+      <div class="pizza-legend">
+        <span>Kulhad Size Guide:</span>
+        <span class="size-tag">Small Kulhad</span>
+        <span class="size-tag">Medium Kulhad</span>
+        <span class="size-tag">Large Kulhad</span>
+      </div>
+
+      <div class="pizza-card-grid">
+        <!-- 1. Townside Special Masala Kulhad -->
+        <div class="pizza-card bestseller" id="kulhad-special">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/kulhad_special_masala.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Townside Special Masala Kulhad <span
+              class="badge">Special</span></div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small</span><strong>₹59</strong></div>
+            <div class="size-price"><span>Medium</span><strong>₹69</strong></div>
+            <div class="size-price"><span>Large</span><strong>₹89</strong></div>
+          </div>
+          </div>
+        </div>
+
+        <!-- 2. Kesar Elaichi Kulhad -->
+        <div class="pizza-card" id="kulhad-kesar">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/kulhad_kesar_elaichi.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Kesar Elaichi Kulhad</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small</span><strong>₹69</strong></div>
+            <div class="size-price"><span>Medium</span><strong>₹79</strong></div>
+            <div class="size-price"><span>Large</span><strong>₹99</strong></div>
+          </div>
+          </div>
+        </div>
+
+        <!-- 3. Gud Shakkar Kulhad -->
+        <div class="pizza-card" id="kulhad-gud">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/kulhad_gud_shakkar.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Gud Shakkar Kulhad</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small</span><strong>₹59</strong></div>
+            <div class="size-price"><span>Medium</span><strong>₹69</strong></div>
+            <div class="size-price"><span>Large</span><strong>₹89</strong></div>
+          </div>
+          </div>
+        </div>
+
+        <!-- 4. Rose Elaichi Kulhad -->
+        <div class="pizza-card" id="kulhad-rose-elaichi">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/kulhad_rose_elaichi.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Rose Elaichi Kulhad</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small</span><strong>₹69</strong></div>
+            <div class="size-price"><span>Medium</span><strong>₹79</strong></div>
+            <div class="size-price"><span>Large</span><strong>₹99</strong></div>
+          </div>
+          </div>
+        </div>
+
+        <!-- 5. Rose Kulhad Tea -->
+        <div class="pizza-card" id="kulhad-rose">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/kulhad_rose_tea.jpg" alt="Dish" class="card-cover-img pizza-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="pizza-body">
+            <div class="pizza-name"><span class="veg-dot"></span> Rose Kulhad Tea</div>
+            <div class="pizza-sizes">
+            <div class="size-price"><span>Small</span><strong>₹69</strong></div>
+            <div class="size-price"><span>Medium</span><strong>₹79</strong></div>
+            <div class="size-price"><span>Large</span><strong>₹99</strong></div>
+          </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ===== CUSTOMER LOVE WALL & 5-STAR REVIEWS ===== -->
+
+    <section class="menu-section alt-bg" id="shakes">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_shake.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">14</span>
+          </div>
+          <h2>Townside Refreshments — Shakes</h2>
+          <p>Thick · Creamy · Dreamy Chilled Delights</p>
+        </div>
+      </div>
+      <div class="items-grid shakes-grid">
+        <div class="item-card" id="shake-mango">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/shake_mango.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info"><span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Mango Shake</h3>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹149</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="shake-strawberry">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/shake_strawberry.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info"><span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Strawberry Shake</h3>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹149</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="shake-vanilla">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/shake_vanilla.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info"><span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Vanilla Shake</h3>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹149</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="shake-currant">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/shake_blackcurrant.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info"><span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Black Currant Shake</h3>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹159</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="shake-bubblegum">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/shake_bubblegum.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info"><span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Bubblegum Shake</h3>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹159</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="shake-butterscotch">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/shake_butterscotch.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info"><span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Butterscotch Shake</h3>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹159</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="shake-chocolate">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/shake_chocolate.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Popular</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info"><span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Chocolate Shake <span class="badge">Popular</span></h3>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹179</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="shake-kesar">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/shake_kesar_badam.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info"><span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Kesar Badam Shake</h3>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹179</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="shake-kitkat">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/shake_kitkat.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Best</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info"><span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">KitKat Shake <span class="badge">Best</span></h3>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹179</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="shake-oreo">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/shake_oreo.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Best</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info"><span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Oreo Shake <span class="badge">Best</span></h3>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹179</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 15. MOJITO & MOCKTAILS -->
+
+    <section class="menu-section" id="mojito">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_mojito.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">15</span>
+          </div>
+          <h2>Townside Mojito &amp; Mocktails</h2>
+          <p>Fresh Mint · Zesty Citrus · Ice Cold Refreshers</p>
+        </div>
+      </div>
+      <div class="items-grid">
+        <div class="item-card bestseller" id="mojito-virgin">
+          <div class="card-cover-wrap">
+            <img src="mojito_virgin.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Classic</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Virgin Mojito <span class="badge">Classic</span></h3>
+              <p class="item-desc">Fresh mint, lime &amp; soda</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹109</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="mojito-blue-lagoon">
+          <div class="card-cover-wrap">
+            <img src="mojito_blue_lagoon.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Popular</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Blue Lagoon <span class="badge">Popular</span></h3>
+              <p class="item-desc">Blue citrus, lemon &amp; soda</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹119</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="mojito-watermelon">
+          <div class="card-cover-wrap">
+            <img src="mojito_watermelon.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Chef Pick</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Watermelon Cooler <span class="badge">Chef Pick</span></h3>
+              <p class="item-desc">Fresh watermelon &amp; mint</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹119</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card" id="mojito-black">
+          <div class="card-cover-wrap">
+            <img src="mojito_black.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Black Mojito</h3>
+              <p class="item-desc">Black citrus, mint &amp; soda</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹119</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 16. COFFEE MENU -->
+
+    <section class="menu-section" id="sweets">
+      <div class="section-hero-img">
+        <div class="section-img-overlay">
+          <div class="sec-badge-row">
+            <img src="cat_shake.png" alt="" class="sec-gold-icon" />
+            <span class="section-number">13</span>
+          </div>
+          <h2>Townside Sweet Cravings</h2>
+          <p>Warm chocolate bliss · End your meal on a sweet note</p>
+        </div>
+      </div>
+      <div class="items-grid">
+        <div class="item-card bestseller" id="sweet-brownie">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/sweet_brownie.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Loved</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Chocolate Brownie <span class="badge">Loved</span></h3>
+              <p class="item-desc">Warm, dense, gooey chocolate fudge brownie with dark chocolate drizzle</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹99</span>
+            </div>
+          </div>
+        </div>
+        <div class="item-card bestseller" id="sweet-choco-sandwich">
+          <div class="card-cover-wrap">
+            <img src="images/dishes/sweet_choco_sandwich.jpg" alt="Dish" class="card-cover-img item-card-thumb" onerror="this.src='combos_bg.jpg'" />
+            <div class="card-badges-top">
+              <span class="card-badge-pill">★ Special</span>
+            </div>
+            <span class="pure-veg-tag">🟢 100% PURE VEG</span>
+          </div>
+          <div class="item-card-body">
+            <div class="item-info">
+            <span class="veg-dot"></span>
+            <div>
+              <h3 class="item-name">Choco Sandwich <span class="badge">Special</span></h3>
+              <p class="item-desc">Warm chocolate stuffed golden grilled crispy sandwich</p>
+            </div>
+          </div>
+            <div class="item-card-footer">
+              <span class="item-price">₹139</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 14. SHAKES -->
+
+    <section id="customer-love-section" class="customer-love-wall"
+      style="padding:60px 20px 40px; max-width:1200px; margin:0 auto; text-align:center">
+      <div
+        style="display:inline-flex; align-items:center; gap:8px; background:linear-gradient(135deg,rgba(245,200,66,0.18),rgba(14,41,24,0.7)); border:1.5px solid rgba(245,200,66,0.5); border-radius:30px; padding:7px 22px; margin-bottom:14px; box-shadow:0 4px 18px rgba(0,0,0,0.5)">
+        <span style="color:#f5c842; font-size:1.1rem; letter-spacing:1px">★ ★ ★ ★ ★</span>
+        <span style="color:#fdf8ee; font-weight:800; font-size:0.85rem; letter-spacing:0.8px">4.9 / 5 RATED (1,200+
+          HAPPY GUESTS)</span>
+      </div>
+      <h2
+        style="font-family:'Playfair Display',serif; color:#fdf8ee; font-size:clamp(1.8rem, 4vw, 2.5rem); margin:0 0 10px 0">
+        Guests Fall in Love with Townside
+      </h2>
+      <p style="color:#a3b899; font-size:clamp(0.85rem, 2vw, 1rem); margin:0 auto 36px auto; max-width:680px">
+        Real experiences shared by our patrons enjoying gourmet sips, stone-baked crusts &amp; warm cafe conversations.
+      </p>
+
+      <div id="customer-love-grid"
+        style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap:22px; text-align:left">
+        <!-- Initial High-Quality Patron Testimonial Cards -->
+        <div class="card customer-review-card"
+          style="background:linear-gradient(145deg, rgba(16,44,28,0.9), rgba(7,24,14,0.95)); border:1.5px solid rgba(245,200,66,0.35); border-radius:18px; padding:22px; display:flex; flex-direction:column; justify-content:space-between; box-shadow:0 12px 35px rgba(0,0,0,0.5); backdrop-filter:blur(10px)">
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
+              <span style="color:#f5c842; font-size:1.05rem; letter-spacing:2px">★★★★★</span>
+              <span class="badge"
+                style="background:rgba(245,200,66,0.15); border:1px solid rgba(245,200,66,0.35); color:#f5c842; font-size:0.7rem; padding:3px 10px; border-radius:20px; font-weight:700">★
+                Google Verified Review</span>
+            </div>
+            <p
+              style="color:#fdf8ee; font-size:0.92rem; font-style:italic; line-height:1.6; margin:0 0 16px 0; font-family:'Georgia',serif">
+              "Best handcrafted thin-crust pizza and creamy hazelnut cold coffee on Dalhousie Road! The ambience is pure
+              bliss with family and friends."
+            </p>
+          </div>
+          <div
+            style="display:flex; align-items:center; gap:12px; border-top:1px solid rgba(245,200,66,0.18); padding-top:14px">
+            <div
+              style="width:42px; height:42px; border-radius:50%; background:linear-gradient(135deg,#f5c842,#1b5032); border:1.5px solid #f5c842; display:flex; align-items:center; justify-content:center; color:#0a2114; font-weight:800; font-size:1.1rem; flex-shrink:0; box-shadow:0 0 12px rgba(245,200,66,0.35)">
+              R
+            </div>
+            <div style="overflow:hidden">
+              <b style="color:#f5c842; font-size:0.95rem; display:block">Rohit Sharma</b>
+              <span style="color:#a3b899; font-size:0.75rem">Food Explorer • Nalloh, Pathankot</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card customer-review-card"
+          style="background:linear-gradient(145deg, rgba(16,44,28,0.9), rgba(7,24,14,0.95)); border:1.5px solid rgba(245,200,66,0.35); border-radius:18px; padding:22px; display:flex; flex-direction:column; justify-content:space-between; box-shadow:0 12px 35px rgba(0,0,0,0.5); backdrop-filter:blur(10px)">
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
+              <span style="color:#f5c842; font-size:1.05rem; letter-spacing:2px">★★★★★</span>
+              <span class="badge"
+                style="background:rgba(245,200,66,0.15); border:1px solid rgba(245,200,66,0.35); color:#f5c842; font-size:0.7rem; padding:3px 10px; border-radius:20px; font-weight:700">★
+                Google Verified Review</span>
+            </div>
+            <p
+              style="color:#fdf8ee; font-size:0.92rem; font-style:italic; line-height:1.6; margin:0 0 16px 0; font-family:'Georgia',serif">
+              "The Kulhad Chai paired with their grilled cheese paneer sandwich is pure soul food. The 100% vegetarian
+              guarantee gives total peace of mind!"
+            </p>
+          </div>
+          <div
+            style="display:flex; align-items:center; gap:12px; border-top:1px solid rgba(245,200,66,0.18); padding-top:14px">
+            <div
+              style="width:42px; height:42px; border-radius:50%; background:linear-gradient(135deg,#f5c842,#1b5032); border:1.5px solid #f5c842; display:flex; align-items:center; justify-content:center; color:#0a2114; font-weight:800; font-size:1.1rem; flex-shrink:0; box-shadow:0 0 12px rgba(245,200,66,0.35)">
+              S
+            </div>
+            <div style="overflow:hidden">
+              <b style="color:#f5c842; font-size:0.95rem; display:block">Simran Kaur</b>
+              <span style="color:#a3b899; font-size:0.75rem">Local Guide • Dalhousie Road</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card customer-review-card"
+          style="background:linear-gradient(145deg, rgba(16,44,28,0.9), rgba(7,24,14,0.95)); border:1.5px solid rgba(245,200,66,0.35); border-radius:18px; padding:22px; display:flex; flex-direction:column; justify-content:space-between; box-shadow:0 12px 35px rgba(0,0,0,0.5); backdrop-filter:blur(10px)">
+          <div>
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px">
+              <span style="color:#f5c842; font-size:1.05rem; letter-spacing:2px">★★★★★</span>
+              <span class="badge"
+                style="background:rgba(245,200,66,0.15); border:1px solid rgba(245,200,66,0.35); color:#f5c842; font-size:0.7rem; padding:3px 10px; border-radius:20px; font-weight:700">★
+                Google Verified Review</span>
+            </div>
+            <p
+              style="color:#fdf8ee; font-size:0.92rem; font-style:italic; line-height:1.6; margin:0 0 16px 0; font-family:'Georgia',serif">
+              "Townside Super Combos are unbeatable value for money. Fresh gourmet burger buns, thick shakes, and
+              impeccable hospitality every single visit."
+            </p>
+          </div>
+          <div
+            style="display:flex; align-items:center; gap:12px; border-top:1px solid rgba(245,200,66,0.18); padding-top:14px">
+            <div
+              style="width:42px; height:42px; border-radius:50%; background:linear-gradient(135deg,#f5c842,#1b5032); border:1.5px solid #f5c842; display:flex; align-items:center; justify-content:center; color:#0a2114; font-weight:800; font-size:1.1rem; flex-shrink:0; box-shadow:0 0 12px rgba(245,200,66,0.35)">
+              A
+            </div>
+            <div style="overflow:hidden">
+              <b style="color:#f5c842; font-size:0.95rem; display:block">Amit Verma</b>
+              <span style="color:#a3b899; font-size:0.75rem">Regular Visitor • Bhatwan, Nalloh</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Interactive Customer Feedback Button & Modal Trigger -->
+      <div style="margin-top:36px; display:flex; justify-content:center; gap:14px; flex-wrap:wrap">
+        <button type="button" class="btn-share-review" onclick="openCustomerReviewModal()"
+          style="background:linear-gradient(135deg,#f5c842,#bd8d26); color:#0a2114; font-weight:800; font-size:0.94rem; padding:13px 32px; border:none; border-radius:30px; display:inline-flex; align-items:center; gap:10px; cursor:pointer; box-shadow:0 6px 24px rgba(245,200,66,0.4), 0 0 16px rgba(245,200,66,0.25); transition:all 0.3s ease">
+          ⭐ Share Your Dining Review &amp; Win Treats 🎁
+        </button>
+      </div>
+    </section>
+
+
+  </main>
+
+  <!-- FOOTER — Premium Redesign -->
+  <footer class="footer" id="footer">
+    <!-- Background Image Layer -->
+    <div class="footer-bg-image" aria-hidden="true"></div>
+    <div class="footer-inner">
+
+      <!-- Logo -->
+      <div class="footer-logo">
+        <img src="logo.png" alt="Townside Cafe Official Logo" class="footer-logo-img" />
+      </div>
+
+      <!-- Brand Name -->
+      <div class="footer-brand">Townside Cafe</div>
+
+      <!-- Tagline -->
+      <p class="footer-tagline">Sip · Bite · Vibe</p>
+
+      <!-- Veg Badge -->
+      <div class="footer-veg"><span class="veg-dot"></span> 100% Pure Vegetarian Cafe</div>
+
+      <!-- Divider -->
+      <div class="footer-divider"></div>
+
+      <!-- Info Cards Grid -->
+      <div class="footer-info-grid">
+        <div class="footer-info-card">
+          <span class="footer-info-card-icon">📍</span>
+          <h4>Our Location</h4>
+          <p>Bhanguri Mor, Near Bus Stop, Dalhousie Road, Bhatwan, Nalloh, Punjab – 145022</p>
+        </div>
+        <div class="footer-info-card">
+          <span class="footer-info-card-icon">📞</span>
+          <h4>Contact Us</h4>
+          <a href="tel:7696639192">Call: 7696639192</a><br />
+          <a href="https://instagram.com/townsidecafe" target="_blank" rel="noopener"
+            style="color:#f09433;">@townsidecafe on Instagram</a>
+        </div>
+      </div>
+
+      <!-- Action Buttons -->
+      <div class="footer-contacts">
+        <a href="https://instagram.com/townsidecafe" target="_blank" rel="noopener" id="footer-instagram"
+          class="footer-insta-btn">
+          📸 Follow @townsidecafe
+        </a>
+        <a href="tel:7696639192" id="footer-phone" class="footer-call-btn">
+          📞 Call Now
+        </a>
+        <a href="https://maps.google.com/?q=Bhanguri+Mor+Near+Bus+Stop+Dalhousie+Road+Bhatwan+Nalloh+Punjab+145022"
+          target="_blank" rel="noopener" id="footer-map" class="footer-map-btn-new">
+          🗺️ Get Directions
+        </a>
+        <a href="/admin/" id="footer-pos" class="footer-call-btn"
+          style="background:rgba(218,165,32,0.18); border:1px solid #daa520; color:#f5c842;">
+          🖥️ POS &amp; Admin
+        </a>
+      </div>
+
+    </div>
+
+    <!-- Copyright Bar -->
+    <div class="footer-copy-bar">
+      <p class="footer-copy">© 2026 Townside Cafe. All Rights Reserved. &nbsp;|&nbsp; Crafted with ❤️ by <b>Amit Kumar</b> for Townside Cafe</p>
+    </div>
+
+  </footer>
+
+  <button class="scroll-top-btn" id="scroll-top-btn" onclick="scrollToTop()" title="Back to top">↑</button>
+
+  <!-- MODAL: CUSTOMER REVIEW & FEEDBACK -->
+  <div id="modal-customer-review" class="modal-backdrop"
+    style="display:none; position:fixed; inset:0; z-index:99999; background:rgba(0,0,0,0.82); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); align-items:center; justify-content:center; padding:16px;">
+    <div class="modal-card"
+      style="background:linear-gradient(145deg, #0e2b1a, #07190f); border:1.5px solid #f5c842; border-radius:20px; max-width:480px; width:100%; padding:24px; box-shadow:0 20px 60px rgba(0,0,0,0.7), 0 0 30px rgba(245,200,66,0.25); color:#fdf8ee; position:relative; box-sizing:border-box">
+      <button type="button" onclick="closeCustomerReviewModal()"
+        style="position:absolute; top:16px; right:16px; background:transparent; border:none; color:#f5c842; font-size:1.4rem; cursor:pointer; line-height:1"
+        title="Close">✕</button>
+
+      <div style="text-align:center; margin-bottom:18px">
+        <span style="font-size:2.2rem">☕✨</span>
+        <h3 style="font-family:'Playfair Display',serif; color:#f5c842; font-size:1.5rem; margin:6px 0 4px 0">Your
+          Townside Experience</h3>
+        <p style="color:#a3b899; font-size:0.82rem; margin:0">Share your review &amp; feedback — featured live on our
+          customer wall!</p>
+      </div>
+
+      <form id="form-customer-review" onsubmit="submitCustomerReview(event)">
+        <div style="margin-bottom:12px">
+          <label style="display:block; font-size:0.78rem; font-weight:700; color:#f5c842; margin-bottom:4px">Your Name
+            *</label>
+          <input type="text" id="cr-name" required placeholder="e.g. Sahil Verma"
+            style="width:100%; box-sizing:border-box; padding:10px 14px; border-radius:10px; border:1px solid rgba(245,200,66,0.4); background:rgba(0,0,0,0.4); color:#fff; font-size:0.9rem" />
+        </div>
+
+        <div style="margin-bottom:12px">
+          <label style="display:block; font-size:0.78rem; font-weight:700; color:#f5c842; margin-bottom:4px">Dining
+            Rating *</label>
+          <div id="cr-star-rating" style="display:flex; gap:8px; font-size:1.8rem; cursor:pointer; color:#f5c842">
+            <span onclick="setReviewStar(1)" data-star="1">★</span>
+            <span onclick="setReviewStar(2)" data-star="2">★</span>
+            <span onclick="setReviewStar(3)" data-star="3">★</span>
+            <span onclick="setReviewStar(4)" data-star="4">★</span>
+            <span onclick="setReviewStar(5)" data-star="5">★</span>
+          </div>
+          <input type="hidden" id="cr-rating" value="5" />
+        </div>
+
+        <div style="margin-bottom:12px">
+          <label style="display:block; font-size:0.78rem; font-weight:700; color:#f5c842; margin-bottom:4px">Favorite
+            Dish or Tag</label>
+          <input type="text" id="cr-dish" placeholder="e.g. Kulhad Chai & Farmhouse Pizza Lover"
+            style="width:100%; box-sizing:border-box; padding:10px 14px; border-radius:10px; border:1px solid rgba(245,200,66,0.4); background:rgba(0,0,0,0.4); color:#fff; font-size:0.9rem" />
+        </div>
+
+        <div style="margin-bottom:16px">
+          <label style="display:block; font-size:0.78rem; font-weight:700; color:#f5c842; margin-bottom:4px">Your Review
+            / Message *</label>
+          <textarea id="cr-message" required rows="3"
+            placeholder="Tell us about the taste, coffee, vibes or hospitality..."
+            style="width:100%; box-sizing:border-box; padding:10px 14px; border-radius:10px; border:1px solid rgba(245,200,66,0.4); background:rgba(0,0,0,0.4); color:#fff; font-size:0.88rem; resize:vertical"></textarea>
+        </div>
+
+        <div id="cr-feedback" style="display:none; font-size:0.8rem; margin-bottom:12px; text-align:center"></div>
+
+        <button type="submit" id="btn-cr-submit"
+          style="width:100%; background:linear-gradient(135deg,#f5c842,#bd8d26); color:#0a2114; font-weight:800; font-size:0.95rem; padding:12px; border:none; border-radius:30px; cursor:pointer; box-shadow:0 4px 15px rgba(245,200,66,0.4); transition:all 0.25s">
+          🌟 Publish Review &amp; Win Treats
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== MOBILE FLOATING QUICK-ACTION DOCK (Visible on Mobile <= 768px) ===== -->
+  <div class="mobile-bottom-dock" id="mobile-bottom-dock">
+    <a href="tel:7696639192" class="dock-btn dock-btn-call" title="Call Townside Cafe">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+        <path d="M6.62 10.79a15.05 15.05 0 006.59 6.59l2.2-2.2a1 1 0 011.02-.24c1.12.37 2.33.57 3.57.57a1 1 0 011 1V20a1 1 0 01-1 1A17 17 0 013 4a1 1 0 011-1h3.5a1 1 0 011 1c0 1.25.2 2.45.57 3.57a1 1 0 01-.25 1.02l-2.2 2.2z"/>
+      </svg>
+      <span>Call</span>
+    </a>
+    <a href="https://wa.me/917696639192?text=Hello%20Townside%20Cafe%2C%20I%20would%20like%20to%20order%20or%20inquire%20about%20the%20menu"
+      target="_blank" rel="noopener" class="dock-btn dock-btn-wa" title="Order on WhatsApp">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+        <path d="M12.04 2c-5.46 0-9.91 4.45-9.91 9.91 0 1.75.46 3.45 1.32 4.95L2.05 22l5.25-1.38c1.45.79 3.08 1.21 4.74 1.21 5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.816 9.816 0 0012.04 2zm5.8 14.16c-.24.67-1.39 1.29-1.92 1.37-.51.08-1.18.11-3.41-.81-2.85-1.18-4.69-4.08-4.83-4.27-.14-.19-1.16-1.54-1.16-2.94 0-1.4.73-2.09 1-2.37.26-.28.58-.35.77-.35.19 0 .39.01.55.02.18.01.42-.07.66.5.24.58.82 2.01.89 2.16.07.15.12.33.02.53-.1.19-.15.31-.3.49-.15.17-.31.39-.45.52-.15.15-.3.32-.13.62.17.29.76 1.25 1.63 2.03 1.12 1 2.06 1.31 2.35 1.46.29.14.46.12.63-.07.17-.19.73-.85.92-1.14.19-.29.39-.24.66-.14.26.1.1.66 1.71 1.48.24.12.4.19.46.29.06.1.06.58-.18 1.25z"/>
+      </svg>
+      <span>WhatsApp</span>
+    </a>
+    <a href="https://maps.google.com/?q=Bhanguri+Mor+Near+Bus+Stop+Dalhousie+Road+Bhatwan+Nalloh+Punjab+145022"
+      target="_blank" rel="noopener" class="dock-btn dock-btn-maps" title="Get Directions">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+        <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+      </svg>
+      <span>Location</span>
+    </a>
+    <a href="/admin/" class="dock-btn dock-btn-menu" title="Staff POS Billing Login">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+        <path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/>
+      </svg>
+      <span>Staff POS</span>
+    </a>
+  </div>
+
+  <script src="menu.js?v=77.1"></script>
+  <script src="parallax3d.js?v=52.0"></script>
+  <script>
+    /* ── Nav Slide Arrow Logic ── */
+    (function () {
+      var ns = document.getElementById('nav-scroll');
+      var btnL = document.getElementById('navArrowLeft');
+      var btnR = document.getElementById('navArrowRight');
+      if (!ns || !btnL || !btnR) return;
+
+      var STEP = 220; // px per click
+
+      function updateArrows() {
+        var atStart = ns.scrollLeft <= 4;
+        var atEnd = ns.scrollLeft >= ns.scrollWidth - ns.clientWidth - 4;
+        btnL.classList.toggle('disabled', atStart);
+        btnR.classList.toggle('disabled', atEnd);
+      }
+
+      window.slideNav = function (dir) {
+        ns.scrollBy({ left: dir * STEP, behavior: 'smooth' });
+        setTimeout(updateArrows, 350);
+      };
+
+      ns.addEventListener('scroll', updateArrows, { passive: true });
+      window.addEventListener('resize', updateArrows);
+      updateArrows();
+    })();
+  </script>
+</body>
+
+</html>

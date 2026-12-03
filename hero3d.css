@@ -1,0 +1,985 @@
+/* =====================================================
+   TOWNSIDE CAFE — Authentic Warm Luxury Cafe Hero
+   hero3d.css — Warm Ambient Coffeehouse & Bistro Aesthetics
+   ===================================================== */
+
+/* ── Ambient Particle Atmosphere Canvas (Strictly Fixed, Never Pushes Flow) ── */
+#ambient-canvas,
+.ambient-canvas-layer,
+#custom-background-animation-container,
+.custom-animation-container,
+#custom-background-animation-container * {
+  position: fixed !important;
+  inset: 0 !important;
+  top: 0 !important;
+  left: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  z-index: 1 !important;
+}
+
+/* ── Section & Navigation Visibility Overrides (Toggled by Admin) ── */
+.section-hidden-by-admin,
+.nav-pill-hidden-by-admin,
+.cat-item-hidden-by-admin,
+.hero-circle-hidden-by-admin {
+  display: none !important;
+}
+
+/* ── 1. Hero Main Container ── */
+.hero3d {
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: #060f0a;
+  overflow: hidden;
+  clip-path: inset(0 0 0 0);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  isolation: isolate;
+}
+
+/* ── 2. Atmospheric Warm Cafe Photo Background Layer ── */
+.h3-bg-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background-image: url('hero_bg.jpg?v=7.0');
+  background-size: cover;
+  background-position: center 32%;
+  background-repeat: no-repeat;
+  filter: saturate(1.12) brightness(0.68) contrast(1.05) blur(1.2px);
+  animation: cafeKenBurns 28s ease-in-out infinite alternate;
+  will-change: transform;
+  pointer-events: none;
+  z-index: 0;
+  transform: scale(1.04);
+}
+
+@keyframes cafeKenBurns {
+  0% {
+    transform: scale(1.04) translate(0, 0);
+  }
+  50% {
+    transform: scale(1.08) translate(-0.8%, -0.6%);
+  }
+  100% {
+    transform: scale(1.05) translate(0.8%, 0.5%);
+  }
+}
+
+/* ── 3. Warm Atmospheric Luxury Vignette Overlay ── */
+.h3-bg-overlay {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 48%, rgba(4, 15, 9, 0.40) 0%, rgba(4, 15, 9, 0.76) 68%, rgba(2, 8, 4, 0.95) 100%),
+    linear-gradient(to bottom, rgba(2, 8, 4, 0.62) 0%, transparent 18%, transparent 72%, rgba(2, 8, 4, 0.98) 100%),
+    linear-gradient(to right, rgba(2, 8, 4, 0.45) 0%, transparent 22%, transparent 78%, rgba(2, 8, 4, 0.45) 100%);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* ── 4. Warm Amber Cafe Glow Layer ── */
+.h3-bg-glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 55% 42% at 50% 46%, rgba(245, 200, 66, 0.16) 0%, transparent 65%),
+    radial-gradient(circle at 50% 28%, rgba(212, 163, 24, 0.14) 0%, transparent 55%),
+    radial-gradient(ellipse 40% 25% at 20% 75%, rgba(42, 122, 63, 0.18) 0%, transparent 60%),
+    radial-gradient(ellipse 40% 25% at 80% 75%, rgba(42, 122, 63, 0.18) 0%, transparent 60%);
+  pointer-events: none;
+  animation: cafeGlowPulse 5s ease-in-out infinite alternate;
+  z-index: 2;
+}
+
+@keyframes cafeGlowPulse {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* ── 5. Steam Layer for Hot Coffee & Warm Food Ambiance ── */
+.h3-steam-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  overflow: hidden;
+}
+
+.h3-steam {
+  position: absolute;
+  width: 45px;
+  height: 90px;
+  background: radial-gradient(ellipse at 50% 100%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.05) 45%, transparent 80%);
+  border-radius: 50%;
+  filter: blur(9px);
+  animation: steamRise 4.8s ease-out infinite;
+  opacity: 0;
+}
+
+.h3-steam.s1 {
+  left: 82%;
+  top: 32%;
+  animation-delay: 0.6s;
+  animation-duration: 4.8s;
+}
+
+.h3-steam.s2 {
+  left: 16%;
+  top: 35%;
+  animation-delay: 1.8s;
+  animation-duration: 5.2s;
+}
+
+.h3-steam.s3 {
+  left: 78%;
+  top: 28%;
+  animation-delay: 2.8s;
+  animation-duration: 4.2s;
+}
+
+@keyframes steamRise {
+  0% {
+    transform: translateY(0) scaleX(0.7) scaleY(0.7);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.32;
+  }
+  100% {
+    transform: translateY(-90px) scaleX(1.8) scaleY(1.5);
+    opacity: 0;
+  }
+}
+
+/* ── 6. Hanging Vintage Edison Lights (Authentic Cafe Ambiance) ── */
+.h3-lights {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  display: flex;
+  justify-content: space-around;
+  padding: 0 12%;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.h3-light {
+  width: 2px;
+  height: clamp(65px, 12vh, 105px);
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.25), rgba(245, 200, 66, 0.3));
+  position: relative;
+  animation: cafeLightSway 4.8s ease-in-out infinite alternate;
+  transform-origin: top center;
+}
+
+.h3-light::after {
+  content: '';
+  position: absolute;
+  bottom: -15px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 22px;
+  height: 22px;
+  background: radial-gradient(circle, #fffde7 0%, #f5c842 55%, transparent 100%);
+  border-radius: 50%;
+  box-shadow: 0 0 28px 10px rgba(245, 200, 66, 0.65), 0 0 50px 20px rgba(245, 200, 66, 0.25);
+}
+
+.h3-light:nth-child(2) {
+  animation-delay: 1.2s;
+  animation-duration: 5.5s;
+  height: clamp(75px, 14vh, 120px);
+}
+
+.h3-light:nth-child(3) {
+  animation-delay: 0.6s;
+  animation-duration: 3.8s;
+}
+
+@keyframes cafeLightSway {
+  from {
+    transform: rotate(-3deg);
+  }
+  to {
+    transform: rotate(3deg);
+  }
+}
+
+/* ── 7. PERMANENTLY REMOVE 3D GIMMICKS: Floating Orbital Discs, Slogans & Leaves ── */
+.h3-food-stage,
+.h3-stage-container,
+.food-obj,
+.hero-circle,
+.h3-side-text,
+#foodStage,
+#fo-pizza,
+#fo-burger,
+#fo-shake,
+#fo-coffee,
+#fo-sandwich,
+#fo-pasta,
+.h3-leaves-layer,
+.h3-leaf,
+.leaf,
+.leaves,
+[class*="leaf"],
+[class*="leaves"],
+.spark {
+  display: none !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  opacity: 0 !important;
+  height: 0 !important;
+  width: 0 !important;
+  overflow: hidden !important;
+}
+
+/* ── 8. Center Brand Block (Warm Authentic Luxury Cafe Showcase) ── */
+.h3-center {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  animation: cafeCenterReveal 0.9s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  will-change: transform, opacity;
+  padding: 0 20px;
+  max-width: 660px;
+  width: 100%;
+  text-align: center;
+  margin: auto;
+}
+
+@keyframes cafeCenterReveal {
+  from {
+    opacity: 0;
+    transform: translateY(22px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Circular Cafe Emblem Logo with Warm 24K Gold Halo */
+.h3-logo-outer {
+  position: relative;
+  width: clamp(110px, 15vw, 155px);
+  height: clamp(110px, 15vw, 155px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.h3-logo-halo {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #f5c842, #ffe58f, #d4a328, #f5c842);
+  animation: cafeHaloSpin 18s linear infinite;
+  box-shadow: 0 0 28px rgba(245, 200, 66, 0.45), 0 0 50px rgba(42, 122, 63, 0.35);
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+@keyframes cafeHaloSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.h3-logo-inner-ring {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  overflow: hidden;
+  background: #081d11;
+  box-shadow: inset 0 2px 4px rgba(255, 255, 255, 0.3);
+}
+
+.h3-actual-logo {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  border: 3px solid #f5c842;
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.85),
+    0 0 0 3px rgba(245, 200, 66, 0.4),
+    0 0 30px rgba(245, 200, 66, 0.45),
+    inset 0 2px 4px rgba(255, 255, 255, 0.4);
+  animation: cafeLogoBreath 4.5s ease-in-out infinite alternate;
+  transition: transform 0.35s ease, box-shadow 0.35s ease;
+}
+
+.h3-actual-logo:hover {
+  transform: scale(1.05);
+  box-shadow:
+    0 18px 42px rgba(0, 0, 0, 0.95),
+    0 0 0 4px rgba(245, 200, 66, 0.6),
+    0 0 40px rgba(245, 200, 66, 0.65);
+}
+
+@keyframes cafeLogoBreath {
+  0% {
+    transform: scale(0.98);
+  }
+  100% {
+    transform: scale(1.02);
+  }
+}
+
+/* ── 9. Dignified Cafe Typography Block ── */
+.h3-brand-hero-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.h3-hero-main-title {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-size: clamp(2.3rem, 5.4vw, 3.5rem);
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  background: linear-gradient(180deg, #FFFFFF 0%, #FFF5CC 25%, #F5C842 60%, #D49C18 90%, #A37500 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 4px 20px rgba(0, 0, 0, 0.8), 0 0 25px rgba(245, 200, 66, 0.35);
+  margin: 0;
+  line-height: 1.15;
+}
+
+.h3-tagline {
+  font-family: 'Playfair Display', Georgia, serif;
+  font-style: italic;
+  font-size: clamp(1.2rem, 2.6vw, 1.55rem);
+  color: #f5c842;
+  letter-spacing: 3px;
+  margin: 2px 0 0;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.9), 0 0 20px rgba(245, 200, 66, 0.5);
+}
+
+.h3-sub-tagline {
+  font-family: 'Poppins', sans-serif;
+  font-size: clamp(0.72rem, 1.4vw, 0.82rem);
+  font-weight: 600;
+  letter-spacing: 1.8px;
+  text-transform: uppercase;
+  color: #d1e7d6;
+  margin: 3px 0 0;
+  opacity: 0.92;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+
+.h3-tagline-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+/* ── 10. Warm Glassmorphic Trust & Info Card ── */
+.h3-trust-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: rgba(7, 24, 15, 0.82);
+  border: 1.5px solid rgba(245, 200, 66, 0.42);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  padding: 8px 24px;
+  border-radius: 22px;
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.75),
+    0 0 22px rgba(245, 200, 66, 0.22),
+    inset 0 1px 1px rgba(255, 255, 255, 0.35);
+  margin: 3px 0;
+  max-width: 95%;
+}
+
+.h3-trust-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.h3-trust-pill {
+  font-size: clamp(0.74rem, 1.5vw, 0.82rem);
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.h3-trust-pill.veg-pill {
+  color: #4ade80;
+}
+
+.veg-dot {
+  width: 7px;
+  height: 7px;
+  background: #4ade80;
+  border-radius: 50%;
+  box-shadow: 0 0 8px #4ade80;
+  display: inline-block;
+}
+
+.h3-trust-sep {
+  color: rgba(245, 200, 66, 0.45);
+  font-size: 0.8rem;
+}
+
+.h3-trust-pill.rating-pill {
+  color: #f5c842;
+  text-decoration: none;
+  transition: transform 0.2s;
+}
+
+.h3-trust-pill.rating-pill:hover {
+  transform: scale(1.05);
+}
+
+.gold-star {
+  color: #f5c842;
+  font-size: 0.85rem;
+}
+
+.review-count {
+  color: #d8eadc;
+  font-weight: 500;
+  font-size: 0.70rem;
+}
+
+.h3-trust-address {
+  font-size: clamp(0.66rem, 1.3vw, 0.74rem);
+  color: #d0e4d4;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+  line-height: 1.25;
+}
+
+/* Fallback compatibility aliases */
+.h3-address-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: #e8f5e9;
+}
+
+.h3-info-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.h3-veg {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* ── 11. Warm Golden Cafe CTA Button & Quick Links ── */
+.h3-actions-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.h3-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 38px;
+  background: linear-gradient(180deg, #FFE885 0%, #F5C842 42%, #D49C18 80%, #9E7000 100%);
+  color: #07190f;
+  font-family: 'Poppins', sans-serif;
+  font-weight: 800;
+  font-size: clamp(0.92rem, 1.8vw, 1.05rem);
+  border-radius: 999px;
+  text-decoration: none;
+  letter-spacing: 0.5px;
+  border: 1.5px solid #FFE885;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.55),
+    0 0 24px rgba(245, 200, 66, 0.45),
+    inset 0 1px 1px rgba(255, 255, 255, 0.6);
+  transition: all 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.h3-cta:hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.65),
+    0 0 35px rgba(245, 200, 66, 0.7),
+    inset 0 1px 1px rgba(255, 255, 255, 0.85);
+  color: #05140c;
+}
+
+.h3-cta:active {
+  transform: translateY(1px);
+  box-shadow:
+    0 4px 12px rgba(0, 0, 0, 0.5),
+    0 0 18px rgba(245, 200, 66, 0.35);
+}
+
+.h3-arrow {
+  animation: cafeBounceDown 1.4s ease-in-out infinite;
+  display: inline-block;
+}
+
+@keyframes cafeBounceDown {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(5px);
+  }
+}
+
+.h3-sub-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(6, 20, 12, 0.75);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(245, 200, 66, 0.35);
+  padding: 4px 14px;
+  border-radius: 30px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.6);
+}
+
+.h3-action-link {
+  color: #f7e096;
+  text-decoration: none;
+  font-size: 0.70rem;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  transition: color 0.2s, transform 0.2s;
+}
+
+.h3-action-link:hover {
+  color: #ffffff;
+  transform: scale(1.05);
+}
+
+.h3-sub-sep {
+  color: rgba(245, 200, 66, 0.35);
+  font-size: 0.75rem;
+}
+
+/* ── 12. Bottom Category Navigation Strip (Gourmet Circular Dish Dock) ── */
+.h3-cat-strip {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  background: linear-gradient(to top, rgba(6, 15, 10, 0.98) 0%, rgba(13, 41, 24, 0.95) 70%, rgba(13, 41, 24, 0.85) 100%);
+  border-top: 1.5px solid rgba(245, 200, 66, 0.35);
+  box-shadow: 0 -10px 30px rgba(6, 15, 10, 0.9);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  padding: 10px 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.h3-cat-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.h3-cat-item {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 14px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #b5c9b0;
+  font-family: 'Poppins', sans-serif;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  transition: all 0.25s ease;
+  border-right: 1px solid rgba(245, 200, 66, 0.1);
+  position: relative;
+}
+
+.h3-cat-item::before {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 2px;
+  background: #f5c842;
+  transition: width 0.3s ease;
+  border-radius: 2px;
+}
+
+.h3-cat-item:hover::before {
+  width: 70%;
+}
+
+.h3-cat-item:hover {
+  color: #f5c842;
+}
+
+.h3-cat-item:last-child {
+  border-right: none;
+}
+
+.h3-cat-img {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.8px solid rgba(245, 200, 66, 0.65);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.7), 0 0 12px rgba(245, 200, 66, 0.3);
+  transition: all 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  display: block;
+  background: #0d2918;
+}
+
+.h3-cat-item:hover .h3-cat-img,
+.h3-cat-item.active .h3-cat-img {
+  border-color: #f5c842;
+  transform: scale(1.14) translateY(-2px);
+  box-shadow: 0 0 0 3px rgba(245, 200, 66, 0.35), 0 6px 20px rgba(245, 200, 66, 0.65), 0 0 25px rgba(245, 200, 66, 0.45);
+}
+
+.h3-cat-icon {
+  display: none;
+}
+
+/* =====================================================
+   DEVICE RESPONSIVE ENHANCEMENTS
+   ===================================================== */
+
+/* ── Tablets (769px to 1024px) ── */
+@media (min-width: 769px) and (max-width: 1024px) {
+  .hero3d {
+    padding-top: 20px;
+    padding-bottom: 90px;
+  }
+
+  .h3-center {
+    max-width: 580px;
+    margin: 0 auto;
+    padding: 0 20px;
+    gap: 10px;
+  }
+
+  .h3-logo-outer {
+    width: 120px;
+    height: 120px;
+  }
+
+  .h3-hero-main-title {
+    font-size: 2.8rem;
+  }
+
+  .h3-tagline {
+    font-size: 1.35rem;
+  }
+}
+
+/* ── Mobile Devices (<= 768px) ── */
+@media (max-width: 768px) {
+  .hero3d {
+    min-height: 100dvh;
+    padding-top: 14px;
+    padding-bottom: 84px;
+    justify-content: center;
+  }
+
+  .h3-bg-photo {
+    background-position: center 25%;
+    inset: -6%;
+    width: 112%;
+    height: 112%;
+    filter: saturate(1.12) brightness(0.64) contrast(1.05) blur(1.2px);
+  }
+
+  .h3-lights {
+    padding: 0 6%;
+  }
+
+  .h3-light:nth-child(2) {
+    display: none;
+  }
+
+  /* Center Brand Block: Spacious & Clean */
+  .h3-center {
+    width: 100% !important;
+    max-width: 440px !important;
+    padding: 0 16px !important;
+    margin: 0 auto;
+    gap: 10px;
+    z-index: 10;
+  }
+
+  .h3-logo-outer {
+    width: clamp(92px, 24vw, 115px);
+    height: clamp(92px, 24vw, 115px);
+  }
+
+  .h3-hero-main-title {
+    font-size: clamp(2rem, 7.5vw, 2.5rem);
+  }
+
+  .h3-tagline {
+    font-size: clamp(1.08rem, 3.8vw, 1.3rem);
+    letter-spacing: 2px;
+  }
+
+  .h3-sub-tagline {
+    font-size: 0.68rem;
+    letter-spacing: 1.3px;
+  }
+
+  /* Unified Glassmorphic Trust Card */
+  .h3-trust-card {
+    width: 100%;
+    max-width: 360px;
+    padding: 6px 14px;
+    gap: 3px;
+    border-radius: 16px;
+    background: rgba(6, 22, 13, 0.82);
+    border: 1px solid rgba(245, 200, 66, 0.35);
+  }
+
+  .h3-trust-pill {
+    font-size: 0.72rem;
+  }
+
+  .h3-trust-address {
+    font-size: 0.64rem;
+    line-height: 1.25;
+  }
+
+  /* Action Buttons */
+  .h3-actions-wrap {
+    gap: 7px;
+    margin-top: 2px;
+  }
+
+  .h3-cta {
+    padding: 10px 28px;
+    font-size: 0.88rem;
+    width: auto;
+    max-width: 280px;
+    justify-content: center;
+  }
+
+  .h3-sub-actions {
+    padding: 3px 12px;
+    font-size: 0.68rem;
+  }
+
+  .h3-action-link {
+    font-size: 0.68rem;
+  }
+
+  /* Category Quick Strip at bottom */
+  .h3-cat-strip {
+    justify-content: flex-start;
+    padding: 8px 12px;
+    gap: 10px;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
+    background: linear-gradient(to top, rgba(3, 10, 6, 0.98) 0%, rgba(8, 26, 16, 0.95) 80%, rgba(8, 26, 16, 0.85) 100%) !important;
+    border-top: 1.5px solid rgba(245, 200, 66, 0.4) !important;
+    box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.85);
+  }
+
+  .h3-cat-strip::-webkit-scrollbar {
+    display: none !important;
+    width: 0 !important;
+    height: 0 !important;
+  }
+
+  .h3-cat-item {
+    padding: 2px 6px;
+    font-size: 0.62rem;
+    min-width: 54px;
+    scroll-snap-align: center;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    color: #C2DAC5;
+  }
+
+  .h3-cat-img {
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: radial-gradient(circle, #1a4d2e 0%, #0d2918 80%, #05160d 100%);
+    border: 2px solid rgba(245, 200, 66, 0.75);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.7), 0 0 10px rgba(245, 200, 66, 0.35);
+    filter: brightness(1.1) contrast(1.08);
+    object-fit: cover;
+    padding: 1px;
+  }
+}
+
+/* ── Extra Small Phones (<= 380px) ── */
+@media (max-width: 380px) {
+  .h3-center {
+    max-width: 320px !important;
+    padding: 0 10px !important;
+    gap: 7px;
+  }
+
+  .h3-logo-outer {
+    width: 84px;
+    height: 84px;
+  }
+
+  .h3-hero-main-title {
+    font-size: 1.8rem;
+  }
+
+  .h3-tagline {
+    font-size: 1rem;
+  }
+
+  .h3-trust-card {
+    padding: 5px 10px;
+  }
+
+  .h3-trust-pill {
+    font-size: 0.68rem;
+  }
+
+  .h3-trust-address {
+    font-size: 0.60rem;
+  }
+
+  .h3-cta {
+    padding: 8px 20px;
+    font-size: 0.80rem;
+  }
+}
+
+/* ========================================================
+   PRESET CIRCLE RING STYLES (Customizer & Themes)
+======================================================== */
+.circle-style-gold .food-img-wrap,
+body.circle-style-gold .food-img-wrap {
+  border: 2.5px solid #F5C842 !important;
+  box-shadow: 0 0 0 3px rgba(245, 200, 66, 0.25), 0 0 20px rgba(245, 200, 66, 0.45) !important;
+}
+
+.circle-style-neon .food-img-wrap,
+body.circle-style-neon .food-img-wrap {
+  border: 2.5px solid #22C55E !important;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.3), 0 0 22px rgba(34, 197, 94, 0.6) !important;
+}
+
+.circle-style-glass .food-img-wrap,
+body.circle-style-glass .food-img-wrap {
+  border: 2px solid rgba(255, 255, 255, 0.45) !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.6), inset 0 0 12px rgba(255, 255, 255, 0.25) !important;
+}
+
+.circle-style-minimal .food-img-wrap,
+body.circle-style-minimal .food-img-wrap {
+  border: 1.5px solid rgba(245, 200, 66, 0.5) !important;
+  box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5) !important;
+}
+
+/* ========================================================
+   FESTIVAL ANNOUNCEMENT RIBBON & TOP BAR
+   ======================================================== */
+#theme-announcement-bar,
+.announcement,
+.announcement-ticker {
+  background: linear-gradient(90deg, rgba(4, 16, 10, 0.96) 0%, rgba(12, 38, 22, 0.94) 25%, rgba(18, 56, 34, 0.96) 50%, rgba(12, 38, 22, 0.94) 75%, rgba(4, 16, 10, 0.96) 100%) !important;
+  backdrop-filter: blur(18px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
+  border-bottom: 1.5px solid rgba(245, 200, 66, 0.45) !important;
+  box-shadow: 0 4px 28px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(245, 200, 66, 0.35) !important;
+  padding: 7px 20px !important;
+  min-height: 44px;
+}
+
+.announcement-badge {
+  background: linear-gradient(135deg, rgba(8, 26, 15, 0.96), rgba(4, 14, 8, 0.98)) !important;
+  border: 1.5px solid #F5C842 !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6), 0 0 16px rgba(245, 200, 66, 0.35), inset 0 0 8px rgba(245, 200, 66, 0.15) !important;
+  color: #F5C842 !important;
+}
+
+.announcement-badge .badge-label {
+  background: linear-gradient(135deg, #FFF6D6 0%, #F5C842 50%, #D4A328 100%) !important;
+  -webkit-background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+  font-weight: 800;
+  letter-spacing: 1.3px;
+}
+
+.announcement-cta {
+  background: linear-gradient(135deg, #F5C842 0%, #D49C18 100%) !important;
+  border: none !important;
+  color: #07190F !important;
+  font-weight: 800 !important;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4), 0 0 16px rgba(245, 200, 66, 0.45) !important;
+}
+
+.announcement-cta:hover {
+  background: linear-gradient(135deg, #FFE27D 0%, #F5C842 100%) !important;
+  color: #05140C !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), 0 0 24px rgba(245, 200, 66, 0.8) !important;
+}

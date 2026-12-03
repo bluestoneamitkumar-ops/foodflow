@@ -1,0 +1,2081 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#071a10">
+<title>Townside Eats</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Outfit:wght@500;600;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --green-dark:#071a10;
+  --green-mid:#0d2918;
+  --green-card:rgba(12, 38, 22, 0.76);
+  --green-card2:rgba(17, 54, 32, 0.92);
+  --green-accent:#2e8b57;
+  --green-light:#469A42;
+  --gold:#f5c842;
+  --gold-light:#ffe58f;
+  --gold-dark:#c9a200;
+  --cream:#fdf6e3;
+  --text:#ffffff;
+  --text2:#c2dac5;
+  --text3:#82a386;
+  --border:rgba(245, 200, 66, 0.22);
+  --border-green:rgba(70, 154, 66, 0.32);
+  --shadow:0 12px 36px rgba(0,0,0,0.55), 0 0 16px rgba(245, 200, 66, 0.08);
+  --red:#ef4444;
+  --amber:#f59e0b;
+  --blue:#3b82f6;
+  --sh:env(safe-area-inset-top,0px);
+  --sb:env(safe-area-inset-bottom,0px);
+  --navH:66px;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}
+html,body{width:100%;height:100%;overflow:hidden;background:var(--green-dark);color:var(--text);font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-size:14px;-webkit-font-smoothing:antialiased;}
+img{object-fit:cover;display:block;}
+button{font-family:inherit;cursor:pointer;border:none;outline:none;background:none;color:inherit;}
+input,textarea,select{font-family:inherit;outline:none;border:none;background:transparent;color:inherit;}
+::-webkit-scrollbar{display:none;}
+
+#app{
+  display:flex;flex-direction:column;height:100dvh;overflow:hidden;
+  background:radial-gradient(ellipse at 50% 0%, #184e2c 0%, #071a10 60%, #030d07 100%);
+}
+
+/* TOP BAR (Luxury Forest & Gold) */
+#topbar{
+  flex-shrink:0;
+  padding:calc(10px + var(--sh)) 16px 10px;
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  background:rgba(7, 26, 16, 0.85);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--border);
+}
+.avatar-btn{
+  width:42px;height:42px;border-radius:50%;overflow:hidden;
+  border:2px solid var(--gold);box-shadow:var(--shadow);background:var(--green-mid);
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;
+}
+.avatar-btn img{width:100%;height:100%;}
+.loc-center{text-align:center;flex:1;min-width:0;cursor:pointer;}
+.loc-lbl{font-size:10px;color:var(--gold-light);font-weight:700;display:flex;align-items:center;justify-content:center;gap:4px;letter-spacing:0.3px;}
+.loc-val{font-size:12px;font-weight:800;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px;}
+.bag-btn{
+  width:42px;height:42px;border-radius:14px;
+  background:var(--green-card2);border:1px solid var(--border);box-shadow:var(--shadow);
+  display:flex;align-items:center;justify-content:center;
+  font-size:18px;position:relative;flex-shrink:0;color:var(--gold);
+}
+.bag-dot{
+  position:absolute;top:5px;right:5px;min-width:16px;height:16px;border-radius:8px;padding:0 4px;
+  background:var(--gold);color:#071a10;font-size:9px;font-weight:900;
+  display:none;align-items:center;justify-content:center;
+}
+.bag-dot.on{display:flex;}
+
+/* PAGES */
+#pages{flex:1;overflow:hidden;position:relative;}
+.page{
+  position:absolute;inset:0;overflow-y:auto;overflow-x:hidden;
+  -webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  padding-bottom:calc(var(--navH) + 86px + var(--sb));
+  visibility:hidden;opacity:0;transform:translateY(8px);
+  transition:opacity .2s ease,transform .2s ease;
+}
+.page.active{visibility:visible;opacity:1;transform:none;}
+
+/* SEARCH & CHIPS */
+.srch-row{padding:8px 16px;}
+.srch-box{
+  display:flex;align-items:center;gap:10px;
+  background:var(--green-card);border-radius:18px;padding:6px 6px 6px 14px;
+  box-shadow:var(--shadow);border:1px solid var(--border);
+  backdrop-filter:blur(10px);
+}
+.srch-box input{flex:1;font-size:13px;color:#fff;}
+.srch-box input::placeholder{color:var(--text3);}
+.srch-mic{width:36px;height:36px;border-radius:12px;background:var(--green-card2);border:1px solid var(--border);color:var(--gold);display:flex;align-items:center;justify-content:center;font-size:14px;}
+
+.fchips{display:flex;gap:8px;overflow-x:auto;padding:6px 16px 8px;}
+.fchip{
+  flex-shrink:0;display:inline-flex;align-items:center;gap:5px;
+  padding:8px 13px;border-radius:12px;background:var(--green-card);
+  border:1px solid rgba(245, 200, 66, 0.16);box-shadow:0 2px 8px rgba(0,0,0,0.3);
+  font-size:11px;font-weight:700;color:var(--text2);cursor:pointer;
+  backdrop-filter:blur(8px);
+}
+.fchip.on{background:linear-gradient(135deg, rgba(245,200,66,0.25), rgba(46,139,87,0.35));border-color:var(--gold);color:var(--gold-light);}
+
+/* HERO CARD (Dark Forest & Gold Gradient) */
+.hero-wrap{padding:4px 16px 8px;position:relative;}
+.hero-card{
+  background:radial-gradient(ellipse at 50% 0%, #1e5932 0%, #0c2b18 70%, #06190e 100%);
+  border:1.5px solid var(--border);border-radius:24px;padding:16px;color:#fff;
+  display:flex;align-items:center;gap:14px;
+  box-shadow:0 14px 34px rgba(0,0,0,0.65), 0 0 20px rgba(245,200,66,0.12);
+  position:relative;margin-bottom:14px;
+}
+.hero-img{width:86px;height:86px;border-radius:50%;border:3px solid var(--gold);flex-shrink:0;background:var(--green-mid);box-shadow:0 6px 18px rgba(0,0,0,0.4);}
+.hero-track-btn{
+  position:absolute;right:14px;bottom:-12px;
+  background:linear-gradient(135deg, var(--gold), var(--gold-light));
+  color:#071a10;padding:7px 14px;border-radius:12px;font-size:11px;font-weight:800;
+  box-shadow:0 6px 18px rgba(245,200,66,0.3);display:flex;align-items:center;gap:5px;
+}
+
+/* SECTION HEADER */
+.sh{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 8px;}
+.sh h2{font-size:16px;font-weight:800;color:#fff;}
+.sh button,.sh span{font-size:12px;font-weight:700;color:var(--gold);}
+
+/* NEARBY CAFES STRIP */
+.cafe-strip{display:flex;gap:10px;overflow-x:auto;padding:2px 16px 8px;}
+.cafe-pill{
+  flex-shrink:0;display:flex;align-items:center;gap:10px;
+  padding:10px 12px;border-radius:16px;background:var(--green-card);
+  border:1.5px solid var(--border);box-shadow:var(--shadow);cursor:pointer;min-width:215px;
+  backdrop-filter:blur(10px);
+}
+.cafe-pill.on{
+  border-color:var(--gold);
+  background:linear-gradient(135deg,rgba(245,200,66,0.18),rgba(245,200,66,0.06));
+  animation:cafeGoldPulse 2.6s ease-in-out infinite;
+}
+@keyframes cafeGoldPulse{
+  0%,100%{box-shadow:0 0 0 0 rgba(245,200,66,0.38),0 8px 22px rgba(0,0,0,0.5);border-color:rgba(245,200,66,0.85);}
+  50%{box-shadow:0 0 0 4px rgba(245,200,66,0),0 10px 26px rgba(0,0,0,0.55);border-color:var(--gold);}
+}
+.cafe-row-on{border:1.5px solid var(--gold)!important;background:rgba(245,200,66,0.08);}
+@media (prefers-reduced-motion: reduce){.cafe-pill.on{animation:none;}}
+.cafe-pill img{width:38px;height:38px;border-radius:50%;border:1px solid var(--gold);background:var(--green-mid);}
+
+/* ROUND CATEGORIES */
+.cat-scroll{display:flex;gap:14px;overflow-x:auto;padding:4px 16px 8px;}
+.cat-item{flex-shrink:0;display:flex;flex-direction:column;align-items:center;gap:6px;cursor:pointer;width:70px;}
+.cat-round{
+  width:68px;height:68px;border-radius:50%;padding:3px;
+  background:linear-gradient(145deg,rgba(255,255,255,0.20),rgba(8,29,17,0.35));
+  border:1.5px solid rgba(255,255,255,0.32);
+  box-shadow:0 6px 16px rgba(0,0,0,0.45),0 0 14px rgba(245,200,66,0.20),inset 0 1px 1px rgba(255,255,255,0.6),inset 0 -6px 12px rgba(0,0,0,0.22);
+  -webkit-backdrop-filter:blur(10px) saturate(140%);backdrop-filter:blur(10px) saturate(140%);
+  overflow:hidden;transition:all .2s;display:flex;align-items:center;justify-content:center;
+}
+.cat-round img{width:100%;height:100%;border-radius:50%;}
+.cat-round-ico{font-size:36px;line-height:1;display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%;background:radial-gradient(circle at 30% 25%,rgba(245,200,66,0.28),rgba(13,38,22,0.5) 70%);border:1px solid rgba(255,255,255,0.30);box-shadow:inset 0 1px 1px rgba(255,255,255,0.6),inset 0 -6px 12px rgba(0,0,0,0.22);text-shadow:0 1px 3px rgba(0,0,0,0.45);}
+.cat-3d-img{width:100%;height:100%;object-fit:cover;object-position:center;border-radius:50%;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.5));pointer-events:none;}
+.upi-app-btn{
+  background:var(--green-card2);border:1.5px solid var(--border);border-radius:14px;padding:10px 4px;
+  text-align:center;font-size:10px;font-weight:800;color:#fff;box-shadow:var(--shadow);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;
+}
+.upi-logo-wrap{
+  width:34px;height:34px;border-radius:10px;background:#fff;
+  display:flex;align-items:center;justify-content:center;padding:4px;box-shadow:0 3px 8px rgba(0,0,0,0.3);
+}
+.cat-item.on .cat-round{border-color:var(--gold);transform:scale(1.06);box-shadow:0 0 16px rgba(245,200,66,0.35);}
+.cat-lbl{font-size:11px;font-weight:700;color:var(--text2);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;}
+.cat-item.on .cat-lbl{color:var(--gold);}
+
+/* DISH GRID (Executive Luxury Cards) */
+.dgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0 16px;}
+.dc{
+  background:var(--green-card);border-radius:18px;overflow:hidden;
+  border:1px solid var(--border);box-shadow:var(--shadow);cursor:pointer;
+  display:flex;flex-direction:column;backdrop-filter:blur(12px);
+}
+.dc-imgw{position:relative;height:120px;background:var(--green-mid);overflow:hidden;}
+.dc-imgw img{width:100%;height:100%;object-fit:cover;object-position:center;}
+.dc-imgw img,.ci img,#dm-img,.pos-tile img{object-fit:cover;object-position:center;}
+.dc-time{position:absolute;bottom:8px;left:8px;background:rgba(7,26,16,0.85);color:var(--gold-light);font-size:10px;font-weight:700;padding:3px 8px;border-radius:8px;border:1px solid rgba(245,200,66,0.25);}
+.dc-bestseller{position:absolute;top:8px;left:8px;background:linear-gradient(135deg,var(--gold),#d4a517);color:#071a10;font-size:9px;font-weight:900;padding:2px 7px;border-radius:6px;}
+.dc-fav{position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:50%;background:rgba(7,26,16,0.82);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:13px;}
+.dc-body{padding:10px;flex:1;display:flex;flex-direction:column;justify-content:space-between;}
+.dc-name{font-size:13px;font-weight:800;line-height:1.25;color:#fff;}
+.dc-rate{font-size:11px;color:var(--text2);margin-top:4px;display:flex;align-items:center;gap:4px;}
+.veg-sq{display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;border:1.5px solid var(--green-light);border-radius:3px;flex-shrink:0;}
+.veg-sq::after{content:'';width:6px;height:6px;border-radius:50%;background:var(--green-light);}
+.dc-foot{display:flex;align-items:center;justify-content:space-between;margin-top:8px;gap:6px;}
+.dc-price-pill{background:rgba(245,200,66,0.12);color:var(--gold);border:1px solid var(--border);font-size:13px;font-weight:800;padding:4px 10px;border-radius:999px;font-family:'Outfit',sans-serif;}
+.dc-add-btn{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--gold),#d4a517);color:#071a10;font-size:16px;font-weight:900;display:flex;align-items:center;justify-content:center;}
+.dc-step{display:flex;align-items:center;background:linear-gradient(135deg,var(--gold),#d4a517);color:#071a10;border-radius:999px;overflow:hidden;height:28px;}
+.dc-step button{width:24px;height:28px;font-size:14px;font-weight:900;color:#071a10;display:flex;align-items:center;justify-content:center;}
+.dc-step span{font-size:12px;font-weight:900;min-width:16px;text-align:center;}
+
+/* FLOATING CART BAR */
+#float-cart{
+  position:fixed;left:16px;right:16px;bottom:calc(var(--navH) + 12px + var(--sb));
+  background:linear-gradient(135deg, var(--gold), #d4a517);color:#071a10;
+  border-radius:18px;padding:12px 18px;display:none;align-items:center;justify-content:space-between;
+  box-shadow:0 12px 28px rgba(0,0,0,0.65), 0 0 20px rgba(245,200,66,0.3);z-index:90;cursor:pointer;
+}
+#float-cart.show{display:flex;}
+
+/* BOTTOM NAV — premium dark emerald frosted bar with gold active capsule */
+#nav{
+  flex-shrink:0;display:flex;align-items:stretch;background:linear-gradient(180deg,rgba(10,38,23,.96),rgba(5,19,11,.98));
+  border-top:1px solid rgba(245,200,66,.22);border-radius:26px 26px 0 0;
+  box-shadow:0 -8px 30px rgba(0,0,0,.68),inset 0 1px 0 rgba(255,255,255,.04);
+  height:calc(var(--navH) + var(--sb));padding-bottom:var(--sb);z-index:100;
+  backdrop-filter:blur(18px) saturate(1.25);
+}
+.ni{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--text3);position:relative;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;}
+.ni .ico{width:36px;height:36px;border-radius:13px;display:flex;align-items:center;justify-content:center;transition:transform .22s cubic-bezier(.2,.8,.2,1),background .2s,box-shadow .2s;background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.055);}
+.ni .ico svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;}
+.ni.on{color:var(--gold);}
+.ni.on .ico{background:linear-gradient(145deg,var(--gold),#d4a517);color:#071a10;transform:translateY(-10px);border-color:#ffe08a;box-shadow:0 10px 22px rgba(245,200,66,.38),inset 0 1px 0 rgba(255,255,255,.55);}
+.ni.on .ico svg{stroke-width:2.15;}
+.ni .lbl{font-size:9.5px;font-weight:800;letter-spacing:.015em;margin-top:-1px;transition:color .2s;}
+.ni.on .lbl{color:#ffe08a;}
+.ni.on::after{content:'';position:absolute;bottom:calc(var(--sb) + 5px);width:18px;height:3px;border-radius:3px;background:var(--gold);box-shadow:0 0 10px rgba(245,200,66,.7);}
+.ni:active .ico{transform:scale(.92);}
+.nb{position:absolute;top:4px;right:calc(50% - 22px);background:linear-gradient(145deg,#ff6b5e,#e04436);color:#fff;font-size:9px;font-weight:900;min-width:17px;height:17px;border-radius:9px;padding:0 4px;display:none;align-items:center;justify-content:center;box-shadow:0 3px 9px rgba(0,0,0,.5);border:1.5px solid #0a2114;}
+.nb.on{display:flex;}
+
+/* BUTTONS & INPUTS */
+.btn{display:flex;align-items:center;justify-content:center;gap:6px;padding:12px 16px;border-radius:14px;font-size:13px;font-weight:800;transition:transform .12s;}
+.btn:active{transform:scale(.97);}
+.btn:disabled{opacity:.4;pointer-events:none;}
+.btn.primary{background:linear-gradient(135deg, var(--gold), #d4a517);color:#071a10;box-shadow:0 6px 20px rgba(245,200,66,0.28);}
+.btn.secondary{background:rgba(245,200,66,0.12);color:var(--gold);border:1px solid var(--border);}
+.btn.green{background:linear-gradient(135deg, #2e8b57, #1e5932);color:#fff;border:1px solid rgba(70,154,66,0.4);}
+.btn.amber{background:var(--amber);color:#fff;}
+.btn.blue{background:rgba(59,130,246,0.18);color:#60a5fa;border:1px solid rgba(59,130,246,0.3);}
+.btn.danger{background:rgba(239,68,68,0.18);color:#fca5a5;border:1px solid rgba(239,68,68,0.3);}
+.btn.full{width:100%;}
+.btn.sm{padding:8px 11px;font-size:11px;border-radius:10px;}
+.inp{width:100%;padding:11px 14px;background:rgba(5, 20, 12, 0.85);border:1.5px solid var(--border);border-radius:12px;font-size:13px;color:#fff;}
+.inp:focus{border-color:var(--gold);}
+.inp-lbl{font-size:11px;font-weight:700;color:var(--gold-light);margin-bottom:5px;display:block;}
+
+/* CART & ORDERS */
+.ci{display:flex;gap:12px;padding:12px 14px;background:var(--green-card);margin:0 16px 8px;border-radius:16px;box-shadow:var(--shadow);border:1px solid var(--border);align-items:center;}
+.ci img{width:54px;height:54px;border-radius:12px;background:var(--green-mid);flex-shrink:0;border:1px solid rgba(245,200,66,0.2);}
+.qtc{display:flex;align-items:center;background:linear-gradient(135deg,var(--gold),#d4a517);color:#071a10;border-radius:10px;overflow:hidden;}
+.qtb{width:30px;height:30px;font-size:17px;font-weight:900;display:flex;align-items:center;justify-content:center;}
+.qtn{width:24px;text-align:center;font-size:13px;font-weight:900;}
+.csumm{background:var(--green-card);border-radius:16px;margin:12px 16px;overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--border);}
+.crow{display:flex;justify-content:space-between;padding:11px 14px;border-bottom:1px solid rgba(245,200,66,0.12);font-size:13px;color:var(--text2);}
+.crow:last-child{border:none;}
+.crow.tot{font-size:16px;font-weight:900;color:var(--gold);font-family:'Outfit',sans-serif;}
+
+.ocard{margin:0 16px 12px;background:var(--green-card);border-radius:18px;overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--border);}
+.trk{padding:14px 10px;}
+.trk-row{display:flex;align-items:center;}
+.tstep{display:flex;flex-direction:column;align-items:center;flex:1;position:relative;}
+.tstep::after{content:'';position:absolute;top:12px;left:50%;right:-50%;height:2px;background:rgba(245,200,66,0.15);}
+.tstep:last-child::after{display:none;}
+.tstep.done::after{background:var(--gold);}
+.tdot{width:24px;height:24px;border-radius:50%;background:var(--green-card2);border:2px solid rgba(245,200,66,0.2);z-index:1;display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--text3);}
+.tstep.done .tdot{background:var(--gold);border-color:var(--gold);color:#071a10;}
+.tstep.cur .tdot{border-color:var(--gold);box-shadow:0 0 10px rgba(245,200,66,0.5);color:var(--gold);}
+.tlbl{font-size:9px;color:var(--text3);margin-top:4px;font-weight:700;text-align:center;}
+.tstep.done .tlbl,.tstep.cur .tlbl{color:var(--gold);}
+
+/* POS GRID, KDS & RIDER SUITE */
+.admin-tabs{display:flex;gap:6px;overflow-x:auto;padding:0 16px 10px;}
+.atab{flex-shrink:0;padding:8px 14px;border-radius:999px;background:var(--green-card);border:1px solid var(--border);font-size:12px;font-weight:700;color:var(--text2);box-shadow:var(--shadow);}
+.atab.on{background:linear-gradient(135deg,var(--gold),#d4a517);border-color:var(--gold);color:#071a10;}
+.kpi-g{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:0 16px 12px;}
+.kpi{background:var(--green-card);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow);border:1px solid var(--border);}
+.kpi-l{font-size:11px;color:var(--text2);font-weight:600;}
+.kpi-v{font-size:22px;font-weight:900;color:var(--gold);margin-top:3px;font-family:'Outfit',sans-serif;}
+.kpi-s{font-size:10px;color:var(--gold-light);margin-top:2px;font-weight:700;}
+
+.kdscard{margin:0 16px 12px;background:var(--green-card);border-radius:18px;overflow:hidden;box-shadow:var(--shadow);border:1px solid var(--border);}
+.kds-h{display:flex;justify-content:space-between;align-items:flex-start;padding:12px 14px;background:rgba(245,200,66,0.08);border-bottom:1px solid var(--border);gap:8px;}
+.kds-cust-bar{padding:8px 14px;background:rgba(7,26,16,0.6);border-bottom:1px solid rgba(245,200,66,0.12);font-size:11px;color:var(--text2);display:flex;flex-direction:column;gap:4px;}
+.kds-items-box{padding:10px 14px;display:flex;flex-direction:column;gap:8px;}
+.kds-item-row{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding-bottom:6px;border-bottom:1px dashed rgba(245,200,66,0.12);}
+.kds-item-row:last-child{padding-bottom:0;border-bottom:none;}
+.kds-qty-pill{background:linear-gradient(135deg,var(--gold),#d4a517);color:#071a10;font-size:11px;font-weight:900;padding:2px 7px;border-radius:7px;flex-shrink:0;}
+.kds-subitem{font-size:11px;color:var(--text2);margin-top:3px;padding-left:10px;border-left:2px solid var(--gold);}
+.kds-note-pill{display:inline-block;margin-top:4px;background:rgba(245,158,11,0.2);color:var(--gold-light);border:1px solid rgba(245,158,11,0.3);font-size:10px;font-weight:700;padding:2px 7px;border-radius:6px;}
+.kds-tot-bar{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;background:rgba(7,26,16,0.6);border-top:1px solid rgba(245,200,66,0.12);font-size:11px;font-weight:700;color:var(--text2);}
+.kds-acts{display:flex;gap:7px;padding:10px 14px;flex-wrap:wrap;border-top:1px solid var(--border);}
+
+/* POS TOUCH GRID */
+.pos-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;}
+.pos-tile{
+  background:var(--green-card);border-radius:14px;overflow:hidden;border:1.5px solid rgba(245,200,66,0.15);
+  box-shadow:var(--shadow);cursor:pointer;position:relative;display:flex;flex-direction:column;
+}
+.pos-tile.in-bill{border-color:var(--gold);background:rgba(245,200,66,0.12);}
+.pos-tile img{width:100%;height:68px;background:var(--green-mid);}
+.pos-tile-b{padding:6px 7px;flex:1;display:flex;flex-direction:column;justify-content:space-between;}
+.pos-tile-n{font-size:11px;font-weight:800;line-height:1.2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:#fff;}
+.pos-tile-p{font-size:12px;font-weight:900;color:var(--gold);margin-top:3px;font-family:'Outfit',sans-serif;}
+.pos-qty-badge{
+  position:absolute;top:4px;right:4px;background:var(--gold);color:#071a10;
+  font-size:10px;font-weight:900;padding:2px 6px;border-radius:999px;
+}
+
+.tbl-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:0 16px;}
+.tbl-card{background:var(--green-card);border:1.5px solid var(--border);border-radius:16px;padding:12px 10px;text-align:center;cursor:pointer;box-shadow:var(--shadow);}
+.tbl-card.free{border-color:var(--green-accent);background:rgba(46,139,87,0.15);}
+.tbl-card.occ{border-color:var(--gold);background:rgba(245,200,66,0.15);}
+.admin-menu-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;background:var(--green-card);margin:0 16px 8px;border-radius:14px;box-shadow:var(--shadow);border:1px solid var(--border);}
+.switch{width:42px;height:24px;border-radius:12px;background:rgba(255,255,255,0.18);position:relative;cursor:pointer;flex-shrink:0;transition:background .2s;}
+.switch.on{background:var(--gold);}
+.switch::after{content:'';position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .2s;}
+.switch.on::after{transform:translateX(18px);background:#071a10;}
+
+/* UPI APPS & QR */
+.upi-apps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:10px 0;}
+.upi-app-btn{
+  background:var(--green-card2);border:1.5px solid var(--border);border-radius:14px;padding:10px 4px;
+  text-align:center;font-size:10px;font-weight:800;color:#fff;box-shadow:var(--shadow);
+}
+.upi-app-btn span{display:block;font-size:20px;margin-bottom:4px;}
+
+/* OTP & ROLE TABS */
+.otp-g{display:flex;gap:7px;justify-content:center;margin:14px 0;}
+.otpi{width:44px;height:52px;border-radius:12px;border:1.5px solid var(--border);background:rgba(5,20,12,0.85);color:#fff;font-size:20px;font-weight:900;text-align:center;box-shadow:var(--shadow);}
+.otpi:focus{border-color:var(--gold);}
+.tpills{display:flex;background:rgba(7,26,16,0.85);border:1px solid var(--border);border-radius:14px;padding:3px;gap:3px;margin:0 16px 14px;}
+.tpill{flex:1;padding:9px 6px;border-radius:11px;font-size:11px;font-weight:800;text-align:center;color:var(--text2);cursor:pointer;}
+.tpill.on{background:linear-gradient(135deg,var(--gold),#d4a517);color:#071a10;}
+
+/* RIDER DUTY BANNER */
+.duty-card{
+  margin:0 16px 12px;border-radius:18px;padding:14px 16px;
+  display:flex;justify-content:space-between;align-items:center;gap:12px;
+  background:var(--green-card);border:1.5px solid var(--border);box-shadow:var(--shadow);
+}
+.duty-card.online{background:radial-gradient(ellipse at 50% 0%, #1e5932 0%, #0c2b18 70%);border-color:var(--gold);box-shadow:0 0 20px rgba(245,200,66,0.22);}
+
+/* MODALS */
+.mover{position:fixed;inset:0;z-index:300;background:rgba(4,14,8,0.72);backdrop-filter:blur(8px);display:flex;align-items:flex-end;opacity:0;pointer-events:none;transition:opacity .22s;}
+.mover.open{opacity:1;pointer-events:all;}
+.msheet{width:100%;background:#092113;border:1.5px solid var(--border);border-bottom:none;border-radius:28px 28px 0 0;max-height:92vh;overflow-y:auto;transform:translateY(100%);transition:transform .28s cubic-bezier(.34,1.4,.64,1);padding-bottom:calc(24px + var(--sb));box-shadow:0 -10px 40px rgba(0,0,0,0.8);}
+.mover.open .msheet{transform:none;}
+.mhandle{width:38px;height:4px;background:rgba(245,200,66,0.3);border-radius:2px;margin:12px auto 0;}
+
+.dm-top{background:rgba(7,26,16,0.9);padding:16px 18px 10px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);}
+.dm-main{display:flex;align-items:center;justify-content:space-between;padding:10px 18px 12px;gap:12px;}
+.dm-circle-img{width:142px;height:142px;border-radius:50%;border:4px solid var(--gold);box-shadow:0 12px 28px rgba(0,0,0,0.6);flex-shrink:0;background:var(--green-mid);}
+.topp-card{flex-shrink:0;width:76px;padding:10px 6px 8px;border-radius:16px;background:linear-gradient(160deg,rgba(20,62,38,.95),rgba(7,28,17,.95));text-align:center;cursor:pointer;border:1px solid rgba(245,200,66,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.04),0 6px 14px rgba(0,0,0,.28);transition:transform .15s,border-color .15s,background .15s;}
+.topp-card:active{transform:scale(.96);}
+.topp-card .tiw{position:relative;width:36px;height:36px;margin:0 auto;filter:drop-shadow(0 3px 7px rgba(0,0,0,.5));}
+.topp-card .ti{width:36px;height:36px;border-radius:50%;object-fit:cover;display:block;border:1px solid rgba(245,200,66,.35);background:var(--green-mid);}
+.topp-card .te{position:absolute;right:-3px;bottom:-3px;font-size:11px;line-height:1;background:#071a10;border:1px solid rgba(245,200,66,.45);border-radius:50%;padding:2px;box-shadow:0 2px 6px rgba(0,0,0,.6);}
+.topp-card .tk{font-size:20px;line-height:36px;filter:drop-shadow(0 3px 6px rgba(0,0,0,.45));}
+.topp-card .tl{font-size:9.5px;font-weight:800;line-height:1.25;margin-top:5px;color:#fff;min-height:24px;display:flex;align-items:center;justify-content:center;}
+.topp-card .tp{margin-top:6px;display:inline-block;padding:2px 7px;border-radius:999px;font-size:9px;font-weight:900;background:rgba(245,200,66,.16);color:var(--gold);border:1px solid rgba(245,200,66,.25);}
+.topp-card .tp.free{background:rgba(255,255,255,.06);color:var(--text2);border-color:rgba(255,255,255,.08);}
+.topp-card.on{background:linear-gradient(145deg,var(--gold),#d4a517);color:#071a10;border-color:#ffe08a;box-shadow:0 8px 20px rgba(245,200,66,.35),inset 0 1px 0 rgba(255,255,255,.45);}
+.topp-card.on .tl,.topp-card.on .tp{color:#071a10;}
+.topp-card.on .tp{background:rgba(7,26,16,.16);border-color:rgba(7,26,16,.2);}
+
+#tst{position:fixed;top:calc(14px + var(--sh));left:16px;right:16px;z-index:999;display:flex;flex-direction:column;gap:8px;pointer-events:none;}
+.tk{background:#0c2b18;color:#fff;border-radius:14px;padding:12px 16px;font-size:12px;font-weight:800;border:1px solid var(--border);box-shadow:0 10px 30px rgba(0,0,0,0.6);animation:tIn .25s ease,tOut .25s ease 2.6s forwards;}
+.tk.ok{background:linear-gradient(135deg,#0c361e,#154b29);border-color:var(--gold);color:var(--gold-light);}
+.tk.er{background:#3b1111;border-color:var(--red);color:#fff;}
+@keyframes tIn{from{opacity:0;transform:translateY(-14px)}to{opacity:1;transform:none}}
+@keyframes tOut{to{opacity:0;transform:translateY(-14px)}}
+
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:44px 24px;color:var(--text3);text-align:center;}
+.ske{background:linear-gradient(90deg,rgba(255,255,255,0.03) 25%,rgba(255,255,255,0.08) 50%,rgba(255,255,255,0.03) 75%);background-size:200% 100%;animation:shim 1.3s infinite;}
+@keyframes shim{0%{background-position:200% 0}100%{background-position:-200% 0}}
+.sbadge{display:inline-flex;padding:3px 9px;border-radius:999px;font-size:10px;font-weight:900;text-transform:uppercase;letter-spacing:0.4px;}
+.s-active,.s-pending{background:rgba(245,158,11,0.2);color:var(--gold);border:1px solid rgba(245,158,11,0.3);}
+.s-preparing{background:rgba(59,130,246,0.2);color:#93c5fd;border:1px solid rgba(59,130,246,0.3);}
+.s-ready,.s-completed,.s-delivered,.s-served{background:rgba(46,139,87,0.25);color:var(--gold-light);border:1px solid rgba(245,200,66,0.3);}
+.s-cancelled,.s-voided{background:rgba(239,68,68,0.2);color:#fca5a5;border:1px solid rgba(239,68,68,0.3);}
+
+/* OFFICIAL OFFER LETTER STYLES */
+.letter-box{
+  background:#fff;color:#1a241a;border-radius:18px;padding:22px 18px;
+  font-family:'Plus Jakarta Sans',sans-serif;line-height:1.55;font-size:12px;
+  box-shadow:0 12px 30px rgba(0,0,0,0.4);border:2px solid var(--gold);
+  margin-bottom:14px;
+}
+.letter-hdr{
+  display:flex;justify-content:space-between;align-items:center;padding-bottom:12px;
+  border-bottom:2px solid #071a10;margin-bottom:12px;
+}
+.letter-title{font-family:'Playfair Display',serif;font-size:18px;font-weight:900;color:#071a10;letter-spacing:0.5px;}
+.letter-sec{margin:10px 0;padding:8px 10px;background:#f5f9f6;border-radius:10px;border-left:3px solid #2e8b57;}
+.letter-sign{display:flex;justify-content:space-between;align-items:flex-end;margin-top:20px;padding-top:10px;border-top:1px dashed #94a394;}
+
+/* THERMAL BILL SLIP & KOT VIEWER */
+.thermal-slip-paper{
+  background:#fff;color:#111827;border-radius:14px;padding:16px 14px;
+  font-family:'Courier New',Courier,monospace;font-size:12px;line-height:1.45;
+  box-shadow:0 12px 30px rgba(0,0,0,0.45);border:2px solid var(--gold);margin-bottom:12px;
+}
+.ts-hdr{text-align:center;border-bottom:1.5px dashed #111;padding-bottom:8px;margin-bottom:8px;}
+.ts-meta{background:#f8fafc;border:1px solid #cbd5e1;border-radius:6px;padding:7px 9px;font-size:11px;margin-bottom:8px;}
+.ts-tbl{width:100%;border-collapse:collapse;margin-bottom:8px;}
+.ts-tbl th{text-align:left;border-bottom:1.5px solid #111;padding:4px 0;font-size:11px;}
+.ts-tbl td{padding:5px 0;border-bottom:1px dotted #cbd5e1;vertical-align:top;font-size:11.5px;}
+.ts-tot{border-top:1.5px solid #111;padding-top:6px;font-size:12px;}
+.ts-row{display:flex;justify-content:space-between;margin-bottom:2px;}
+.ts-qr{margin-top:10px;padding:8px;border:1.5px dashed #111;border-radius:8px;background:#fafafa;text-align:center;}
+@media print{
+  body>*:not(.mover.open){display:none!important;}
+  .mover.open{position:static;background:#fff;padding:0;backdrop-filter:none;}
+  .mover.open .msheet{box-shadow:none;border:none;max-height:none;background:#fff;transform:none;}
+  .mover.open .mhandle,.mover.open .no-print{display:none!important;}
+}
+  /* ═══════════ PREMIUM UI/UX ENHANCEMENT LAYER (visual only) ═══════════ */
+  :root{
+    --grad-gold:linear-gradient(135deg, var(--gold) 0%, #ffe58f 50%, var(--gold-dark) 100%);
+    --r-lg:18px;
+  }
+  #app{
+    background:
+      radial-gradient(1000px 620px at 85% -8%, rgba(46,139,87,0.22), transparent 60%),
+      radial-gradient(820px 620px at -12% 38%, rgba(245,200,66,0.08), transparent 55%),
+      radial-gradient(900px 700px at 50% 112%, rgba(46,139,87,0.16), transparent 60%),
+      linear-gradient(180deg, #071a10 0%, #0a2415 100%);
+  }
+  #topbar{
+    background:linear-gradient(180deg, rgba(7,26,16,0.95), rgba(12,38,22,0.88));
+    border-bottom:1px solid rgba(245,200,66,0.38);
+    box-shadow:0 12px 32px rgba(0,0,0,0.5), 0 0 26px rgba(245,200,66,0.07);
+  }
+  .avatar-btn{
+    box-shadow:0 0 0 2px rgba(245,200,66,0.35), 0 8px 20px rgba(0,0,0,0.5);
+  }
+  .bag-btn{
+    background:linear-gradient(160deg, rgba(17,54,32,0.95), rgba(7,26,16,0.95));
+    border:1px solid rgba(245,200,66,0.35);
+    box-shadow:0 8px 22px rgba(0,0,0,0.5), 0 0 18px rgba(245,200,66,0.12);
+  }
+  .bag-btn:active{ transform:scale(0.92); }
+  .srch-box{ border-radius:999px; }
+  .fchip{ border-radius:999px; }
+  .fchip.on{ box-shadow:0 6px 18px rgba(245,200,66,0.25); }
+  .hero-card{
+    border-radius:26px;
+    border:1px solid rgba(245,200,66,0.35);
+    box-shadow:0 18px 44px rgba(0,0,0,0.6), 0 0 34px rgba(245,200,66,0.12);
+  }
+  .hero-wrap{ perspective:1200px; }
+  .hero-card{ transition:transform 0.35s cubic-bezier(0.2,0.8,0.2,1), box-shadow 0.35s ease; }
+  .hero-card:active{ transform:scale(0.985); }
+  .hero-img{ transition:transform 0.7s cubic-bezier(0.2,0.8,0.2,1); }
+  .hero-wrap:active .hero-img{ transform:scale(1.05); }
+  .hero-track-btn{ border-radius:999px; letter-spacing:0.4px; text-transform:uppercase; font-size:11px; }
+  .sh h2{ font-family:'Playfair Display',serif; letter-spacing:0.2px; }
+  .cat-item{ transition:transform 0.18s ease, filter 0.18s ease; }
+  .cat-item:active .cat-round{ transform:scale(0.94); }
+  .cat-item:not(.on) .cat-round{ filter:saturate(0.82) brightness(0.9); }
+  .cat-item:not(.on):hover .cat-round{ transform:translateY(-3px); }
+  .cat-round{ transition:transform 0.18s ease, box-shadow 0.25s ease, border-color 0.25s ease, background 0.3s ease; }
+  .cat-item.on .cat-round{ box-shadow:0 10px 26px rgba(0,0,0,0.5), 0 0 22px rgba(245,200,66,0.45); }
+  .cat-round-ico{ background:radial-gradient(circle at 32% 25%, rgba(245,200,66,0.34), rgba(13,38,22,0.55) 72%); border:1px solid rgba(245,200,66,0.45); }
+  .cat-3d-img{ filter:drop-shadow(0 6px 10px rgba(0,0,0,0.55)) drop-shadow(0 0 8px rgba(245,200,66,0.18)); }
+  .cat-lbl{ font-weight:800; color:var(--text); }
+  .cat-item.on .cat-lbl{ color:var(--gold); }
+  #nav{
+    background:linear-gradient(180deg, rgba(10,38,22,0.94), rgba(7,26,16,0.97));
+    border-top:1px solid rgba(245,200,66,0.28);
+    box-shadow:0 -8px 30px rgba(0,0,0,0.55);
+  }
+  .ni .ico{ transition:transform 0.2s ease, background 0.25s ease, box-shadow 0.25s ease, color 0.2s; }
+  .ni.on .ico{ transform:translateY(-12px) scale(1.06); }
+  .btn{ border-radius:16px; font-weight:800; letter-spacing:0.2px; box-shadow:0 8px 22px rgba(0,0,0,0.35); }
+  .btn.primary{ box-shadow:0 10px 26px rgba(245,200,66,0.32); }
+  .btn.sm{ border-radius:12px; }
+  .inp{ border-radius:16px; }
+  .ci{ border-radius:20px; transition:transform 0.2s ease, border-color 0.2s ease, box-shadow 0.25s ease; }
+  .ci:active{ transform:scale(0.99); }
+  .ocard{ border-radius:22px; }
+  .csumm{ border-radius:22px; }
+  .kpi{ border-radius:18px; }
+  .kdscard{ border-radius:20px; }
+  .pos-tile{ border-radius:16px; transition:transform 0.15s ease; }
+  .pos-tile:active{ transform:scale(0.96); }
+  .empty{ border-radius:22px; background:var(--green-card); border:1px dashed rgba(245,200,66,0.3); }
+  .page{ transition:opacity 0.25s ease, transform 0.25s ease; }
+  ::selection{ background:rgba(245,200,66,0.35); }
+  ::-webkit-scrollbar{ width:0; height:0; }
+/* ═══ PREMIUM ADD-ONS v16: NOTIFICATIONS · ADDRESSES · OFFERS · TRACKING · ONBOARDING ═══ */
+.bell-btn .bag-dot{background:var(--gold);}
+.bag-dot.pulse{animation:notifPop 1.8s ease-in-out infinite;}
+@keyframes notifPop{0%,100%{box-shadow:0 0 0 0 rgba(245,200,66,.5);}50%{box-shadow:0 0 0 5px rgba(245,200,66,0);}}
+
+.notif-item{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:14px;background:var(--green-card);border:1px solid var(--border);margin-bottom:8px;}
+.notif-item.unread{background:linear-gradient(135deg,rgba(245,200,66,.12),rgba(245,200,66,.04));border-color:rgba(245,200,66,.45);}
+.notif-ico{width:36px;height:36px;border-radius:50%;background:rgba(245,200,66,.12);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;}
+.notif-t{font-size:13px;font-weight:900;color:#fff;}
+.notif-b{font-size:11px;color:var(--text2);margin-top:2px;line-height:1.45;}
+.notif-time{font-size:9px;font-weight:800;color:var(--gold);margin-top:5px;letter-spacing:.4px;text-transform:uppercase;}
+.notif-new{width:8px;height:8px;border-radius:50%;background:var(--gold);box-shadow:0 0 8px rgba(245,200,66,.8);flex-shrink:0;margin-top:5px;}
+
+.addr-card{display:flex;gap:10px;align-items:center;padding:12px;border-radius:14px;background:var(--green-card);border:1px solid var(--border);margin-bottom:8px;}
+.addr-card.def{border-color:var(--gold);background:rgba(245,200,66,.08);}
+.addr-badge{width:36px;height:36px;border-radius:50%;background:rgba(245,200,66,.12);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0;}
+.addr-title{font-size:13px;font-weight:900;color:#fff;display:flex;align-items:center;gap:6px;}
+.addr-def{font-size:8px;font-weight:900;letter-spacing:.5px;background:var(--gold);color:#071a10;padding:2px 6px;border-radius:999px;}
+.addr-line{font-size:11px;color:var(--text2);margin-top:2px;line-height:1.4;}
+.addr-meta{font-size:10px;color:var(--gold-light);margin-top:2px;}
+.addr-acts{display:flex;flex-direction:column;gap:4px;}
+.addr-acts button{font-size:12px;width:26px;height:26px;border-radius:8px;background:rgba(245,200,66,.1);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;}
+select.inp option{background:#092113;color:#fff;}
+
+.offer-strip{display:flex;gap:12px;overflow-x:auto;padding:2px 16px 12px;scroll-snap-type:x mandatory;scrollbar-width:none;-webkit-overflow-scrolling:touch;}
+.offer-strip::-webkit-scrollbar{display:none;}
+.offer-card{position:relative;flex:0 0 76%;max-width:300px;min-width:238px;min-height:154px;display:flex;flex-direction:column;gap:7px;padding:14px;border-radius:20px;background:linear-gradient(145deg,rgba(245,200,66,.17),rgba(12,38,22,.96) 62%);border:1.5px solid rgba(245,200,66,.42);box-shadow:var(--shadow);cursor:pointer;overflow:hidden;scroll-snap-align:start;text-align:left;font-family:inherit;color:inherit;appearance:none;transition:transform .16s ease,border-color .2s ease;}
+.offer-card:active{transform:scale(.975);}
+.offer-card::after{content:'';position:absolute;right:-26px;top:-26px;width:86px;height:86px;border-radius:50%;background:radial-gradient(circle,rgba(245,200,66,.22),transparent 65%);pointer-events:none;}
+.offer-card.green{background:linear-gradient(145deg,rgba(46,139,87,.3),rgba(12,38,22,.96) 62%);border-color:rgba(70,154,66,.55);}
+.offer-card.amber{background:linear-gradient(145deg,rgba(245,158,11,.24),rgba(12,38,22,.96) 62%);border-color:rgba(245,158,11,.5);}
+.offer-card.festival{background:linear-gradient(145deg,rgba(245,200,66,.24),rgba(46,139,87,.2) 55%,rgba(12,38,22,.96));border-color:var(--gold);}
+.offer-top{display:flex;align-items:center;gap:8px;min-width:0;position:relative;z-index:1;}
+.offer-ico{width:34px;height:34px;border-radius:11px;background:rgba(7,26,16,.6);border:1px solid rgba(245,200,66,.35);display:flex;align-items:center;justify-content:center;font-size:17px;flex-shrink:0;}
+.offer-eyebrow{flex:1;min-width:0;font-size:8.5px;font-weight:900;letter-spacing:1.1px;text-transform:uppercase;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.offer-best{font-size:8px;font-weight:900;letter-spacing:.8px;background:var(--gold);color:#071a10;padding:3px 7px;border-radius:999px;flex-shrink:0;box-shadow:0 2px 8px rgba(245,200,66,.35);}
+.offer-best.live{background:rgba(46,139,87,.9);color:#eafff2;border:1px solid rgba(127,212,160,.6);box-shadow:none;}
+.offer-title{display:block;font-size:23px;font-weight:900;color:var(--gold-light);line-height:1.05;font-family:'Outfit',sans-serif;letter-spacing:-.2px;position:relative;z-index:1;}
+.offer-sub{display:-webkit-box;font-size:10.5px;color:var(--text2);line-height:1.45;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:30px;position:relative;z-index:1;}
+.offer-foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative;z-index:1;}
+.offer-code{font-size:9.5px;font-weight:900;letter-spacing:.7px;color:#071a10;background:var(--gold);padding:5px 8px;border-radius:8px;flex-shrink:0;border:1px dashed rgba(7,26,16,.45);}
+.offer-apply{font-size:10.5px;font-weight:900;color:var(--gold);display:flex;align-items:center;gap:4px;white-space:nowrap;}
+.offer-apply b{font-size:13px;line-height:1;}
+.offer-sheet-list{display:flex;flex-direction:column;gap:9px;}
+.offer-sheet-list .offer-card{flex:none;width:100%;max-width:none;min-width:0;min-height:0;scroll-snap-align:none;}
+.offer-sheet-list .offer-title{font-size:20px;}
+.offer-sheet-list .offer-sub{-webkit-line-clamp:3;min-height:0;}
+
+/* Premium order tracking */
+.trk-head{display:flex;justify-content:space-between;align-items:center;padding:12px 14px 0;font-size:10px;font-weight:900;letter-spacing:.4px;text-transform:uppercase;color:var(--gold-light);}
+.trk-eta{background:rgba(245,200,66,.12);border:1px solid var(--border);color:var(--gold);padding:3px 8px;border-radius:999px;font-size:9px;letter-spacing:.3px;}
+.trk{margin:8px 12px 10px;padding:16px 8px 12px;border-radius:16px;background:linear-gradient(180deg,rgba(245,200,66,.07),rgba(7,26,16,.35));border:1px solid rgba(245,200,66,.16);}
+.tstep::after{top:15px;height:3px;border-radius:2px;background:rgba(245,200,66,.14);}
+.tstep.done::after{background:linear-gradient(90deg,var(--gold),#2e8b57);}
+.tdot{width:30px;height:30px;font-size:13px;border-width:2px;background:#0a2314;border-color:rgba(245,200,66,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.06);}
+.tstep.done .tdot{background:linear-gradient(135deg,var(--gold),#d4a517);color:#071a10;box-shadow:0 4px 12px rgba(245,200,66,.35);}
+.tstep.cur .tdot{border-color:var(--gold);color:var(--gold);background:rgba(245,200,66,.12);animation:stepPulse 2s ease-in-out infinite;}
+@keyframes stepPulse{0%,100%{box-shadow:0 0 0 0 rgba(245,200,66,.45),0 0 12px rgba(245,200,66,.35);}50%{box-shadow:0 0 0 5px rgba(245,200,66,0),0 0 18px rgba(245,200,66,.2);}}
+.tlbl{font-size:9px;letter-spacing:.2px;margin-top:6px;}
+.tstep.cur .tlbl{font-weight:900;text-shadow:0 0 10px rgba(245,200,66,.35);}
+.ord-rider-card{margin:0 12px 10px;padding:11px 12px;background:linear-gradient(135deg,rgba(245,200,66,.1),rgba(46,139,87,.06));border:1px solid rgba(245,200,66,.22);border-radius:16px;}
+.ord-rider-top{display:flex;align-items:center;gap:10px;}
+.ord-rider-ava{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:18px;background:rgba(245,200,66,.14);border:1px solid rgba(245,200,66,.3);flex-shrink:0;}
+.ord-rider-name{font-size:12.5px;font-weight:900;color:var(--gold-light);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ord-rider-sub{font-size:10px;color:var(--text2);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ord-rider-eta{font-size:10px;font-weight:900;color:var(--gold);text-align:right;flex-shrink:0;line-height:1.35;}
+.ord-rider-acts{display:flex;gap:7px;margin-top:9px;}
+.ord-rider-acts .btn{font-size:11px;padding:8px 10px;}
+
+/* First-run onboarding */
+#onb{position:fixed;inset:0;z-index:900;background:radial-gradient(ellipse at 50% 20%,#184e2c 0%,#071a10 55%,#030d07 100%);display:flex;align-items:center;justify-content:center;padding:26px;opacity:0;pointer-events:none;transition:opacity .4s ease;}
+#onb.show{opacity:1;pointer-events:auto;}
+.onb-card{position:relative;width:100%;max-width:340px;text-align:center;padding:34px 24px 24px;border-radius:28px;background:rgba(9,33,19,.82);border:1.5px solid rgba(245,200,66,.35);box-shadow:0 24px 60px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.05);backdrop-filter:blur(16px);transform:translateY(16px) scale(.97);transition:transform .45s cubic-bezier(.34,1.4,.64,1);}
+#onb.show .onb-card{transform:none;}
+.onb-skip{position:absolute;top:14px;right:16px;font-size:11px;font-weight:800;color:var(--gold);letter-spacing:.4px;}
+.onb-emoji{width:92px;height:92px;margin:6px auto 18px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:44px;background:radial-gradient(circle at 35% 30%,rgba(245,200,66,.28),rgba(12,38,22,.9));border:2px solid var(--gold);box-shadow:0 0 30px rgba(245,200,66,.28),inset 0 0 20px rgba(245,200,66,.08);}
+.onb-kicker{font-size:9px;font-weight:900;letter-spacing:2px;color:var(--gold);margin-bottom:6px;}
+.onb-title{font-family:'Playfair Display',serif;font-size:26px;font-weight:900;color:var(--gold-light);line-height:1.15;margin-bottom:10px;}
+.onb-desc{font-size:12px;color:var(--text2);line-height:1.6;min-height:58px;}
+.onb-dots{display:flex;justify-content:center;gap:6px;margin:16px 0 18px;}
+.onb-dot{width:7px;height:7px;border-radius:999px;background:rgba(245,200,66,.25);transition:all .25s;}
+.onb-dot.on{width:22px;background:var(--gold);box-shadow:0 0 10px rgba(245,200,66,.6);}
+@media (prefers-reduced-motion: reduce){.bag-dot.pulse,.tstep.cur .tdot{animation:none;}}
+
+/* Live order map */
+.omap-wrap{position:relative;margin:10px 16px 10px;border-radius:20px;overflow:hidden;border:1.5px solid var(--border);height:300px;background:#071a10;box-shadow:inset 0 0 40px rgba(0,0,0,.6);}
+#omap{position:absolute;inset:0;z-index:1;}
+#omap .leaflet-container{background:#071a10;font-family:'Outfit',sans-serif;}
+.leaflet-control-attribution{background:rgba(7,26,16,.82)!important;color:#8fa99a!important;font-size:8px!important;padding:2px 6px!important;border-radius:8px 0 0 0;}
+.leaflet-control-attribution a{color:var(--gold)!important;}
+.leaflet-control-zoom{border:none!important;box-shadow:0 4px 16px rgba(0,0,0,.45)!important;}
+.leaflet-control-zoom a{background:#0a2314!important;color:var(--gold)!important;border-color:var(--border)!important;}
+.omap-pin{display:flex;align-items:center;justify-content:center;width:38px;height:38px;border-radius:50%;font-size:18px;background:#0a2314;border:2px solid var(--gold);box-shadow:0 6px 18px rgba(0,0,0,.55),0 0 0 4px rgba(245,200,66,.12);}
+.omap-pin.home{border-color:#7fd4a0;box-shadow:0 6px 18px rgba(0,0,0,.55),0 0 0 4px rgba(127,212,160,.14);}
+.omap-pin.rider{background:linear-gradient(135deg,var(--gold),#d4a517);color:#071a10;animation:riderPinPulse 2.2s ease-in-out infinite;}
+@keyframes riderPinPulse{0%,100%{box-shadow:0 6px 18px rgba(0,0,0,.55),0 0 0 4px rgba(245,200,66,.18);}50%{box-shadow:0 6px 18px rgba(0,0,0,.55),0 0 0 11px rgba(245,200,66,0);}}
+.omap-eta{position:absolute;top:10px;right:10px;z-index:500;background:rgba(7,26,16,.88);backdrop-filter:blur(8px);border:1px solid rgba(245,200,66,.4);border-radius:999px;padding:5px 11px;font-size:10px;font-weight:900;color:var(--gold);letter-spacing:.3px;box-shadow:0 4px 14px rgba(0,0,0,.5);}
+.omap-loading{position:absolute;inset:0;z-index:400;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;background:radial-gradient(ellipse at 50% 40%,#0d2c1a,#071a10 70%);color:var(--gold-light);font-size:11px;font-weight:700;letter-spacing:.4px;}
+.omap-spin{width:26px;height:26px;border-radius:50%;border:2.5px solid rgba(245,200,66,.2);border-top-color:var(--gold);animation:omapSpin .8s linear infinite;}
+@keyframes omapSpin{to{transform:rotate(360deg);}}
+.omap-info{margin:0 16px 10px;padding:11px 13px;border-radius:16px;background:var(--green-card);border:1px solid var(--border);}
+.omap-stats{display:flex;gap:8px;text-align:center;}
+.omap-stats>div{flex:1;min-width:0;padding:6px 4px;border-radius:11px;background:rgba(245,200,66,.07);border:1px solid rgba(245,200,66,.12);}
+.omap-stats b{display:block;font-size:13px;font-weight:900;color:var(--gold);font-family:'Outfit',sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.omap-stats span{display:block;font-size:8px;font-weight:800;letter-spacing:.7px;text-transform:uppercase;color:var(--text2);margin-top:1px;}
+.omap-rider{display:flex;align-items:center;gap:8px;margin-top:9px;padding-top:9px;border-top:1px solid var(--border);font-size:11px;color:var(--text);font-weight:700;}
+.omap-rider .dot{width:7px;height:7px;border-radius:50%;background:#7fd4a0;box-shadow:0 0 8px #7fd4a0;flex-shrink:0;}
+.omap-rider .dot.off{background:var(--text3);box-shadow:none;}
+.omap-fallback{position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;padding:10px;}
+.omap-fallback svg{width:100%;height:100%;}
+.omap-fallback .fb-note{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);font-size:9px;font-weight:800;letter-spacing:.4px;color:var(--text2);background:rgba(7,26,16,.8);padding:3px 9px;border-radius:999px;border:1px solid var(--border);white-space:nowrap;}
+
+/* Advanced filters */
+#adv-chip.on{background:linear-gradient(135deg,rgba(245,200,66,.28),rgba(46,139,87,.32));border-color:var(--gold);color:var(--gold-light);}
+#adv-cnt{display:none;min-width:15px;height:15px;border-radius:999px;background:var(--gold);color:#071a10;font-size:9px;font-weight:900;align-items:center;justify-content:center;padding:0 4px;}
+#adv-chip.has #adv-cnt{display:inline-flex;}
+.fsheet-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:16px 16px 10px;}
+.fsheet-title{font-size:18px;font-weight:900;color:var(--gold);}
+.fsheet-sub{font-size:11px;color:var(--text2);margin-top:2px;}
+.fsheet-body{padding:0 16px 12px;}
+.fgroup{margin-bottom:16px;}
+.fgroup-lbl{font-size:10px;font-weight:900;letter-spacing:1px;text-transform:uppercase;color:var(--gold-light);margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;}
+.fgroup-lbl span{font-size:9px;letter-spacing:.2px;text-transform:none;color:var(--text2);font-weight:700;}
+.fopts{display:flex;flex-wrap:wrap;gap:7px;}
+.fopt{padding:8px 12px;border-radius:12px;background:var(--green-card);border:1px solid var(--border);font-size:11px;font-weight:800;color:var(--text2);}
+.fopt.on{background:linear-gradient(135deg,rgba(245,200,66,.3),rgba(46,139,87,.3));border-color:var(--gold);color:var(--gold-light);box-shadow:0 3px 10px rgba(245,200,66,.18);}
+.frange-vals{display:flex;justify-content:space-between;align-items:center;background:rgba(245,200,66,.07);border:1px solid var(--border);border-radius:12px;padding:8px 12px;margin-bottom:6px;}
+.frange-vals b{font-size:14px;font-weight:900;color:var(--gold);font-family:'Outfit',sans-serif;}
+.frange-vals span{font-size:9px;font-weight:800;letter-spacing:.8px;color:var(--text2);text-transform:uppercase;}
+.frange input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:5px;border-radius:3px;background:rgba(245,200,66,.18);outline:none;margin:7px 0;}
+.frange input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:21px;height:21px;border-radius:50%;background:linear-gradient(135deg,#f5c842,#d4a517);border:2px solid #071a10;box-shadow:0 0 0 4px rgba(245,200,66,.18),0 3px 8px rgba(0,0,0,.5);cursor:pointer;}
+.frange input[type=range]::-moz-range-thumb{width:19px;height:19px;border-radius:50%;background:#f5c842;border:2px solid #071a10;box-shadow:0 0 0 4px rgba(245,200,66,.18);cursor:pointer;}
+.fsheet-foot{display:flex;gap:9px;padding:10px 16px calc(18px + var(--sb));border-top:1px solid var(--border);background:rgba(9,33,19,.96);position:sticky;bottom:0;}
+
+/* Orders segmented tabs */
+.ord-tabs{display:flex;gap:5px;margin:0 16px 10px;padding:5px;background:var(--green-card);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow);}
+.ord-tab{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 6px;border-radius:12px;font-size:11px;font-weight:900;color:var(--text2);letter-spacing:.2px;transition:all .2s ease;}
+.ord-tab b{font-size:9px;font-weight:900;min-width:18px;height:18px;border-radius:999px;background:rgba(245,200,66,.12);color:var(--gold);display:inline-flex;align-items:center;justify-content:center;padding:0 5px;}
+.ord-tab.on{background:linear-gradient(135deg,var(--gold),#d4a517);color:#071a10;box-shadow:0 5px 14px rgba(245,200,66,.28);}
+.ord-tab.on b{background:rgba(7,26,16,.18);color:#071a10;}
+
+/* Offline banner */
+#net-banner{display:none;align-items:center;justify-content:center;gap:6px;padding:6px 12px;font-size:10px;font-weight:800;letter-spacing:.3px;background:rgba(245,158,11,.14);border-bottom:1px solid rgba(245,158,11,.35);color:#ffd27a;flex-shrink:0;}
+#net-banner.on{display:flex;}
+
+/* Customer login / registration */
+.auth-screen{position:fixed;inset:0;z-index:950;display:none;align-items:center;justify-content:center;padding:20px 16px calc(20px + var(--sb));background:radial-gradient(ellipse at 50% 12%,#184e2c 0%,#071a10 55%,#030d07 100%);overflow-y:auto;}
+.auth-screen.show{display:flex;}
+.auth-card{width:100%;max-width:390px;max-height:94vh;overflow-y:auto;position:relative;border-radius:26px;padding:24px 20px 20px;background:linear-gradient(160deg,rgba(12,38,22,.98),rgba(7,26,16,.99));border:1.5px solid rgba(245,200,66,.35);box-shadow:0 24px 70px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.05);animation:authIn .35s cubic-bezier(.34,1.4,.64,1);}
+@keyframes authIn{from{opacity:0;transform:translateY(18px) scale(.97);}to{opacity:1;transform:none;}}
+.auth-brand{text-align:center;margin-bottom:16px;}
+.auth-logo{width:64px;height:64px;margin:0 auto 10px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:30px;background:radial-gradient(circle at 35% 30%,rgba(245,200,66,.3),rgba(12,38,22,.95));border:2px solid var(--gold);box-shadow:0 0 26px rgba(245,200,66,.22);}
+.auth-kicker{font-size:9px;font-weight:900;letter-spacing:2.4px;color:var(--gold);margin-bottom:4px;}
+.auth-title{font-family:'Playfair Display',serif;font-size:23px;font-weight:900;color:var(--gold-light);line-height:1.15;}
+.auth-sub{font-size:11px;color:var(--text2);line-height:1.5;margin-top:6px;}
+.auth-tabs{display:flex;gap:5px;padding:4px;border-radius:14px;background:rgba(7,26,16,.65);border:1px solid var(--border);margin-bottom:14px;}
+.auth-tab{flex:1;padding:9px 6px;border-radius:11px;font-size:11px;font-weight:900;letter-spacing:.2px;color:var(--text2);transition:all .2s ease;}
+.auth-tab.on{background:linear-gradient(135deg,var(--gold),#d4a517);color:#071a10;box-shadow:0 4px 12px rgba(245,200,66,.28);}
+.auth-pane{display:none;}
+.auth-pane.on{display:block;}
+.auth-input{margin-bottom:9px;}
+.auth-submit{margin-top:6px;}
+.auth-switch{text-align:center;font-size:11px;color:var(--text2);margin-top:10px;}
+.auth-switch b{color:var(--gold);font-weight:800;cursor:pointer;}
+.auth-err{display:none;margin-bottom:10px;padding:9px 11px;border-radius:11px;background:rgba(239,68,68,.12);border:1px solid rgba(239,68,68,.4);color:#fca5a5;font-size:11px;font-weight:700;line-height:1.45;}
+.auth-err.show{display:block;}
+.auth-divider{display:flex;align-items:center;gap:10px;margin:14px 0 10px;color:var(--text3);font-size:10px;font-weight:800;letter-spacing:1px;text-transform:uppercase;}
+.auth-divider::before,.auth-divider::after{content:'';flex:1;height:1px;background:var(--border);}
+.auth-note{font-size:9.5px;line-height:1.5;color:var(--text3);text-align:center;margin-top:10px;}
+.auth-badge{display:inline-flex;align-items:center;gap:4px;font-size:9px;font-weight:900;letter-spacing:.3px;color:#4ade80;background:rgba(74,222,128,.1);border:1px solid rgba(74,222,128,.3);padding:2px 7px;border-radius:999px;}
+
+</style>
+  <link rel="preload" as="image" href="/images/img_pizza.jpg" fetchpriority="high">
+  <link rel="preload" as="image" href="/images/img_coffee.jpg" fetchpriority="high">
+  <link rel="preload" as="image" href="/images/img_tea.jpg" fetchpriority="high">
+  <link rel="preload" as="image" href="/images/img_burgers.jpg" fetchpriority="high">
+  <link rel="preload" as="image" href="/images/img_shakes.jpg" fetchpriority="high">
+  <link rel="preload" as="image" href="/images/img_sweets.jpg" fetchpriority="high">
+  <link rel="preload" as="image" href="/images/img_pasta.jpg" fetchpriority="high">
+  <link rel="preload" as="image" href="/images/img_maggi.jpg" fetchpriority="high">
+</head>
+<body>
+<div id="app-loader" style="position:fixed;inset:0;z-index:945;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 12%,#184e2c 0%,#071a10 55%,#030d07 100%);transition:opacity .35s ease;overflow:hidden;">
+  <div style="text-align:center;padding:20px;width:100%;max-width:360px;">
+    <div style="font-size:20px;font-weight:900;color:var(--gold);letter-spacing:.6px;margin-bottom:18px;">Townside Cafe</div>
+    <div class="loader-stage" style="position:relative;width:132px;height:132px;margin:0 auto 16px;background:#071a10;border-radius:50%;overflow:hidden;">
+      <img class="loader-slide" decoding="sync" fetchpriority="high" src="/images/img_pizza.jpg" alt="" style="animation-delay:0s">
+      <img class="loader-slide" decoding="sync" fetchpriority="high" src="/images/img_coffee.jpg" alt="" style="animation-delay:.2s">
+      <img class="loader-slide" decoding="sync" fetchpriority="high" src="/images/img_tea.jpg" alt="" style="animation-delay:.4s">
+      <img class="loader-slide" decoding="sync" fetchpriority="high" src="/images/img_burgers.jpg" alt="" style="animation-delay:.6s">
+      <img class="loader-slide" decoding="sync" fetchpriority="high" src="/images/img_shakes.jpg" alt="" style="animation-delay:.8s">
+      <img class="loader-slide" decoding="sync" fetchpriority="high" src="/images/img_sweets.jpg" alt="" style="animation-delay:1.0s">
+      <img class="loader-slide" decoding="sync" fetchpriority="high" src="/images/img_pasta.jpg" alt="" style="animation-delay:1.2s">
+      <img class="loader-slide" decoding="sync" fetchpriority="high" src="/images/img_maggi.jpg" alt="" style="animation-delay:1.4s">
+    </div>
+    <div style="width:42px;height:42px;margin:0 auto 14px;border:3px solid rgba(245,200,66,.18);border-top-color:var(--gold);border-radius:50%;animation:ts-spin .9s linear infinite;"></div>
+    <div style="font-size:11px;color:var(--text2);font-weight:700;">Loading menu & offers…</div>
+    <div class="loader-strip" style="margin-top:18px;">
+      <div class="loader-track">
+        <img decoding="sync" fetchpriority="high" src="/images/img_pizza.jpg" alt=""><img decoding="sync" fetchpriority="high" src="/images/img_coffee.jpg" alt=""><img decoding="sync" fetchpriority="high" src="/images/img_tea.jpg" alt=""><img decoding="sync" fetchpriority="high" src="/images/img_burgers.jpg" alt=""><img decoding="sync" fetchpriority="high" src="/images/img_shakes.jpg" alt=""><img decoding="sync" fetchpriority="high" src="/images/img_sweets.jpg" alt=""><img decoding="sync" fetchpriority="high" src="/images/img_pasta.jpg" alt=""><img decoding="sync" fetchpriority="high" src="/images/img_maggi.jpg" alt="">
+        <img src="/images/img_pizza.jpg" alt=""><img src="/images/img_coffee.jpg" alt=""><img src="/images/img_tea.jpg" alt=""><img src="/images/img_burgers.jpg" alt=""><img src="/images/img_shakes.jpg" alt=""><img src="/images/img_sweets.jpg" alt=""><img src="/images/img_pasta.jpg" alt=""><img src="/images/img_maggi.jpg" alt="">
+      </div>
+    </div>
+  </div>
+</div>
+<style>
+@keyframes ts-spin{to{transform:rotate(360deg)}}
+@keyframes loaderSlide{0%{opacity:0}6%{opacity:1}12.5%{opacity:1}18%{opacity:0}100%{opacity:0}}
+.loader-slide{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%;border:2px solid var(--gold);opacity:0;animation:loaderSlide 1.6s ease-in-out infinite;box-shadow:0 8px 24px rgba(0,0,0,.45);}
+@keyframes loaderMarquee{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+.loader-strip{overflow:hidden;width:100%;}
+.loader-track{display:flex;gap:10px;width:max-content;animation:loaderMarquee 7s linear infinite;}
+.loader-track img{width:54px;height:54px;object-fit:cover;border-radius:50%;border:1px solid var(--border);flex-shrink:0;}
+</style>
+
+<div id="app">
+  <!-- OFFLINE BANNER -->
+  <div id="net-banner">⚠️ Offline — saved data dikha rahe hain. Internet aate hi update hoga.</div>
+  <!-- TOP BAR -->
+  <header id="topbar">
+    <div class="avatar-btn" onclick="goto('profile')">
+      <img src="images/logo.png" alt="Logo" onerror="this.style.display='none';this.parentNode.textContent='🍽️'">
+    </div>
+    <div class="loc-center" onclick="openCafeSheet()">
+      <div class="loc-lbl">📍 <span id="gps-badge">Fetching GPS...</span> · <span id="tb-cafe-name">Townside Cafe</span> ▾</div>
+      <div class="loc-val" id="tb-mode-sub">Bhanguri Mor, Pathankot · Takeaway</div>
+    </div>
+    <button class="bag-btn bell-btn" onclick="openNotifSheet()" aria-label="Notifications">
+      🔔<span class="bag-dot" id="notif-dot">0</span>
+    </button>
+    <button class="bag-btn" onclick="gotoCart()">
+      🛍️<span class="bag-dot" id="bag-dot">0</span>
+    </button>
+  </header>
+
+  <!-- PAGES -->
+  <main id="pages">
+    <!-- HOME -->
+    <div class="page active" id="pg-home">
+      <div class="srch-row">
+        <div class="srch-box">
+          <span style="color:var(--gold);">🔍</span>
+          <input type="text" id="sinp" placeholder="Search pizza, burger, shakes, combos..." oninput="doSearch(this.value)">
+          <button id="sclr" style="display:none;color:var(--text3);" onclick="clearSearch()">✕</button>
+          <div class="srch-mic" onclick="toggleVegOnly()" id="veg-btn" title="Pure Veg">🟢</div>
+        </div>
+      </div>
+
+      <div class="fchips">
+        <div class="fchip on" data-f="all" onclick="setFilter(this,'all')">✨ All</div>
+        <div class="fchip" onclick="openModeSheet()">🛵 <span id="mode-chip-lbl">Takeaway</span></div>
+        <div class="fchip" onclick="openReserveModal()">🪑 Book Table</div>
+        <div class="fchip" data-f="bestseller" onclick="setFilter(this,'bestseller')">⭐ Bestsellers</div>
+        <div class="fchip" data-f="fav" onclick="setFilter(this,'fav')">❤️ Favorites</div>
+        <div class="fchip" data-f="fast" onclick="setFilter(this,'fast')">⏱ Under 15m</div>
+        <div class="fchip" data-f="under199" onclick="setFilter(this,'under199')">🎁 Under ₹199</div>
+        <div class="fchip" data-f="veg" onclick="setFilter(this,'veg')">🥬 Pure Veg</div>
+        <button class="fchip" id="adv-chip" onclick="openFilterSheet()">🎛️ Filters<span id="adv-cnt">0</span></button>
+      </div>
+
+      <!-- Nearby Registered Cafes -->
+      <div id="nearby-sec" style="display:none;">
+        <div class="sh"><h2>📍 Nearby Cafes</h2><span id="nearby-cnt">Sorted by GPS</span></div>
+        <div class="cafe-strip" id="cafe-strip"></div>
+      </div>
+
+      <!-- Hero Card -->
+      <div class="hero-wrap">
+        <div class="hero-card" id="hero-card" onclick="openFeaturedDish()">
+          <img class="hero-img" id="hero-img" src="images/img_pizza.jpg" alt="Featured">
+          <div style="flex:1;min-width:0;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+              <div style="font-size:15px;font-weight:900;line-height:1.2;color:var(--gold-light);" id="hero-name">Townside Special</div>
+              <div style="font-size:16px;font-weight:900;color:var(--gold);font-family:'Outfit',sans-serif;" id="hero-price">₹189</div>
+            </div>
+            <div style="font-size:11px;color:var(--text2);margin-top:3px;" id="hero-sub">100% Pure Veg · Forest Luxury Vibe</div>
+            <div style="font-size:11px;color:var(--gold);margin-top:6px;">⏱ 15 Mins &nbsp;|&nbsp; ⚡ Quick UPI Pay</div>
+          </div>
+          <button class="hero-track-btn" onclick="event.stopPropagation();goto('orders');loadOrders(true)">🚚 Order Track</button>
+        </div>
+      </div>
+
+      <!-- Today's Offers -->
+      <div class="sh"><h2>🔥 Today's Offers</h2><button onclick="openOffersSheet()">View all <span id="offer-cnt">3</span> ›</button></div>
+      <div class="offer-strip" id="offer-strip"></div>
+
+      <!-- Customer Reviews -->
+      <div class="sh"><h2>⭐ Customer Reviews</h2><button onclick="loadReviews()">↻</button></div>
+      <div id="reviews-strip" style="display:flex;gap:10px;overflow-x:auto;padding:0 16px 12px;-webkit-overflow-scrolling:touch;"></div>
+      <!-- Gallery -->
+      <div class="sh"><h2>📸 Gallery</h2><button onclick="loadGallery()">↻</button></div>
+      <div id="gallery-strip" style="display:flex;gap:8px;overflow-x:auto;padding:0 16px 12px;-webkit-overflow-scrolling:touch;"></div>
+
+      <!-- Discovery Collections -->
+      <div class="sh"><h2>✨ Collections</h2><span>Curated picks</span></div>
+      <div class="fchips" style="padding-bottom:8px;">
+        <div class="fchip" onclick="applyCollection('under199')">💸 Under ₹199</div>
+        <div class="fchip" onclick="applyCollection('fast')">⚡ Under 15 min</div>
+        <div class="fchip" onclick="applyCollection('veg')">🥬 Pure Veg</div>
+        <div class="fchip" onclick="applyCollection('bestseller')">⭐ Bestsellers</div>
+        <div class="fchip" onclick="applyCollection('combos')">🍕 Combos & Meals</div>
+        <div class="fchip" onclick="applyCollection('all')">✨ All Dishes</div>
+      </div>
+
+      <!-- Popular Category (Round Images & AI Icons) + Sub-Categories -->
+      <div class="sh"><h2>Popular Category</h2><span id="cat-cnt">•••</span></div>
+      <div class="cat-scroll" id="cats"></div>
+      <div class="fchips" id="subcat-bar" style="display:none;padding-top:2px;padding-bottom:6px;"></div>
+
+      <!-- Staff Picks / All Dishes -->
+      <div class="sh"><h2 id="menu-title">Staff Picks & Menu</h2><span id="dish-cnt"></span></div>
+      <div id="menu-cont"></div>
+    </div>
+
+    <!-- CART -->
+    <div class="page" id="pg-cart">
+      <div class="sh"><h2>🛍️ Your Cart</h2><span id="cartcnt">0 items</span></div>
+      <div id="cart-list"></div>
+
+      <!-- Quick Coupons & Cutlery -->
+      <div id="promo-extras" style="display:none;">
+        <div style="display:flex;gap:8px;overflow-x:auto;padding:6px 16px 4px;">
+          <button class="fchip" onclick="quickCoupon('TEGA10')">🏷️ TEGA10 (10% Off)</button>
+          <button class="fchip" onclick="quickCoupon('WELCOME15')">🎉 WELCOME15 (15% Off)</button>
+          <button class="fchip" onclick="quickCoupon('FREEDEL')">🛵 FREEDEL (Free Delivery)</button>
+        </div>
+        <div id="promo-row" style="display:flex;margin:8px 16px;background:var(--green-card);border:1.5px dashed var(--gold);border-radius:14px;padding:10px 14px;gap:8px;align-items:center;box-shadow:var(--shadow);">
+          <span>🏷️</span>
+          <input type="text" id="pi" placeholder="Promo code (TEGA10 / WELCOME15)" style="flex:1;font-size:12px;color:#fff;" oninput="this.value=this.value.toUpperCase()">
+          <button onclick="applyPromo()" style="font-size:12px;font-weight:900;color:var(--gold);">APPLY</button>
+        </div>
+        <div id="applied-coupon" style="display:none;margin:8px 16px 0;background:rgba(245,200,66,.12);border:1px solid var(--gold);border-radius:12px;padding:8px 12px;font-size:12px;color:var(--gold);align-items:center;justify-content:space-between;gap:8px;">
+          <span>🏷️ <b id="applied-coupon-code"></b> applied · saving ₹<b id="applied-coupon-save">0</b></span>
+          <button class="btn secondary sm" onclick="removePromo()">Remove</button>
+        </div>
+        <div id="promo-msg" style="font-size:11px;padding:0 18px 8px;display:none;"></div>
+        <div style="display:flex;gap:8px;margin:0 16px 8px;">
+          <button class="btn secondary sm" style="flex:1;" onclick="applyBestCoupon()">✨ Best offer</button>
+          <button class="btn secondary sm" style="flex:1;" onclick="openCouponSheet()">🏷️ All coupons</button>
+        </div>
+
+        <!-- Cutlery & Rider Tip -->
+        <div style="margin:6px 16px 10px;background:var(--green-card);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow);border:1px solid var(--border);">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div>
+              <div style="font-size:13px;font-weight:800;color:#fff;">🥄 Don't send cutlery & tissues</div>
+              <div style="font-size:10px;color:var(--text2);">Save plastic — eco-friendly delivery</div>
+            </div>
+            <div class="switch" id="cutlery-sw" onclick="toggleCutlery()"></div>
+          </div>
+          <div id="tip-box" style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border);display:none;">
+            <div style="font-size:12px;font-weight:800;margin-bottom:6px;color:var(--gold-light);">🛵 Tip your Delivery Partner</div>
+            <div style="display:flex;gap:8px;">
+              <button class="fchip" onclick="setTip(0,this)">No Tip</button>
+              <button class="fchip" onclick="setTip(10,this)">₹10</button>
+              <button class="fchip" onclick="setTip(20,this)">₹20 ⭐</button>
+              <button class="fchip" onclick="setTip(30,this)">₹30</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="csumm" id="csumm" style="display:none;">
+        <div class="crow"><span>Item Total</span><span id="csub">₹0</span></div>
+        <div class="crow" id="cdiscrow" style="display:none;color:var(--gold);"><span>🏷️ Discount</span><span id="cdisc">-₹0</span></div>
+        <div class="crow" id="ctiprow" style="display:none;"><span>🛵 Rider Tip</span><span id="ctip">₹0</span></div>
+        <div class="crow"><span>Delivery Fee</span><span id="cdel">₹0</span></div>
+        <div class="crow tot"><span>To Pay</span><span id="ctot">₹0</span></div>
+      </div>
+
+      <div class="empty" id="cart-empty">
+        <div style="font-size:56px;">🛍️</div>
+        <h3>Your cart is empty</h3>
+        <button class="btn primary" style="margin-top:8px;" onclick="goto('home')">Browse Menu</button>
+      </div>
+      <div id="cart-cta" style="display:none;padding:8px 16px 20px;">
+        <button class="btn primary full" onclick="openCheckout()">Pay & Book Order →</button>
+      </div>
+    </div>
+
+    <!-- ORDERS & LIVE TRACKING -->
+    <div class="page" id="pg-orders">
+      <div class="sh"><h2>📋 Live Orders & Tracking</h2><button onclick="loadOrders(true)">↻ Refresh</button></div>
+      <div class="ord-tabs" id="ord-tabs">
+        <button class="ord-tab on" data-ot="active" onclick="setOrdTab(this,'active')">🛵 Active <b id="ord-cnt-active">0</b></button>
+        <button class="ord-tab" data-ot="completed" onclick="setOrdTab(this,'completed')">✅ Completed <b id="ord-cnt-completed">0</b></button>
+      </div>
+      <div id="olist"></div>
+    </div>
+
+    <!-- PARTNER PORTAL: OWNER/CHEF + RIDER HIRING SUITE -->
+    <div class="page" id="pg-pos">
+      <!-- LOGIN & SIGNUP SCREEN -->
+      <div id="pos-login">
+        <div style="padding:18px 16px 12px;">
+          <div style="font-size:22px;font-weight:900;color:var(--gold-light);">Partner & Delivery Portal 👑🛵</div>
+          <div style="font-size:12px;color:var(--text2);margin-top:4px;">Owner/Chef POS · Delivery Boy Hiring, Aadhaar/DL/PCC Verification & Offer Letter</div>
+        </div>
+
+        <!-- 3-WAY ROLE SWITCHER -->
+        <div class="tpills" id="partner-role-pills">
+          <div class="tpill on" id="rp-pos" onclick="setPartnerAuthTab('pos')">👑 Owner / Chef</div>
+          <div class="tpill" id="rp-rlogin" onclick="setPartnerAuthTab('rlogin')">🛵 Rider Login</div>
+          <div class="tpill" id="rp-rsignup" onclick="setPartnerAuthTab('rsignup')">📝 Rider Hiring</div>
+        </div>
+
+        <!-- TAB 1: OWNER / CHEF POS LOGIN -->
+        <div id="auth-pos-sec">
+          <div class="tpills" style="margin-bottom:12px;">
+            <div class="tpill on" id="otp-t" onclick="posTab('otp')">WhatsApp OTP</div>
+            <div class="tpill" id="pass-t" onclick="posTab('pass')">Master Passcode</div>
+          </div>
+          <div id="pos-otp" style="padding:0 16px;">
+            <div id="app-pos-gw-status" style="font-size:11px;color:var(--text2);background:rgba(0,0,0,0.3);border:1px solid var(--border);border-radius:10px;padding:7px 10px;margin-bottom:10px;text-align:center;">
+              ⏳ Checking WhatsApp Gateway status...
+            </div>
+            <div id="phone-step">
+              <label class="inp-lbl">Registered Owner / Chef / Manager Phone</label>
+              <input type="tel" class="inp" id="pos-ph" placeholder="e.g. 7696639192" maxlength="10" inputmode="numeric" style="margin-bottom:14px;">
+              <button class="btn primary full" id="sotp-btn" onclick="sendPosOTP('pos')">Send WhatsApp OTP</button>
+              <button class="btn secondary full" style="margin-top:8px;" onclick="posTab('pass')">🔐 Login with Master Passcode Instead</button>
+            </div>
+            <div id="verify-step" style="display:none;">
+              <div style="background:var(--green-card2);border:1px solid var(--gold);border-radius:14px;padding:12px;text-align:center;margin-bottom:10px;">
+                <div style="font-size:12px;font-weight:800;color:var(--gold);">📱 WhatsApp check karein!</div>
+                <div style="font-size:11px;color:var(--text2);margin-top:2px;" id="app-otp-hint-txt">OTP sent to <strong id="otp-ph"></strong> (Self-number ho toh "Message Yourself" chat dekhein)</div>
+              </div>
+              <div class="otp-g" id="otp-inputs">
+                <input class="otpi" maxlength="1" inputmode="numeric" oninput="onOtp(this,0)">
+                <input class="otpi" maxlength="1" inputmode="numeric" oninput="onOtp(this,1)">
+                <input class="otpi" maxlength="1" inputmode="numeric" oninput="onOtp(this,2)">
+                <input class="otpi" maxlength="1" inputmode="numeric" oninput="onOtp(this,3)">
+                <input class="otpi" maxlength="1" inputmode="numeric" oninput="onOtp(this,4)">
+                <input class="otpi" maxlength="1" inputmode="numeric" oninput="onOtp(this,5)">
+              </div>
+              <button class="btn primary full" id="votp-btn" onclick="verifyPosOTP()">Verify & Unlock ✓</button>
+              <div style="display:flex;gap:8px;margin-top:8px;">
+                <button class="btn secondary sm" style="flex:1;" id="app-resend-otp-btn" onclick="resendPosOTP()">🔄 Resend OTP</button>
+                <button class="btn secondary sm" style="flex:1;" onclick="posTab('pass')">🔐 Master Passcode</button>
+              </div>
+              <button class="btn secondary full" style="margin-top:8px;" onclick="cancelOtpToMenu()">← Exit to Menu</button>
+            </div>
+          </div>
+          <div id="pos-pass" style="display:none;padding:0 16px;">
+            <label class="inp-lbl">Registered Mobile Number *</label>
+            <input type="tel" class="inp" id="pos-pc-ph" placeholder="e.g. 7696639192" maxlength="10" inputmode="numeric" style="margin-bottom:10px;">
+            <label class="inp-lbl">Owner / Chef Master Passcode *</label>
+            <input type="password" class="inp" id="pos-pc" placeholder="Enter passcode" style="margin-bottom:14px;">
+            <button class="btn primary full" onclick="verifyPasscode()">Unlock POS & KDS</button>
+          </div>
+        </div>
+
+        <!-- TAB 2: SEPARATE DELIVERY BOY LOGIN -->
+        <div id="auth-rlogin-sec" style="display:none;padding:0 16px;">
+          <div style="background:var(--green-card);border-radius:18px;padding:16px;box-shadow:var(--shadow);border:1px solid var(--border);">
+            <div style="font-size:16px;font-weight:900;color:var(--gold);margin-bottom:4px;">🛵 Delivery Partner Login</div>
+            <div style="font-size:11px;color:var(--text2);margin-bottom:14px;">Apne registered mobile aur 4-digit PIN ya WhatsApp OTP se login karein</div>
+            <label class="inp-lbl">Registered Rider Mobile *</label>
+            <input type="tel" class="inp" id="rl-ph" placeholder="10-digit mobile number" maxlength="10" inputmode="numeric" style="margin-bottom:10px;">
+            <label class="inp-lbl">4-Digit Rider PIN</label>
+            <input type="password" class="inp" id="rl-pin" placeholder="4-digit PIN (e.g. 1234)" maxlength="6" inputmode="numeric" style="margin-bottom:14px;">
+            <button class="btn primary full" onclick="loginRiderPin()">🛵 Login with Mobile & PIN</button>
+            <button class="btn secondary full" style="margin-top:10px;" onclick="loginRiderWhatsApp()">📱 Send WhatsApp OTP Instead</button>
+            <div style="text-align:center;margin-top:12px;font-size:12px;color:var(--text2);">
+              Naye rider hain? <button style="color:var(--gold);font-weight:800;" onclick="setPartnerAuthTab('rsignup')">Apply / Register Here →</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: RIDER HIRING & DOCUMENT REGISTRATION (Aadhaar + DL + PCC) -->
+        <div id="auth-rsignup-sec" style="display:none;padding:0 16px 20px;">
+          <div style="background:var(--green-card);border-radius:18px;padding:16px;box-shadow:var(--shadow);border:1.5px solid var(--border);">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div style="font-size:17px;font-weight:900;color:var(--gold);">📝 Delivery Boy Onboarding & Hiring</div>
+              <span class="sbadge s-active">Cafe Hiring Rules</span>
+            </div>
+            <div style="font-size:11px;color:var(--text2);margin:4px 0 14px;">Restaurant ke hiring rules & payout policy ke mutabiq Appointment Letter issue hoga</div>
+
+            <!-- Basic Info -->
+            <label class="inp-lbl">Full Name (as per Aadhaar) *</label>
+            <input class="inp" id="rr-name" placeholder="e.g. Rahul Sharma" style="margin-bottom:10px;">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+              <div>
+                <label class="inp-lbl">WhatsApp Number *</label>
+                <input type="tel" class="inp" id="rr-ph" placeholder="10-digit mobile" maxlength="10" inputmode="numeric">
+              </div>
+              <div>
+                <label class="inp-lbl">Create 4-Digit PIN *</label>
+                <input type="tel" class="inp" id="rr-pin" placeholder="e.g. 1234" maxlength="6" inputmode="numeric">
+              </div>
+            </div>
+            <label class="inp-lbl">Assigned Restaurant / Cafe Branch *</label>
+            <select class="inp" id="rr-cafe" style="margin-bottom:12px;" onchange="onSignupCafeChange(this.value)"></select>
+
+            <!-- MANDATORY DOCUMENTS (Aadhaar, DL, PCC) -->
+            <div style="background:rgba(5,20,12,0.9);border:1px solid var(--border);border-radius:14px;padding:12px;margin-bottom:12px;">
+              <div style="font-size:12px;font-weight:900;color:var(--gold);margin-bottom:8px;">📑 Mandatory KYC & Hiring Documents</div>
+
+              <!-- 1. Aadhaar -->
+              <label class="inp-lbl">1. Aadhaar Card Number (12 Digits) *</label>
+              <input class="inp" id="rr-aadhar" placeholder="XXXX XXXX XXXX" maxlength="14" inputmode="numeric" style="margin-bottom:6px;" oninput="formatAadhaar(this)">
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
+                <input type="file" id="rr-aadhar-file" accept="image/*,.pdf" style="display:none;" onchange="updateDocBadge(this,'rr-aadhar-lbl')">
+                <button type="button" class="btn secondary sm" onclick="document.getElementById('rr-aadhar-file').click()">📎 Upload Aadhaar Front/Back</button>
+                <span id="rr-aadhar-lbl" style="font-size:10px;color:var(--gold-light);">Doc not attached</span>
+              </div>
+
+              <!-- 2. Driving License -->
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px;">
+                <div>
+                  <label class="inp-lbl">2. Driving License No *</label>
+                  <input class="inp" id="rr-dl" placeholder="PB-14-2022-..." oninput="this.value=this.value.toUpperCase()">
+                </div>
+                <div>
+                  <label class="inp-lbl">DL Expiry Date *</label>
+                  <input type="date" class="inp" id="rr-dl-exp">
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;">
+                <input type="file" id="rr-dl-file" accept="image/*,.pdf" style="display:none;" onchange="updateDocBadge(this,'rr-dl-lbl')">
+                <button type="button" class="btn secondary sm" onclick="document.getElementById('rr-dl-file').click()">📎 Upload DL Photo</button>
+                <span id="rr-dl-lbl" style="font-size:10px;color:var(--gold-light);">Doc not attached</span>
+              </div>
+
+              <!-- 3. Police Clearance Certificate (PCC) -->
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px;">
+                <div>
+                  <label class="inp-lbl">3. Police Verification (PCC) *</label>
+                  <input class="inp" id="rr-pcc" placeholder="PCC Ref / Token No.">
+                </div>
+                <div>
+                  <label class="inp-lbl">Police Station / Dist *</label>
+                  <input class="inp" id="rr-pcc-ps" placeholder="e.g. Pathankot Sadar">
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <input type="file" id="rr-pcc-file" accept="image/*,.pdf" style="display:none;" onchange="updateDocBadge(this,'rr-pcc-lbl')">
+                <button type="button" class="btn secondary sm" onclick="document.getElementById('rr-pcc-file').click()">📎 Upload PCC Document</button>
+                <span id="rr-pcc-lbl" style="font-size:10px;color:var(--gold-light);">Doc not attached</span>
+              </div>
+            </div>
+
+            <!-- Vehicle & Payout Compensation Model -->
+            <div style="background:rgba(5,20,12,0.9);border:1px solid var(--border);border-radius:14px;padding:12px;margin-bottom:14px;">
+              <div style="font-size:12px;font-weight:900;color:var(--gold);margin-bottom:8px;">🛵 Vehicle & Payout Agreement</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+                <div>
+                  <label class="inp-lbl">Vehicle Type</label>
+                  <select class="inp" id="rr-vtype">
+                    <option value="Motorcycle">🏍️ Motorcycle</option>
+                    <option value="Scooter">🛵 Scooter</option>
+                    <option value="EV-Bike">⚡ Electric 2-Wheeler</option>
+                    <option value="Bicycle">🚲 Bicycle</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="inp-lbl">Vehicle Reg No</label>
+                  <input class="inp" id="rr-vnum" placeholder="PB35AB1234" oninput="this.value=this.value.toUpperCase()">
+                </div>
+              </div>
+
+              <!-- Dynamic Restaurant Compensation Model (No hardcoded external brand rules) -->
+              <label class="inp-lbl">Restaurant Payout & Allowance Model *</label>
+              <select class="inp" id="rr-payout-model" style="margin-bottom:10px;" onchange="updatePayoutExplainer(this.value)">
+                <option value="distance_order">🚀 Per-Order + Distance + Order Commission %</option>
+                <option value="salary">💼 Fixed Monthly Salary + TA / DA Allowance</option>
+                <option value="hybrid">⭐ Hybrid (Salary + TA/DA + Order Commission)</option>
+              </select>
+              <div id="payout-explainer" style="font-size:10px;color:var(--text2);background:rgba(245,200,66,0.08);padding:10px;border-radius:10px;border:1px solid rgba(245,200,66,0.18);margin-bottom:10px;">
+                Loading restaurant's live payout & TA/DA policy...
+              </div>
+
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                <div>
+                  <label class="inp-lbl">Bank / Account No</label>
+                  <input class="inp" id="rr-bank" placeholder="Acct No / Bank">
+                </div>
+                <div>
+                  <label class="inp-lbl">Payout UPI ID *</label>
+                  <input class="inp" id="rr-upi" placeholder="e.g. rider@upi">
+                </div>
+              </div>
+            </div>
+
+            <button class="btn primary full" id="rr-btn" onclick="registerRiderWithCompliance()">✅ Submit Documents & Generate Offer Letter</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- OWNER / CHEF / MANAGER POS DASHBOARD -->
+      <div id="pos-dash" style="display:none;">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px 10px;gap:8px;">
+          <div style="min-width:0;">
+            <div style="font-size:18px;font-weight:900;color:var(--gold-light);">POS Control 👑</div>
+            <div style="font-size:11px;color:var(--gold);font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" id="pos-who">Owner · Full In-App POS</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button class="btn secondary sm" id="app-backup-quick-btn" onclick="openAppBackupTab()" title="Live Auto-Backup">💾</button>
+            <button class="btn secondary sm" id="sound-btn" onclick="toggleSoundAlert()">🔔 Sound ON</button>
+            <button class="btn secondary sm" onclick="refreshDash()">↻ Sync</button>
+            <button class="btn danger sm" onclick="posLogout()">Logout</button>
+          </div>
+        </div>
+
+        <div class="admin-tabs">
+          <button class="atab on" data-at="kds" onclick="setAdminTab(this,'kds')">👨‍🍳 KDS Orders</button>
+          <button class="atab" data-at="billing" onclick="setAdminTab(this,'billing')">🧾 POS Grid</button>
+          <button class="atab" data-at="riders" onclick="setAdminTab(this,'riders')">🛵 Riders & Hiring</button>
+          <button class="atab" data-at="tables" onclick="setAdminTab(this,'tables')">🪑 Tables</button>
+          <button class="atab" data-at="menu" onclick="setAdminTab(this,'menu')">📋 Menu</button>
+          <button class="atab" data-at="stock" onclick="setAdminTab(this,'stock')">📦 Stock</button>
+          <button class="atab" data-at="backup" onclick="setAdminTab(this,'backup')">💾 Backup</button>
+        </div>
+
+        <div id="at-kds">
+          <div class="kpi-g">
+            <div class="kpi"><div class="kpi-l">Today Sales</div><div class="kpi-v" id="k-rev">₹0</div><div class="kpi-s" id="k-paid">0 paid</div></div>
+            <div class="kpi"><div class="kpi-l">Orders</div><div class="kpi-v" id="k-ord">0</div><div class="kpi-s" id="k-unpaid">0 unpaid</div></div>
+            <div class="kpi"><div class="kpi-l">Kitchen Queue</div><div class="kpi-v" id="k-kit">0</div><div class="kpi-s">active tickets</div></div>
+            <div class="kpi"><div class="kpi-l">Low Stock</div><div class="kpi-v" id="k-low" style="color:var(--amber);">0</div><div class="kpi-s">items alert</div></div>
+          </div>
+          <div class="fchips" style="padding-top:0;">
+            <button class="fchip on" data-kf="all" onclick="setKdsFilter(this,'all')">All Active</button>
+            <button class="fchip" data-kf="pending" onclick="setKdsFilter(this,'pending')">⏳ New / Pending</button>
+            <button class="fchip" data-kf="preparing" onclick="setKdsFilter(this,'preparing')">👨‍🍳 Preparing</button>
+            <button class="fchip" data-kf="ready" onclick="setKdsFilter(this,'ready')">✅ Ready</button>
+            <button class="fchip" data-kf="delivery" onclick="setKdsFilter(this,'delivery')">🛵 Delivery</button>
+          </div>
+          <div class="sh"><h2>🔴 Live Kitchen & Orders</h2><button onclick="loadKDS(true)">↻ Refresh</button></div>
+          <div id="kds-list"></div>
+        </div>
+
+        <!-- 3-COL POS TOUCH GRID -->
+        <div id="at-billing" style="display:none;padding:0 16px;">
+          <div style="background:var(--green-card);border-radius:16px;padding:12px;margin-bottom:10px;box-shadow:var(--shadow);border:1px solid var(--border);">
+            <div style="display:flex;gap:6px;margin-bottom:8px;">
+              <button class="fchip on" onclick="setPosType('dine-in',this)">🍽️ Dine-In</button>
+              <button class="fchip" onclick="setPosType('takeaway',this)">🛍️ Takeaway</button>
+              <button class="fchip" onclick="setPosType('delivery',this)">🛵 Delivery</button>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+              <input class="inp" id="pb-name" placeholder="Customer Name">
+              <input class="inp" id="pb-phone" placeholder="Phone" inputmode="numeric">
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;">
+              <select class="inp" id="pb-tbl"><option value="">No Table</option></select>
+              <select class="inp" id="pb-pay">
+                <option value="cash">💵 Cash</option>
+                <option value="upi">📱 UPI</option>
+                <option value="card">💳 Card</option>
+                <option value="unpaid">⏳ Unpaid</option>
+              </select>
+              <input class="inp" id="pb-disc" type="number" placeholder="Disc ₹" inputmode="numeric" oninput="renderPosCart()">
+            </div>
+          </div>
+
+          <div id="pb-cart-box" style="display:none;background:var(--green-card2);border:1.5px solid var(--gold);border-radius:16px;padding:12px;margin-bottom:10px;">
+            <div style="display:flex;justify-content:space-between;font-weight:900;margin-bottom:6px;">
+              <span>Bill (<span id="pb-cnt">0</span> items)</span>
+              <span style="color:var(--gold);font-family:'Outfit',sans-serif;" id="pb-tot">₹0</span>
+            </div>
+            <div id="pb-items" style="font-size:12px;margin-bottom:8px;"></div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn primary sm" style="flex:1;" onclick="submitPosBill()">✅ Create & Send KOT</button>
+              <button class="btn secondary sm" onclick="openPosUpiQr()">📱 Auto-Sync UPI QR</button>
+            </div>
+          </div>
+
+          <input class="inp" id="pb-srch" placeholder="🔍 Search POS grid..." oninput="renderPosMenu(this.value)" style="margin-bottom:8px;">
+          <div class="fchips" style="padding:0 0 10px;" id="pb-cats"></div>
+          <div class="pos-grid" id="pb-menu-grid"></div>
+        </div>
+
+        <!-- OWNER VIEW: RIDERS, HIRING, DYNAMIC PAYOUT POLICY & KYC -->
+        <div id="at-riders" style="display:none;">
+          <div style="margin:0 16px 12px;background:var(--green-card2);border:1.5px solid var(--border);border-radius:16px;padding:12px 14px;box-shadow:var(--shadow);">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div>
+                <div style="font-size:13px;font-weight:900;color:var(--gold);">⚙️ Restaurant Rider Payout Policy</div>
+                <div style="font-size:10px;color:var(--text2);margin-top:2px;" id="admin-policy-summary">Loading cafe rules...</div>
+              </div>
+              <button class="btn primary sm" onclick="openRiderPolicyModal()">Edit Rules</button>
+            </div>
+          </div>
+          <div class="sh"><h2>📦 Delivery Orders & Dispatch</h2><button onclick="loadRidersTab()">↻ Refresh</button></div>
+          <div id="riders-orders-list"></div>
+          <div class="sh"><h2>🛵 Delivery Partners & KYC Compliance</h2><button onclick="setPartnerAuthTab('rsignup');posLogout();">➕ Hire New Rider</button></div>
+          <div id="admin-riders-list"></div>
+        </div>
+
+        <div id="at-tables" style="display:none;">
+          <div class="sh"><h2>🪑 Floor Tables</h2><button onclick="loadTablesAdmin()">↻ Refresh</button></div>
+          <div class="tbl-grid" id="admin-tbl-grid"></div>
+          <div class="sh"><h2>📅 Table Reservations</h2><button onclick="loadReservationsAdmin()">↻ Refresh</button></div>
+          <div id="admin-res-list"></div>
+        </div>
+
+        <div id="at-menu" style="display:none;">
+          <div style="padding:0 16px 8px;display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn secondary sm" style="flex:1;" onclick="openCatMasterModal()">📁 Categories & Sub-Cats (AI)</button>
+            <button class="btn secondary sm" style="flex:1;" onclick="openPrefMasterModal()">⚙️ Toppings / Prefs Master</button>
+          </div>
+          <div style="padding:0 16px 10px;display:flex;gap:8px;">
+            <input class="inp" id="am-srch" placeholder="🔍 Search dish..." oninput="renderAdminMenu(this.value)" style="flex:1;">
+            <button class="btn primary sm" onclick="openAddDishModal()">+ Add Dish</button>
+          </div>
+          <div id="admin-menu-list"></div>
+        </div>
+
+        <div id="at-stock" style="display:none;">
+          <div class="sh"><h2>📦 Inventory</h2><button onclick="loadStockAdmin()">↻ Refresh</button></div>
+          <div id="admin-stock-list"></div>
+          <div class="sh"><h2>👥 Staff & Team</h2></div>
+          <div id="admin-staff-list"></div>
+        </div>
+
+        <div id="at-backup" style="display:none;padding:0 16px 24px;">
+          <div id="app-aws-expiry-banner" style="display:none;margin-bottom:10px;padding:10px 12px;border-radius:14px;font-size:11px;font-weight:800;"></div>
+
+          <div class="duty-card online" style="margin:0 0 10px;">
+            <div style="min-width:0;flex:1;">
+              <div style="font-size:14px;font-weight:900;color:var(--gold-light);" id="app-backup-status-lbl">🔄 Live Auto-Backup: ON</div>
+              <div style="font-size:11px;color:var(--text2);margin-top:3px;" id="app-backup-meta">Auto-snapshots on every live update</div>
+            </div>
+            <div class="switch on" id="app-auto-backup-sw" onclick="toggleAppAutoBackup()"></div>
+          </div>
+
+          <div class="duty-card" style="margin:0 0 10px;flex-direction:column;align-items:stretch;gap:8px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+              <div style="min-width:0;flex:1;">
+                <div style="font-size:13px;font-weight:900;color:#86efac;">🌙 Daily Master ZIP Auto-Download (23:55 IST)</div>
+                <div style="font-size:10px;color:var(--text2);margin-top:2px;" id="app-daily-latest-meta">Complete Master Project ZIP · old daily auto-deletes</div>
+              </div>
+              <div class="switch on" id="app-daily-autodl-sw" onclick="toggleAppDailyAutoDownload()"></div>
+            </div>
+            <div style="display:flex;align-items:center;gap:6px;padding-top:6px;border-top:1px solid rgba(255,255,255,0.08);">
+              <span style="font-size:10px;color:var(--gold);font-weight:700;white-space:nowrap;">AWS End Date:</span>
+              <input type="date" class="inp" id="app-aws-expiry-date" style="padding:6px 8px;font-size:11px;flex:1;" />
+              <button class="btn secondary sm" onclick="saveAppAwsExpiryDate()">Save</button>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+            <button class="btn primary sm" onclick="appCreateLiveBackup()">⚡ Live Backup Now</button>
+            <button class="btn secondary sm" onclick="appDownloadLiveBackup()">⬇️ Download Live DB</button>
+            <button class="btn secondary sm" onclick="appRunDailyEodNow()">🌙 Build Daily ZIP</button>
+            <button class="btn secondary sm" onclick="appDownloadDailyLatest()">⬇️ Daily Master ZIP</button>
+          </div>
+          <button class="btn primary sm" style="width:100%;margin-bottom:8px;" onclick="appDownloadMasterZip()">📦 Download Full Master Project ZIP</button>
+          <button class="btn secondary sm" style="width:100%;margin-bottom:14px;" onclick="appCopyAiHandoffPrompt()">🤖 Copy AI Handoff &amp; Feature Prompt</button>
+
+          <div class="sh" style="padding:0 0 8px;">
+            <h2>💾 Recent Live Backups</h2>
+            <button onclick="loadAppBackups()">↻ Refresh</button>
+          </div>
+          <div id="app-backups-list"></div>
+        </div>
+      </div>
+
+      <!-- DEDICATED DELIVERY PARTNER (RIDER) APP DASHBOARD -->
+      <div id="rider-dash" style="display:none;">
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:14px 16px 10px;gap:8px;">
+          <div style="min-width:0;">
+            <div style="font-size:18px;font-weight:900;color:var(--gold-light);">🛵 Delivery Partner</div>
+            <div style="font-size:11px;color:var(--gold);font-weight:700;" id="rd-who">Rider Active</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-shrink:0;">
+            <button class="btn secondary sm" onclick="openOfferLetterModal(S.pos?.id, true)">📄 My Letter</button>
+            <button class="btn secondary sm" onclick="loadRiderPortal(true)">↻ Sync</button>
+            <button class="btn danger sm" onclick="posLogout()">Logout</button>
+          </div>
+        </div>
+
+        <!-- Duty Online / Offline Toggle -->
+        <div class="duty-card" id="rd-duty-card">
+          <div>
+            <div style="font-size:14px;font-weight:900;" id="rd-duty-title">🔴 OFF DUTY — Offline</div>
+            <div style="font-size:11px;opacity:.85;margin-top:2px;" id="rd-gps-txt">Toggle ON to stream live GPS & get orders</div>
+          </div>
+          <div class="switch" id="rider-gps-sw" onclick="toggleRiderGps()"></div>
+        </div>
+
+        <!-- Rider KPIs -->
+        <div class="kpi-g">
+          <div class="kpi"><div class="kpi-l">My Active Trips</div><div class="kpi-v" id="rd-k-act">0</div><div class="kpi-s" id="rd-k-pool">0 in pool</div></div>
+          <div class="kpi"><div class="kpi-l">Est. Earnings</div><div class="kpi-v" id="rd-k-earn">₹0</div><div class="kpi-s" id="rd-k-del">0 delivered</div></div>
+        </div>
+
+        <!-- Rider Sub-tabs -->
+        <div class="admin-tabs">
+          <button class="atab on" data-rt="pool" onclick="setRiderTab(this,'pool')">🔔 New Orders</button>
+          <button class="atab" data-rt="active" onclick="setRiderTab(this,'active')">🛵 My Active</button>
+          <button class="atab" data-rt="history" onclick="setRiderTab(this,'history')">💰 Trips & Cash</button>
+        </div>
+
+        <div id="rd-list"></div>
+      </div>
+    </div>
+
+    <!-- PROFILE -->
+    <div class="page" id="pg-profile">
+      <div style="padding:20px 16px;display:flex;align-items:center;gap:14px;">
+        <div id="pav" style="width:60px;height:60px;border-radius:50%;background:var(--green-card2);border:2px solid var(--gold);display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;color:var(--gold);">👤</div>
+        <div>
+          <div id="pname" style="font-size:18px;font-weight:900;color:#fff;">Guest Foodie</div>
+          <div id="pphone" style="font-size:12px;color:var(--text2);margin-top:2px;">Tap below to login</div>
+        </div>
+      </div>
+      <div style="background:var(--green-card);margin:0 16px;border-radius:18px;box-shadow:var(--shadow);overflow:hidden;border:1px solid var(--border);">
+        <div id="profile-account-row" onclick="openCustLogin()" style="display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--border);cursor:pointer;">
+          <span id="profile-account-icon">📱</span><span id="profile-account-label" style="flex:1;font-weight:700;">Customer Profile &amp; Saved Info</span><span style="color:var(--gold);">›</span>
+        </div>
+        <div id="profile-logout" onclick="logoutCustomer()" style="display:none;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--border);cursor:pointer;">
+          <span>🚪</span><span style="flex:1;font-weight:700;color:#fca5a5;">Logout Account</span><span style="color:var(--gold);">›</span>
+        </div>
+        <div onclick="openCafeSheet()" style="display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--border);cursor:pointer;">
+          <span>📍</span><span style="flex:1;font-weight:700;">Nearby Registered Cafes</span><span style="color:var(--gold);">›</span>
+        </div>
+        <div onclick="openAddrSheet(false)" style="display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--border);cursor:pointer;">
+          <span>🏠</span><span style="flex:1;font-weight:700;">Saved Delivery Addresses</span><span style="color:var(--gold);">›</span>
+        </div>
+        <div onclick="openReserveModal()" style="display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--border);cursor:pointer;">
+          <span>🪑</span><span style="flex:1;font-weight:700;">Book a Table (Dine-In)</span><span style="color:var(--gold);">›</span>
+        </div>
+        <div onclick="openMyReservations()" style="display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--border);cursor:pointer;">
+          <span>📅</span><span style="flex:1;font-weight:700;">My Table Reservations</span><span style="color:var(--gold);">›</span>
+        </div>
+        <div onclick="goto('orders');loadOrders(true)" style="display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--border);cursor:pointer;">
+          <span>📋</span><span style="flex:1;font-weight:700;">Live Order & Rider Tracking</span><span style="color:var(--gold);">›</span>
+        </div>
+        <div onclick="goto('pos');setPartnerAuthTab('pos');" style="display:flex;align-items:center;gap:12px;padding:15px 16px;border-bottom:1px solid var(--border);cursor:pointer;">
+          <span>👑</span><span style="flex:1;font-weight:700;">Owner / Chef POS Control</span><span style="color:var(--gold);">›</span>
+        </div>
+        <div onclick="goto('pos');setPartnerAuthTab('rsignup');" style="display:flex;align-items:center;gap:12px;padding:15px 16px;cursor:pointer;">
+          <span>🛵</span><span style="flex:1;font-weight:700;">Delivery Partner Hiring & KYC Registration</span><span style="color:var(--gold);">›</span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- FLOATING GREEN CART BAR -->
+  <div id="float-cart" onclick="gotoCart()">
+    <div style="font-size:14px;font-weight:900;">View your cart <span style="background:#071a10;color:var(--gold);padding:2px 8px;border-radius:999px;font-size:11px;margin-left:6px;" id="fc-cnt">0x</span></div>
+    <div style="font-size:15px;font-weight:900;font-family:'Outfit',sans-serif;" id="fc-tot">₹0</div>
+  </div>
+
+  <!-- BOTTOM NAV -->
+  <nav id="nav">
+    <div class="ni on" id="ni-home" onclick="goto('home')" aria-label="Home">
+      <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 10.8 12 3.5l8.5 7.3V20a1 1 0 0 1-1 1h-5v-6h-5v6h-5a1 1 0 0 1-1-1z"/></svg></div>
+      <div class="lbl">Home</div>
+    </div>
+    <div class="ni" id="ni-orders" onclick="goto('orders');loadOrders(true)" aria-label="Track orders">
+      <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="17.5" r="2.5"/><path d="M8 17.5h8l-2.2-8.5h-3.1L9.8 17.5M13.8 9l2.4-4H19M6.5 6h3.2"/></svg></div>
+      <div class="lbl">Track</div>
+    </div>
+    <div class="ni" id="ni-pos" onclick="goto('pos')" aria-label="Partner desk">
+      <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.2 7.2 12 12 4.8 16.8 12 21 8.2 19 19H5z"/><path d="M5 19h14"/></svg></div>
+      <div class="lbl">Partner</div>
+    </div>
+    <div class="ni" id="ni-cart" onclick="gotoCart()" aria-label="Cart">
+      <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 8h13l-1.1 12H6.6z"/><path d="M9 9V6.5a3 3 0 0 1 6 0V9"/><path d="M9.5 12.5h5"/></svg></div>
+      <div class="lbl">Cart</div><div class="nb" id="cart-nb">0</div>
+    </div>
+    <div class="ni" id="ni-profile" onclick="goto('profile')" aria-label="Profile">
+      <div class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M4.8 20c1.3-4.2 4-6.2 7.2-6.2s5.9 2 7.2 6.2"/></svg></div>
+      <div class="lbl">Profile</div>
+    </div>
+  </nav>
+</div>
+
+<div id="tst"></div>
+
+<!-- NEARBY CAFES SHEET -->
+<div class="mover" id="cafe-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">Nearby Registered Cafes 📍</div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:12px;" id="gps-detail-txt">Live GPS active</div>
+      <div id="cafe-modal-list"></div>
+      <button class="btn secondary full" style="margin-top:10px;" onclick="refreshGps()">📡 Refresh Live GPS Location</button>
+    </div>
+  </div>
+</div>
+
+<!-- ORDER MODE SHEET -->
+<div class="mover" id="mode-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="font-size:17px;font-weight:900;color:var(--gold);margin-bottom:14px;">Select Order Mode</div>
+      <div style="display:flex;gap:8px;margin-bottom:16px;">
+        <button class="fchip on" data-mode="takeaway" onclick="setMode(this,'takeaway')">🛍️ Takeaway</button>
+        <button class="fchip" data-mode="dine-in" onclick="setMode(this,'dine-in')">🍽️ Dine-In</button>
+        <button class="fchip" data-mode="delivery" onclick="setMode(this,'delivery')">🛵 Delivery</button>
+      </div>
+      <div id="tblpicker" style="display:none;">
+        <div class="inp-lbl">Select Table</div>
+        <div id="tbl-g" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;"></div>
+      </div>
+      <button class="btn primary full" onclick="document.getElementById('mode-m').classList.remove('open')">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<!-- DISH DETAIL MODAL -->
+<div class="mover" id="dm" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet" style="overflow:hidden;">
+    <div class="dm-top">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <img src="images/logo.png" style="width:28px;height:28px;border-radius:50%;border:1px solid var(--gold);" onerror="this.style.display='none'">
+        <div><div style="font-size:12px;font-weight:900;color:var(--gold-light);" id="dm-cafe-lbl">Townside Cafe ✓</div><div style="font-size:10px;color:var(--text2);" id="dm-cat">Fresh Kitchen</div></div>
+      </div>
+      <button onclick="document.getElementById('dm').classList.remove('open')" style="width:32px;height:32px;border-radius:50%;background:rgba(255,255,255,0.1);font-size:14px;font-weight:800;color:#fff;">✕</button>
+    </div>
+    <div class="dm-main">
+      <div style="flex:1;min-width:0;">
+        <div id="dm-name" style="font-size:20px;font-weight:900;line-height:1.2;color:#fff;"></div>
+        <div style="font-size:11px;color:var(--gold);margin-top:4px;">★★★★★ <span style="color:var(--text2);">(4.8)</span></div>
+        <div id="dm-price" style="font-size:22px;font-weight:900;color:var(--gold);margin-top:8px;font-family:'Outfit',sans-serif;"></div>
+        <div style="font-size:11px;color:var(--text2);margin-top:8px;">Prep Time: <strong id="dm-time" style="color:var(--gold-light);">15 min</strong></div>
+      </div>
+      <img id="dm-img" class="dm-circle-img" src="" alt="">
+    </div>
+    <div style="padding:4px 16px 16px;">
+      <div id="dm-pref-sec">
+        <div style="font-size:12px;font-weight:700;color:var(--gold-light);margin-bottom:8px;" id="dm-pref-title">Preferences / Add-ons</div>
+        <div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:8px;" id="dm-extras"></div>
+      </div>
+      <textarea class="inp" id="dm-notes" placeholder="Any custom kitchen note..." style="min-height:44px;resize:none;margin:6px 0 12px;"></textarea>
+      <div style="font-size:13px;font-weight:800;margin-bottom:4px;color:#fff;">Description</div>
+      <div id="dm-desc" style="font-size:12px;color:var(--text2);line-height:1.5;margin-bottom:10px;"></div>
+      <div style="font-size:12px;font-weight:800;margin-bottom:4px;color:var(--gold-light);">Pairs well with</div>
+      <div id="dm-related" style="display:flex;gap:8px;overflow-x:auto;padding-bottom:10px;margin-bottom:12px;"></div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div class="qtc" style="height:46px;">
+          <button class="qtb" style="width:36px;height:46px;" onclick="dqty(-1)">−</button>
+          <span class="qtn" id="dqn">1</span>
+          <button class="qtb" style="width:36px;height:46px;" onclick="dqty(+1)">+</button>
+        </div>
+        <button class="btn primary" style="flex:1;height:46px;" onclick="addFromDM()" id="dm-cta">🛍️ Book Order</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- CHECKOUT + AUTO-SYNC LIVE UPI PAYMENT SCANNER -->
+<div class="mover" id="com" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:12px;">Checkout & Payment 💳</div>
+      <div id="co-auth-chip" style="display:none;margin-bottom:10px;"></div>
+      <div style="margin-bottom:10px;"><label class="inp-lbl">Your Name *</label><input class="inp" id="co-name" placeholder="Full name"></div>
+      <div style="margin-bottom:10px;"><label class="inp-lbl">Phone Number *</label><input type="tel" class="inp" id="co-phone" placeholder="10-digit mobile" maxlength="10" inputmode="numeric"></div>
+      <div id="co-addr-sec" style="margin-bottom:10px;display:none;">
+        <label class="inp-lbl">Delivery Address * <button style="color:var(--gold);font-weight:800;margin-left:6px;" onclick="fillGpsAddress()">📍 Use Live GPS</button></label>
+        <div id="co-saved-addrs" style="display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;"></div>
+        <textarea class="inp" id="co-addr" placeholder="House no, street, landmark..."></textarea>
+        <div style="display:flex;gap:6px;margin-top:6px;">
+          <button class="fchip" onclick="openAddrSheet(true)">💾 Save this address</button>
+          <button class="fchip" onclick="openAddrSheet(false)">📍 Saved addresses</button>
+        </div>
+      </div>
+      <div id="co-tbl-sec" style="margin-bottom:10px;display:none;"><label class="inp-lbl">Table</label><input class="inp" id="co-tbl" readonly></div>
+
+      <!-- Payment Selector -->
+      <div style="display:flex;gap:8px;margin:10px 0;">
+        <button class="fchip on" id="pm-upi" onclick="setPayMethod('upi',this)">📱 UPI QR / Apps</button>
+        <button class="fchip" id="pm-cash" onclick="setPayMethod('cash',this)">💵 Cash / COD</button>
+      </div>
+
+      <!-- Live UPI Scanner + Auto-Sync Pulse -->
+      <div id="upi-pay-box" style="background:var(--green-card2);border:1.5px solid var(--gold);border-radius:18px;padding:14px;text-align:center;margin-bottom:12px;">
+        <div style="display:flex;justify-content:center;align-items:center;gap:6px;">
+          <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:#10b981;box-shadow:0 0 8px #10b981;"></span>
+          <span style="font-size:12px;font-weight:900;color:var(--gold);">Live Payment Status · <span id="upi-amt-lbl">₹0</span></span>
+        </div>
+        <div style="font-size:10px;color:var(--text2);margin:4px 0 10px;" id="upi-id-lbl">UPI: 7696639192@upi</div>
+        <img id="upi-qr-img" src="" alt="UPI QR" style="width:165px;height:165px;margin:0 auto 10px;border-radius:14px;background:#fff;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,0.5);">
+        <div style="font-size:11px;font-weight:800;color:var(--gold-light);margin-bottom:8px;">Scan with Any App — Auto-Detects & Confirms:</div>
+        <div class="upi-apps">
+          <button class="upi-app-btn" onclick="launchUpiApp('tez')">
+            <div class="upi-logo-wrap">
+              <svg width="24" height="24" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.7 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.6c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.6-5.2 3.6-8.7z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.4 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.2-1.6.4-2.3V6.6H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3.1z"/><path fill="#EA4335" d="M12 4.7c1.8 0 3.4.6 4.6 1.8l3.5-3.5C18 1.1 15.2 0 12 0 7.3 0 3.2 2.6 1.2 6.6l4 3.1c1-2.9 3.6-5 6.8-5z"/></svg>
+            </div>
+            <span>GPay</span>
+          </button>
+          <button class="upi-app-btn" onclick="launchUpiApp('phonepe')">
+            <div class="upi-logo-wrap" style="background:#5f259f;">
+              <svg width="22" height="22" viewBox="0 0 24 24"><text x="50%" y="68%" text-anchor="middle" fill="#fff" font-size="16" font-weight="900" font-family="sans-serif">पे</text></svg>
+            </div>
+            <span>PhonePe</span>
+          </button>
+          <button class="upi-app-btn" onclick="launchUpiApp('paytmmp')">
+            <div class="upi-logo-wrap">
+              <svg width="26" height="24" viewBox="0 0 40 20"><text x="2" y="14" fill="#002970" font-size="11" font-weight="900" font-family="sans-serif">Pay</text><text x="20" y="14" fill="#00baf2" font-size="11" font-weight="900" font-family="sans-serif">tm</text></svg>
+            </div>
+            <span>Paytm</span>
+          </button>
+          <button class="upi-app-btn" onclick="launchUpiApp('upi')">
+            <div class="upi-logo-wrap">
+              <svg width="24" height="24" viewBox="0 0 24 24"><polygon points="10,4 16,12 10,20 13,20 19,12 13,4" fill="#ff7900"/><polygon points="5,4 11,12 5,20 8,20 14,12 8,4" fill="#138808"/></svg>
+            </div>
+            <span>BHIM UPI</span>
+          </button>
+        </div>
+        <input class="inp" id="co-utr" placeholder="Optional: UTR / Reference No." style="margin-top:6px;text-align:center;">
+      </div>
+
+      <button class="btn primary full" id="pob" onclick="placeOrder()">Confirm & Place Order 🎉</button>
+    </div>
+  </div>
+</div>
+
+<!-- POS UPI QR MODAL WITH AUTO-DETECTION PULSE -->
+<div class="mover" id="pos-qr-m" onclick="if(event.target===this)closePosQrModal()">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:18px;text-align:center;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">Customer Bill Scanner 📱</div>
+      <div style="font-size:13px;color:var(--gold-light);font-weight:900;margin-bottom:10px;" id="pos-qr-amt">₹0</div>
+      <img id="pos-qr-img" src="" style="width:200px;height:200px;margin:0 auto 12px;border-radius:16px;padding:8px;background:#fff;box-shadow:var(--shadow);">
+      <div style="font-size:11px;color:var(--text2);margin-bottom:8px;" id="pos-qr-vpa"></div>
+      <div style="display:flex;justify-content:center;align-items:center;gap:6px;font-size:11px;color:#10b981;font-weight:800;margin-bottom:14px;">
+        <span style="width:8px;height:8px;border-radius:50%;background:#10b981;display:inline-block;box-shadow:0 0 8px #10b981;"></span>
+        Payment check ho raha hai... UPI credit detect hote hi confirm hoga.
+      </div>
+      <button class="btn primary full" id="pos-qr-confirm-btn" onclick="closePosQrModal();submitPosBill();">✅ Manually Confirm Payment — Send KOT</button>
+    </div>
+  </div>
+</div>
+
+<!-- ASSIGN RIDER MODAL -->
+<div class="mover" id="assign-rider-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">🛵 Assign Delivery Boy</div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:12px;" id="assign-ord-lbl">Select registered rider for order</div>
+      <div id="assign-rider-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- OFFICIAL OFFER & JOINING LETTER MODAL -->
+<div class="mover" id="letter-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet" style="max-height:94vh;">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <div style="font-size:18px;font-weight:900;color:var(--gold);">📄 Official Appointment Letter</div>
+        <button onclick="document.getElementById('letter-m').classList.remove('open')" style="color:#fff;font-size:16px;font-weight:900;">✕</button>
+      </div>
+
+      <div class="letter-box" id="letter-content">
+        <div class="letter-hdr">
+          <div>
+            <div class="letter-title" id="ol-cafe-title">TOWNSIDE CAFE & LOGISTICS</div>
+            <div style="font-size:10px;color:#4b5563;" id="ol-cafe-addr">Dalhousie Road, Bhanguri Mor, Pathankot — 145022</div>
+            <div style="font-size:10px;color:#2e8b57;font-weight:800;">HR & Partner Operations Division</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-weight:800;font-size:10px;" id="ol-ref">Ref: TC/HR-RIDER/2026/001</div>
+            <div style="font-size:10px;color:#6b7280;" id="ol-date">Date: 27 Nov 2026</div>
+          </div>
+        </div>
+
+        <div style="margin-bottom:10px;">
+          <strong>To:</strong> <span id="ol-name" style="font-weight:800;font-size:13px;">Rahul Sharma</span><br>
+          <strong>Mobile:</strong> +91 <span id="ol-phone">9876543210</span><br>
+          <strong>Aadhaar UID:</strong> <span id="ol-aadhar">XXXX-XXXX-1234</span> &nbsp;|&nbsp; <strong>DL No:</strong> <span id="ol-dl">PB1420220012</span><br>
+          <strong>PCC Police Verification:</strong> <span id="ol-pcc" style="color:#15803d;font-weight:800;">Verified (Sadar PS)</span>
+        </div>
+
+        <div style="font-weight:800;font-size:12px;color:#071a10;margin-bottom:6px;">
+          Subject: Offer & Joining Letter — Delivery Partner (Logistics Associate)
+        </div>
+
+        <p style="margin-bottom:8px;">
+          Dear <span id="ol-fname" style="font-weight:800;">Rahul</span>,<br>
+          We are pleased to appoint you as an official <strong>Delivery Partner</strong> for <strong id="ol-cafe-inline">Townside Cafe</strong>. Based on your submitted KYC documents (Aadhaar Card, Valid Driving License, and Police Clearance Verification), your onboarding is approved under our restaurant's dynamic payout & allowance terms:
+        </p>
+
+        <div class="letter-sec">
+          <div style="font-weight:800;color:#071a10;margin-bottom:4px;">1. Compensation, TA/DA & Order Commission Structure</div>
+          <div id="ol-payout-terms" style="font-size:11px;color:#1f2937;">
+            Loading restaurant payout rules...
+          </div>
+        </div>
+
+        <div class="letter-sec">
+          <div style="font-weight:800;color:#071a10;margin-bottom:4px;">2. Safety, Compliance & Code of Conduct</div>
+          <div style="font-size:11px;color:#1f2937;">
+            • Valid Helmet and standard road safety compliance mandatory on duty.<br>
+            • Clean food handling, thermal bag hygiene, and polite customer interaction.<br>
+            • Continuous live GPS tracking must remain active during duty hours for order dispatch.<br>
+            • Engagement subject to valid Police Clearance Certificate (PCC) records.
+          </div>
+        </div>
+
+        <div class="letter-sign">
+          <div>
+            <div style="font-size:11px;font-weight:800;color:#15803d;">✅ VERIFIED & ACCEPTED</div>
+            <div style="font-size:10px;color:#6b7280;">Digital Acknowledgment</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-weight:900;font-size:12px;color:#071a10;">Amit Kumar</div>
+            <div style="font-size:10px;color:#6b7280;">Director / Authorized Signatory<br>Townside Cafe & Logistics</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;">
+        <button class="btn primary sm" style="flex:1;" onclick="printOfferLetter()">🖨️ Print / Save PDF</button>
+        <button class="btn secondary sm" style="flex:1;" onclick="shareOfferLetterWhatsApp()">📱 Share WhatsApp</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- RIDER KYC INSPECT MODAL (FOR OWNER) -->
+<div class="mover" id="rider-kyc-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">📋 Rider KYC & Documents</div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:12px;" id="kyc-rider-name">Review submitted compliance documents</div>
+      <div id="kyc-rider-details" style="font-size:12px;color:var(--text);margin-bottom:14px;background:var(--green-card2);padding:14px;border-radius:14px;border:1px solid var(--border);"></div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn green sm" style="flex:1;" id="kyc-approve-btn" onclick="approveRiderKyc()">✅ Approve & Issue Joining Letter</button>
+        <button class="btn secondary sm" id="kyc-view-letter-btn" onclick="openOfferLetterModal(S._currentKycRiderId)">📄 View Letter</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ADD DISH MODAL -->
+<div class="mover" id="add-dish-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:12px;">Add New Menu Dish</div>
+      <label class="inp-lbl">Dish Name *</label><input class="inp" id="nd-name" placeholder="e.g. Peri Peri Fries" style="margin-bottom:10px;">
+      <label class="inp-lbl">Price (₹) *</label><input class="inp" id="nd-price" type="number" placeholder="149" style="margin-bottom:10px;">
+      <label class="inp-lbl">Category *</label><select class="inp" id="nd-cat" style="margin-bottom:10px;" onchange="populateAddDishSubcats(this.value)"></select>
+      <label class="inp-lbl">Sub-Category (Optional)</label><select class="inp" id="nd-subcat" style="margin-bottom:14px;"><option value="">None</option></select>
+      <button class="btn primary full" onclick="createNewDish()">Save Dish to Live Menu</button>
+    </div>
+  </div>
+</div>
+
+<!-- DYNAMIC RESTAURANT RIDER PAYOUT POLICY MODAL (SALARY, TA, DA, ORDER COMM, DISTANCE) -->
+<div class="mover" id="rider-policy-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">⚙️ Restaurant Rider Payout Policy</div>
+      <div style="font-size:11px;color:var(--text2);margin-bottom:12px;">Har cafe apne hisab se Salary, TA, DA, Distance & Order Commission set kar sakta hai</div>
+      <label class="inp-lbl">Default Payout Mode</label>
+      <select class="inp" id="rp-mode" style="margin-bottom:10px;">
+        <option value="distance_order">Per-Order + Distance + Order Commission %</option>
+        <option value="salary">Fixed Monthly Salary + TA / DA</option>
+        <option value="hybrid">Hybrid (Salary + TA/DA + Order/Distance Pay)</option>
+      </select>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+        <div><label class="inp-lbl">Base Pay / Order (₹)</label><input type="number" class="inp" id="rp-base" placeholder="30"></div>
+        <div><label class="inp-lbl">Order Commission (%)</label><input type="number" class="inp" id="rp-commpct" placeholder="5"></div>
+        <div><label class="inp-lbl">Base Distance (km)</label><input type="number" class="inp" id="rp-basekm" placeholder="2"></div>
+        <div><label class="inp-lbl">Extra Rate (₹ / km)</label><input type="number" class="inp" id="rp-perkm" placeholder="8"></div>
+        <div><label class="inp-lbl">TA Allowance (₹ / day)</label><input type="number" class="inp" id="rp-ta" placeholder="60"></div>
+        <div><label class="inp-lbl">DA Allowance (₹ / day)</label><input type="number" class="inp" id="rp-da" placeholder="80"></div>
+        <div><label class="inp-lbl">Fixed Salary (₹ / month)</label><input type="number" class="inp" id="rp-salary" placeholder="12000"></div>
+        <div><label class="inp-lbl">Milestone Bonus (₹ / day)</label><input type="number" class="inp" id="rp-bonus" placeholder="150"></div>
+      </div>
+      <label class="inp-lbl">Daily Orders Target for Milestone Bonus</label>
+      <input type="number" class="inp" id="rp-target" placeholder="12" style="margin-bottom:14px;">
+      <button class="btn primary full" onclick="saveRiderPolicy()">💾 Save Cafe Payout Policy</button>
+    </div>
+  </div>
+</div>
+
+<!-- CATEGORY & SUB-CATEGORY MASTER WITH GEMINI AI ICON GENERATOR -->
+<div class="mover" id="cat-master-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">📁 Category & Sub-Cat Master (AI)</div>
+      <div style="font-size:11px;color:var(--text2);margin-bottom:12px;">Category naam likhein — Gemini AI auto icon, sub-categories & toppings generate karega</div>
+
+      <div style="background:var(--green-card2);padding:12px;border-radius:14px;border:1px solid var(--border);margin-bottom:14px;">
+        <div style="font-size:12px;font-weight:900;color:var(--gold);margin-bottom:8px;">+ Create New Category (with Gemini AI)</div>
+        <div style="display:flex;gap:8px;margin-bottom:8px;">
+          <input class="inp" id="nc-name" placeholder="e.g. Momos, Waffles, Pizza" style="flex:1;">
+          <button type="button" class="btn secondary sm" id="nc-ai-btn" onclick="aiGenerateCategoryMeta()">✨ AI Icon</button>
+        </div>
+        <div style="display:grid;grid-template-columns:80px 1fr;gap:8px;margin-bottom:8px;">
+          <div><label class="inp-lbl">AI Icon</label><input class="inp" id="nc-icon" placeholder="🍽️" style="text-align:center;font-size:18px;"></div>
+          <div><label class="inp-lbl">Auto Sub-Categories (comma sep)</label><input class="inp" id="nc-subs" placeholder="e.g. Steamed, Tandoori, Kurkure"></div>
+        </div>
+        <button class="btn primary full sm" onclick="createCategoryWithAI()">✅ Save Category & Sub-Categories</button>
+      </div>
+
+      <div style="background:var(--green-card2);padding:12px;border-radius:14px;border:1px solid var(--border);margin-bottom:12px;">
+        <div style="font-size:12px;font-weight:900;color:var(--gold);margin-bottom:8px;">+ Add Sub-Category to Existing Category</div>
+        <label class="inp-lbl">Select Parent Category</label>
+        <select class="inp" id="nsc-cat" style="margin-bottom:8px;"></select>
+        <div style="display:flex;gap:8px;">
+          <input class="inp" id="nsc-name" placeholder="e.g. Chocolate Shakes" style="flex:1;">
+          <button class="btn primary sm" onclick="createSubCategory()">+ Add</button>
+        </div>
+      </div>
+
+      <div style="font-size:12px;font-weight:900;color:var(--gold-light);margin-bottom:6px;">Active Sub-Categories</div>
+      <div id="subcat-admin-list" style="max-height:180px;overflow-y:auto;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- PREFERENCES / TOPPINGS MASTER HEAD MODAL -->
+<div class="mover" id="pref-master-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">⚙️ Toppings & Preferences Master</div>
+      <div style="font-size:11px;color:var(--text2);margin-bottom:12px;">Set karein kis category me kaunse toppings/addons aur heading dikhe (e.g. Shakes me Cheese nahi, Ice Cream/Sugar dikhe)</div>
+      <label class="inp-lbl">Select Category *</label>
+      <select class="inp" id="pm-cat-sel" style="margin-bottom:10px;" onchange="loadPrefMasterForCat(this.value)"></select>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 12px;background:var(--green-card2);border-radius:12px;border:1px solid var(--border);margin-bottom:10px;">
+        <span style="font-size:12px;font-weight:800;">Show Preferences / Toppings on Items</span>
+        <div class="switch on" id="pm-enabled-sw" onclick="this.classList.toggle('on')"></div>
+      </div>
+      <label class="inp-lbl">Section Title / Tile Heading</label>
+      <input class="inp" id="pm-title" placeholder="e.g. Shake Add-ons & Sweetness" style="margin-bottom:10px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px;">
+        <label class="inp-lbl" style="margin:0;">Options (Icon + Label, comma sep)</label>
+        <button type="button" class="btn secondary sm" style="padding:4px 8px;font-size:10px;" id="pm-ai-btn" onclick="aiSuggestPrefs()">✨ Gemini AI Suggest</button>
+      </div>
+      <textarea class="inp" id="pm-opts" placeholder="🍫 Choco Chips, 🍨 Ice Cream Scoop, 🍯 Less Sugar, 🧊 Less Ice" style="min-height:66px;margin-bottom:10px;"></textarea>
+      <div style="font-size:11px;font-weight:800;color:var(--gold);margin-bottom:6px;">Paid Add-on Charges (₹ per piece)</div>
+      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:14px;">
+        <div><label class="inp-lbl" style="font-size:9px;">Dip</label><input class="inp" id="pm-rate-dip" type="number" min="0" value="20" style="padding:8px;text-align:center;"></div>
+        <div><label class="inp-lbl" style="font-size:9px;">Topping</label><input class="inp" id="pm-rate-topping" type="number" min="0" value="30" style="padding:8px;text-align:center;"></div>
+        <div><label class="inp-lbl" style="font-size:9px;">Extra Cheese</label><input class="inp" id="pm-rate-cheese" type="number" min="0" value="40" style="padding:8px;text-align:center;"></div>
+        <div><label class="inp-lbl" style="font-size:9px;">Extra Sauce</label><input class="inp" id="pm-rate-sauce" type="number" min="0" value="20" style="padding:8px;text-align:center;"></div>
+      </div>
+      <button class="btn primary full" onclick="savePrefMaster()">💾 Save Preferences & Charges</button>
+    </div>
+  </div>
+</div>
+
+<!-- CUSTOMER LOGIN MODAL -->
+<div class="mover" id="clm" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">Customer Profile</div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:14px;">Save your name, phone & default delivery address</div>
+      <label class="inp-lbl">Your Name</label><input class="inp" id="cl-name" placeholder="Your name" style="margin-bottom:10px;">
+      <label class="inp-lbl">Phone Number</label><input type="tel" class="inp" id="cl-ph" placeholder="10-digit number" maxlength="10" inputmode="numeric" style="margin-bottom:10px;">
+      <label class="inp-lbl">Default Address</label><input class="inp" id="cl-addr" placeholder="Flat, street, area" style="margin-bottom:14px;">
+      <button class="btn primary full" onclick="saveCustSimple()">Save & Continue</button>
+    </div>
+  </div>
+</div>
+
+<!-- ORDER RATING MODAL -->
+<div class="mover" id="rate-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:18px;text-align:center;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">Rate Your Order ⭐</div>
+      <div style="font-size:12px;color:var(--text2);margin-bottom:12px;" id="rate-ord-lbl">How was your food & delivery?</div>
+      <div id="rate-stars" style="display:flex;justify-content:center;gap:10px;font-size:30px;margin-bottom:14px;">
+        <button onclick="pickStar(1)">⭐</button><button onclick="pickStar(2)">⭐</button><button onclick="pickStar(3)">⭐</button><button onclick="pickStar(4)">⭐</button><button onclick="pickStar(5)">⭐</button>
+      </div>
+      <textarea class="inp" id="rate-txt" placeholder="Write quick feedback for chef & rider..." style="margin-bottom:12px;"></textarea>
+      <button class="btn primary full" onclick="submitRating()">Submit Rating 🎉</button>
+    </div>
+  </div>
+</div>
+
+<!-- THERMAL BILL SLIP & KOT MODAL -->
+<div class="mover" id="slip-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet" style="max-height:94vh;">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div class="no-print" style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div style="font-size:17px;font-weight:900;color:var(--gold);" id="slip-modal-title">🧾 Thermal Bill Slip</div>
+        <button onclick="document.getElementById('slip-m').classList.remove('open')" style="color:#fff;font-size:16px;font-weight:900;">✕</button>
+      </div>
+      <div class="tpills no-print" style="margin:0 0 12px;">
+        <div class="tpill on" id="slip-tab-bill" onclick="switchSlipMode('bill')">🧾 Bill Slip</div>
+        <div class="tpill" id="slip-tab-kot" onclick="switchSlipMode('kot')">🍳 K.O.T. Kitchen</div>
+      </div>
+      <div class="thermal-slip-paper" id="slip-paper-body">Loading slip...</div>
+      <div class="no-print" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px;">
+        <button class="btn primary sm" onclick="printSlipModal()">🖨️ Print Slip</button>
+        <button class="btn secondary sm" onclick="openExternalSlipUrl()">🌐 Live Web Slip</button>
+      </div>
+      <div class="no-print" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <button class="btn green sm" id="slip-wa-bill-btn" onclick="sendSlipWhatsApp('bill')">📱 Send Bill WA</button>
+        <button class="btn amber sm" id="slip-wa-kot-btn" onclick="sendSlipWhatsApp('kot')">🍳 Send KOT WA</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- NOTIFICATIONS SHEET -->
+<div class="mover" id="notif-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;">
+        <div style="font-size:18px;font-weight:900;color:var(--gold);">🔔 Notifications</div>
+        <div style="display:flex;gap:6px;">
+          <button class="btn secondary sm" onclick="notifMarkAllRead()">Mark read</button>
+          <button class="btn secondary sm" onclick="notifClear()">Clear</button>
+        </div>
+      </div>
+      <div id="notif-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- SAVED ADDRESSES SHEET -->
+<div class="mover" id="addr-m" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">🏠 Saved Addresses</div>
+      <div style="font-size:11px;color:var(--text2);margin-bottom:12px;">Default address delivery checkout me auto-fill hoga.</div>
+      <div id="addr-list"></div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+        <div style="font-size:13px;font-weight:900;color:var(--gold-light);margin-bottom:8px;">➕ Add New Address</div>
+        <select class="inp" id="ad-label-sel" style="margin-bottom:8px;"><option>Home</option><option>Work</option><option>Other</option></select>
+        <input class="inp" id="ad-name" placeholder="Receiver name" style="margin-bottom:8px;">
+        <input class="inp" id="ad-phone" placeholder="Phone number" inputmode="numeric" maxlength="10" style="margin-bottom:8px;">
+        <textarea class="inp" id="ad-line" placeholder="House no, street, landmark, city..." style="margin-bottom:8px;min-height:66px;resize:none;"></textarea>
+        <button class="btn primary full" id="ad-save-btn" onclick="saveAddrFromForm()">Save Address</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- OFFERS SHEET -->
+<div class="mover" id="offers-m" onclick="if(event.target===this)closeOffersSheet()">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">🔥 Today's Offers</div>
+      <div style="font-size:11px;color:var(--text2);margin-bottom:12px;">Tap any offer — cart me items hone par promo auto-apply hoga.</div>
+      <div id="offers-sheet-list" class="offer-sheet-list"></div>
+      <div style="font-size:10px;color:var(--text2);margin-top:10px;">* Offers T&C apply. Festival offers admin se control hote hain.</div>
+    </div>
+  </div>
+</div>
+
+<!-- ADVANCED FILTERS SHEET -->
+<div class="mover" id="filt-m" onclick="if(event.target===this)closeFilterSheet()">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div class="fsheet-head">
+      <div>
+        <div class="fsheet-title">🎛️ Filters</div>
+        <div class="fsheet-sub">Apne mood aur budget ke hisaab se dishes chuno</div>
+      </div>
+      <button class="btn secondary sm" onclick="closeFilterSheet()" aria-label="Close filters">✕</button>
+    </div>
+    <div class="fsheet-body">
+      <div class="fgroup">
+        <div class="fgroup-lbl">Sort by <span>Default: Recommended</span></div>
+        <div class="fopts">
+          <button class="fopt on" data-adv="sort" data-val="rec" onclick="pickAdv(this)">✨ Recommended</button>
+          <button class="fopt" data-adv="sort" data-val="price_asc" onclick="pickAdv(this)">₹ Low → High</button>
+          <button class="fopt" data-adv="sort" data-val="price_desc" onclick="pickAdv(this)">₹ High → Low</button>
+          <button class="fopt" data-adv="sort" data-val="fastest" onclick="pickAdv(this)">⚡ Fastest</button>
+          <button class="fopt" data-adv="sort" data-val="name" onclick="pickAdv(this)">🔤 A → Z</button>
+        </div>
+      </div>
+      <div class="fgroup">
+        <div class="fgroup-lbl">Max price</div>
+        <div class="fopts">
+          <button class="fopt on" data-adv="maxPrice" data-val="0" onclick="pickAdv(this)">Any</button>
+          <button class="fopt" data-adv="maxPrice" data-val="99" onclick="pickAdv(this)">Under ₹99</button>
+          <button class="fopt" data-adv="maxPrice" data-val="149" onclick="pickAdv(this)">Under ₹149</button>
+          <button class="fopt" data-adv="maxPrice" data-val="199" onclick="pickAdv(this)">Under ₹199</button>
+          <button class="fopt" data-adv="maxPrice" data-val="299" onclick="pickAdv(this)">Under ₹299</button>
+        </div>
+      </div>
+      <div class="fgroup">
+        <div class="fgroup-lbl">Prep time</div>
+        <div class="fopts">
+          <button class="fopt on" data-adv="maxPrep" data-val="0" onclick="pickAdv(this)">Any</button>
+          <button class="fopt" data-adv="maxPrep" data-val="10" onclick="pickAdv(this)">≤ 10 min</button>
+          <button class="fopt" data-adv="maxPrep" data-val="15" onclick="pickAdv(this)">≤ 15 min</button>
+          <button class="fopt" data-adv="maxPrep" data-val="20" onclick="pickAdv(this)">≤ 20 min</button>
+        </div>
+      </div>
+    </div>
+    <div class="fsheet-foot">
+      <button class="btn secondary" style="flex:1;" onclick="resetAdvFilters()">↺ Reset</button>
+      <button class="btn primary" style="flex:2;" id="filt-apply" onclick="applyAdvFilters()">Show Results</button>
+    </div>
+  </div>
+</div>
+
+<!-- LIVE ORDER MAP SHEET -->
+<div class="mover" id="ordmap-m" onclick="if(event.target===this)closeOrderMap()">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:14px 16px 4px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+      <div style="min-width:0;">
+        <div style="font-size:18px;font-weight:900;color:var(--gold);">🗺️ Live Order Map</div>
+        <div id="omap-sub" style="font-size:11px;color:var(--text2);margin-top:3px;line-height:1.4;">Rider ki live location...</div>
+      </div>
+      <button class="btn secondary sm" style="flex-shrink:0;" onclick="closeOrderMap()" aria-label="Close map">✕</button>
+    </div>
+    <div class="omap-wrap">
+      <div id="omap"></div>
+      <div id="omap-loading"><div class="omap-spin"></div><span>Loading live map…</span></div>
+      <div id="omap-fallback" style="display:none;"></div>
+      <div class="omap-eta" id="omap-eta">Connecting…</div>
+    </div>
+    <div class="omap-info" id="omap-info"></div>
+    <div style="padding:0 16px 16px;display:flex;gap:8px;">
+      <button class="btn primary sm" style="flex:1;" id="omap-call" onclick="mapCallRider()">📞 Call Rider</button>
+      <button class="btn secondary sm" style="flex:1;" onclick="refreshOrderMap(true)">🔄 Refresh</button>
+      <button class="btn secondary sm" style="flex-shrink:0;" id="omap-gmaps" onclick="mapOpenExternal()" aria-label="Open in Google Maps">↗</button>
+    </div>
+  </div>
+</div>
+
+<!-- TABLE RESERVATION SHEET -->
+<div class="mover" id="reserve-m" onclick="if(event.target===this)closeReserveModal()">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;">
+        <div>
+          <div style="font-size:18px;font-weight:900;color:var(--gold);">🪑 Book a Table</div>
+          <div style="font-size:11px;color:var(--text2);margin-top:2px;">Dine-in reservation — Townside Cafe</div>
+        </div>
+        <button class="btn secondary sm" onclick="closeReserveModal()">✕</button>
+      </div>
+      <label class="inp-lbl">Name</label>
+      <input class="inp" id="res-name" placeholder="Your name" style="margin-bottom:8px;">
+      <label class="inp-lbl">Mobile Number</label>
+      <input class="inp" id="res-phone" type="tel" maxlength="10" inputmode="numeric" placeholder="10-digit mobile" style="margin-bottom:8px;">
+      <div style="display:flex;gap:8px;">
+        <div style="flex:1;">
+          <label class="inp-lbl">Date</label>
+          <input class="inp" id="res-date" type="date" style="margin-bottom:8px;">
+        </div>
+        <div style="flex:1;">
+          <label class="inp-lbl">Time</label>
+          <input class="inp" id="res-time" type="time" style="margin-bottom:8px;">
+        </div>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <div style="flex:1;">
+          <label class="inp-lbl">Guests</label>
+          <select class="inp" id="res-guests" style="margin-bottom:8px;">
+            <option value="1">1 Guest</option><option value="2" selected>2 Guests</option>
+            <option value="3">3 Guests</option><option value="4">4 Guests</option>
+            <option value="5">5 Guests</option><option value="6">6 Guests</option>
+            <option value="8">8 Guests</option><option value="10">10 Guests</option>
+          </select>
+        </div>
+        <div style="flex:1;">
+          <label class="inp-lbl">Preference</label>
+          <select class="inp" id="res-pref" style="margin-bottom:8px;">
+            <option value="any">Any Seating</option><option value="veg">Pure Veg Preference</option>
+            <option value="window">Window Seat</option><option value="family">Family Section</option>
+          </select>
+        </div>
+      </div>
+      <label class="inp-lbl">Special Request (optional)</label>
+      <textarea class="inp" id="res-notes" placeholder="Birthday, anniversary, high chair, etc." style="min-height:60px;resize:none;margin-bottom:12px;"></textarea>
+      <div style="display:flex;gap:8px;">
+        <button class="btn primary full" id="res-submit" onclick="submitReservation()">Confirm Reservation →</button>
+      </div>
+      <div style="margin-top:10px;text-align:center;">
+        <button class="btn secondary sm" onclick="closeReserveModal();openMyReservations()">📋 My Reservations</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- MY RESERVATIONS SHEET -->
+<div class="mover" id="reslist-m" onclick="if(event.target===this)closeMyReservations()">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;">
+        <div style="font-size:18px;font-weight:900;color:var(--gold);">📅 My Table Reservations</div>
+        <button class="btn secondary sm" onclick="closeMyReservations()">✕</button>
+      </div>
+      <div id="reslist"></div>
+      <div style="margin-top:12px;text-align:center;">
+        <button class="btn primary sm" onclick="closeMyReservations();openReserveModal()">+ New Reservation</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- COUPON / PROMO SHEET -->
+<div class="mover" id="coupon-m" onclick="if(event.target===this)closeCouponSheet()">
+  <div class="msheet">
+    <div class="mhandle"></div>
+    <div style="padding:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;">
+        <div style="font-size:18px;font-weight:900;color:var(--gold);">🏷️ Coupons & Offers</div>
+        <button class="btn secondary sm" onclick="closeCouponSheet()">✕</button>
+      </div>
+      <div style="font-size:11px;color:var(--text2);margin-bottom:12px;">Tap a coupon to apply. Best offer for your cart is highlighted.</div>
+      <div id="coupon-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- FIRST-RUN ONBOARDING -->
+<!-- CUSTOMER LOGIN / REGISTRATION -->
+<div id="auth-screen" class="auth-screen">
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="auth-logo">🌿</div>
+      <div class="auth-kicker">TOWNSIDE CAFE</div>
+      <div class="auth-title">Welcome to the forest table</div>
+      <div class="auth-sub" id="auth-sub">Login karein — orders, addresses aur offers ek hi jagah milenge.</div>
+    </div>
+
+    <div class="auth-tabs">
+      <button class="auth-tab on" id="auth-tab-login" onclick="setAuthTab('login')">🔐 Login</button>
+      <button class="auth-tab" id="auth-tab-register" onclick="setAuthTab('register')">✨ Create Account</button>
+    </div>
+
+    <div class="auth-err" id="auth-err"></div>
+
+    <div class="auth-pane on" id="auth-pane-login">
+      <label class="inp-lbl">Mobile Number</label>
+      <input class="inp auth-input" id="auth-login-phone" type="tel" maxlength="10" inputmode="numeric" placeholder="10-digit mobile" autocomplete="tel" onkeydown="if(event.key==='Enter')authLogin()">
+      <label class="inp-lbl">PIN</label>
+      <input class="inp auth-input" id="auth-login-pin" type="password" maxlength="6" inputmode="numeric" placeholder="4–6 digit PIN" autocomplete="current-password" onkeydown="if(event.key==='Enter')authLogin()">
+      <button class="btn primary full auth-submit" id="auth-login-btn" onclick="authLogin()">Login &amp; Continue →</button>
+      <div class="auth-switch">New here? <b onclick="setAuthTab('register')">Create an account</b></div>
+    </div>
+
+    <div class="auth-pane" id="auth-pane-register">
+      <label class="inp-lbl">Your Name</label>
+      <input class="inp auth-input" id="auth-reg-name" placeholder="Full name" autocomplete="name" onkeydown="if(event.key==='Enter')authRegister()">
+      <label class="inp-lbl">Mobile Number</label>
+      <input class="inp auth-input" id="auth-reg-phone" type="tel" maxlength="10" inputmode="numeric" placeholder="10-digit mobile" autocomplete="tel" onkeydown="if(event.key==='Enter')authRegister()">
+      <div style="display:flex;gap:8px;">
+        <div style="flex:1;"><label class="inp-lbl">Create PIN</label><input class="inp auth-input" id="auth-reg-pin" type="password" maxlength="6" inputmode="numeric" placeholder="4–6 digits" onkeydown="if(event.key==='Enter')authRegister()"></div>
+        <div style="flex:1;"><label class="inp-lbl">Confirm PIN</label><input class="inp auth-input" id="auth-reg-pin2" type="password" maxlength="6" inputmode="numeric" placeholder="Re-enter PIN" onkeydown="if(event.key==='Enter')authRegister()"></div>
+      </div>
+      <label class="inp-lbl">Default Address <span style="color:var(--text3);font-weight:600;">(optional)</span></label>
+      <textarea class="inp auth-input" id="auth-reg-addr" placeholder="House no, street, area..." style="min-height:60px;resize:none;"></textarea>
+      <button class="btn primary full auth-submit" id="auth-reg-btn" onclick="authRegister()">Create Account 🎉</button>
+      <div class="auth-switch">Already registered? <b onclick="setAuthTab('login')">Login</b></div>
+    </div>
+
+    <div class="auth-divider"><span>or</span></div>
+    <button class="btn secondary full" onclick="continueAsGuest()">Browse Menu as Guest →</button>
+    <div class="auth-note">🔒 PIN secure hai. Guest checkout bhi available hai — login se orders &amp; addresses sab devices par milenge.</div>
+  </div>
+</div>
+
+<div id="onb">
+  <div class="onb-card">
+    <button id="onb-skip" class="onb-skip" onclick="skipOnboarding()">Skip</button>
+    <div class="onb-emoji" id="onb-emoji">🌿</div>
+    <div class="onb-kicker">TOWNSIDE CAFE</div>
+    <div class="onb-title" id="onb-title">Townside Cafe</div>
+    <div class="onb-desc" id="onb-desc"></div>
+    <div class="onb-dots" id="onb-dots"></div>
+    <button class="btn primary full" id="onb-next" onclick="onbNext()">Next ›</button>
+  </div>
+</div>
+
+<script src="starter_menu.js"></script>
+<script src="dish_images.js?v=8"></script>
+<script src="app.js?v=43"></script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+
+# Databases and live data (never commit business data)
+*.db
+*.db-shm
+*.db-wal
+*.db.tmp*
+*.sqlite
+*.sqlite3
+backend/backups/
+backend/db/exports/
+data/runtime/
+_backups/
+*.zip
+*.tar.gz
+
+# Secrets and sessions
+.env
+.env.*
+!.env.example
+auth_info*/
+.wwebjs_auth/
+.wwebjs_cache/
+baileys_auth*/
+wa_session*/
+*.pem
+*.key
+
+# Business spreadsheets (customer/financial data)
+*.xlsx
+*.csv
+
+# Test output
+test-results/
+playwright-report/
+coverage/
+tmp/
+*.log
+
+# Imported business data
+data/excel-import/*
+!data/excel-import/database_schema.sql
+
