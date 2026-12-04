@@ -1,0 +1,33 @@
+/* =====================================================================
+   FoodFlow — one shared theme (tokens only). Loaded by the customer QR menu,
+   the owner app / POS (admin) and the welcome page, so every screen uses the
+   same colours, type, radius and motion.
+
+   Fixed for every business: ink (deep green), cream, paper, line, success.
+   Per business: the brand colour comes from that business's own setting
+   (--ff-brand, set by foodflow-ui.js / app.js). Default brand is FoodFlow orange.
+   ===================================================================== */
+:root {
+  --ffx-ink: #0b1a13;
+  --ffx-ink-2: #132a1f;
+  --ffx-ink-3: #1d3a2c;
+  --ffx-ink-text: #cfe0d6;
+  --ffx-ink-mut: #9fb3a8;
+  --ffx-cream: #f6efe3;
+  --ffx-paper: #fbfaf7;
+  --ffx-line: #ece7dd;
+  --ffx-text: #0b1a13;
+  --ffx-mut: #6b7280;
+  --ffx-ok: #16a34a;
+  --ffx-warn: #f59e0b;
+  --ffx-bad: #dc2626;
+  --ffx-b1: var(--ff-brand, #E8590C);
+  --ffx-b2: color-mix(in srgb, var(--ffx-b1) 45%, #F59E0B);
+  --ffx-grad: linear-gradient(135deg, var(--ffx-b2), var(--ffx-b1));
+  --ffx-glow: 0 8px 20px color-mix(in srgb, var(--ffx-b1) 32%, transparent);
+  --ffx-r: 18px;
+  --ffx-r-lg: 28px;
+  --ffx-shadow: 0 10px 30px rgba(11, 26, 19, .10), 0 2px 6px rgba(11, 26, 19, .05);
+  --ffx-e: cubic-bezier(.22, 1, .36, 1);
+  --ffx-font: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}

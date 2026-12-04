@@ -200,3 +200,10 @@ Looks only: no feature, API, database or id changes. Design preview the owner ap
 - Add to cart: the dish photo flies into the bag and the badge bumps. Category pill bob and underline, card entrance on category change, hover lift and light sweep, featured banner float, detail photo zoom.
 - Uses each business's own dish photos; no stock photos were added. Everything is off under reduced motion.
 - Tests: `scripts/test_premium_ui.js` (menu cues match dish names, cart count unchanged, no flicker, reduced motion still).
+
+### One FoodFlow theme + QR menu new look
+- Shared tokens in `app/ff-theme.css` (ink #0b1a13, cream, paper, line, brand gradient from each business's own colour, Plus Jakarta Sans), loaded by the QR menu, the owner app/POS (`/app/ff-theme.css`) and the welcome page.
+- QR menu (`app/ff-qr.css|js`, in `index.html`, `Menu/index.html`, `app/index.html`): ink home with headline, search and categories; light menu sheet with sticky category tabs (gliding underline), dish rows, ink "View cart" pill; screens slide in; order ETA shown as a big live number. Elements are only regrouped: every id and handler is unchanged.
+- Owner app/POS sidebar and backgrounds, and the welcome page colours and type, moved onto the same tokens.
+- Fix: customer order cards no longer fall back to "Townside Cafe" for other businesses.
+- Tests: `scripts/test_premium_ui.js` (regrouping keeps every part once, tabs pick the right dishes, cart pill, big ETA, same tokens on all three surfaces, reduced motion).
