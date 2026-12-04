@@ -141,17 +141,17 @@
 
   function renderBusinesses(d) {
     return `
-      <div class="ff-table-wrap"><table class="ff-table" id="ff-business-table">
+      <div class="ff-table-wrap"><table class="ff-table ff-table-stack" id="ff-business-table">
         <thead><tr><th>Business</th><th>Status</th><th>Plan</th><th class="num">Today</th><th class="num">30 days</th><th class="num">Menu / Staff / Branches</th><th>Last order</th><th></th></tr></thead>
         <tbody>${d.businesses.map(b => `
           <tr data-id="${esc(b.id)}">
-            <td><b>${esc(b.name)}</b>${b.is_primary ? ' <small class="ff-pill">primary</small>' : ''}<br><small>${esc(b.city || '')} ${b.phone ? '· ' + esc(b.phone) : ''}</small></td>
-            <td>${statusPill(b.status)}</td>
-            <td>${esc(b.plan_name || b.plan_code || '—')}${b.complimentary ? ' <small>(complimentary)</small>' : ''}<br><small>${statusPill(b.subscription_status)}${b.trial_days_left != null && b.subscription_status !== 'active' ? ` ${Math.max(0, b.trial_days_left)}d left` : ''}</small></td>
-            <td class="num">${b.orders_today} · ${esc(money(b.sales_today))}</td>
-            <td class="num">${b.orders_30d} · ${esc(money(b.sales_30d))}</td>
-            <td class="num">${b.menu_items} / ${b.staff} / ${b.branches}</td>
-            <td><small>${esc(b.last_order_at || '—')}</small></td>
+            <td class="ff-cell-title"><b>${esc(b.name)}</b>${b.is_primary ? ' <small class="ff-pill">primary</small>' : ''}<br><small>${esc(b.city || '')} ${b.phone ? '· ' + esc(b.phone) : ''}</small></td>
+            <td data-label="Status">${statusPill(b.status)}</td>
+            <td data-label="Plan"><span class="ff-cell-v">${esc(b.plan_name || b.plan_code || '—')}${b.complimentary ? ' <small>(complimentary)</small>' : ''}<br><small>${statusPill(b.subscription_status)}${b.trial_days_left != null && b.subscription_status !== 'active' ? ` ${Math.max(0, b.trial_days_left)}d left` : ''}</small></span></td>
+            <td class="num" data-label="Today">${b.orders_today} · ${esc(money(b.sales_today))}</td>
+            <td class="num" data-label="30 days">${b.orders_30d} · ${esc(money(b.sales_30d))}</td>
+            <td class="num" data-label="Menu / Staff / Branches">${b.menu_items} / ${b.staff} / ${b.branches}</td>
+            <td data-label="Last order"><small>${esc(b.last_order_at || '—')}</small></td>
             <td class="ff-actions">
               ${b.is_primary ? '' : (b.status === 'active'
                 ? `<button type="button" class="btn-outline" data-act="suspend">Suspend</button>`
@@ -201,7 +201,7 @@
         <div class="ff-kpi"><span>Paying · MRR</span><b>${t.paying} · ${esc(money(t.mrr_inr))}</b><small>monthly recurring revenue · ${t.complimentary} complimentary</small></div>
         <div class="ff-kpi"><span>Platform sales today</span><b>${esc(money(t.sales_today))}</b><small>${t.orders_today} orders · ${esc(money(t.sales_30d))} in 30 days</small></div>
       </div>
-      <div class="ff-tabs" role="tablist">
+      <div class="ff-tabs ff-tabs-scroll" role="tablist">
         ${[['businesses', 'Businesses'], ['security', 'Locked accounts'], ['audit', 'Platform audit']].map(([k, l]) => `<button type="button" role="tab" class="ff-tab ${consoleState.tab === k ? 'active' : ''}" data-tab="${k}">${l}</button>`).join('')}
         <button type="button" class="ff-tab ff-refresh" data-refresh="1" title="Refresh">↻</button>
       </div>

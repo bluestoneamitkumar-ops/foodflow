@@ -505,3 +505,93 @@ input[type=date] { padding: 0 10px !important; }
 span[style*="rgba(0,0,0,0.45)"] { background: var(--ff-surface-2) !important; border-color: var(--ff-border-strong) !important; color: var(--ff-text-2) !important; }
 .pfc-badge, .pfc-total, .pos-floating-cart-bar * { color: inherit; }
 .pos-mobile-view-tabs { background: var(--ff-surface) !important; border: 1px solid var(--ff-border) !important; backdrop-filter: none !important; box-shadow: var(--ff-shadow-sm) !important; }
+
+/* ── Round 7 (Phase 4a polish): dark theme, tab strips, headers, mobile filters, toasts ── */
+/* Status badges: readable on dark surfaces */
+:root[data-theme="dark"] .badge.green,
+:root[data-theme="dark"] .badge[style*="background:#22c55e"],
+:root[data-theme="dark"] .badge[style*="background:#15803d"] { background: rgba(34,197,94,.16) !important; color: #4ade80 !important; }
+:root[data-theme="dark"] .badge.red { background: rgba(248,113,113,.16) !important; color: #fca5a5 !important; }
+:root[data-theme="dark"] .badge.yellow, :root[data-theme="dark"] .badge.gold, :root[data-theme="dark"] .badge.orange { background: rgba(251,191,36,.16) !important; color: #fcd34d !important; }
+:root[data-theme="dark"] .badge.blue { background: rgba(96,165,250,.16) !important; color: #93c5fd !important; }
+:root[data-theme="dark"] input, :root[data-theme="dark"] select, :root[data-theme="dark"] textarea { color-scheme: dark; }
+:root[data-theme="dark"] ::placeholder { color: var(--ff-text-3) !important; opacity: 1; }
+/* Profit / loss values keep their meaning colour (the generic stat colour rule is !important) */
+.stat-card .stat-value.is-negative { color: var(--ff-danger) !important; }
+.stat-card .stat-value.is-positive { color: var(--ff-ok) !important; }
+:root[data-theme="dark"] .stat-card .stat-value.is-negative { color: #f87171 !important; }
+:root[data-theme="dark"] .stat-card .stat-value.is-positive { color: #4ade80 !important; }
+
+/* Tab strips: tabs keep their full label and the strip scrolls sideways instead of clipping */
+.ff-tabstrip { display: flex !important; flex-wrap: nowrap !important; overflow-x: auto !important; gap: 8px !important; border-bottom: 1px solid var(--ff-border) !important; padding: 2px 2px 12px !important; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.ff-tabstrip > button { flex: 0 0 auto !important; scroll-snap-align: start; background: var(--ff-surface) !important; border: 1px solid var(--ff-border) !important; color: var(--ff-text-2) !important; font-weight: 600 !important; box-shadow: none !important; }
+.ff-tabstrip > button:hover { border-color: var(--ff-border-strong) !important; color: var(--ff-text) !important; }
+.ff-tabstrip > button.active { background: var(--ff-brand) !important; border-color: var(--ff-brand) !important; color: var(--ff-on-brand) !important; }
+.ff-tabstrip > button.active span { background: rgba(255,255,255,.22) !important; color: inherit !important; }
+
+/* Section headers: action buttons never get squeezed into clipped text */
+.card-header > div:last-child:not(:first-child) { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; min-width: 0; }
+.card-header button, .card-header .btn-outline, .card-header .btn-primary { flex: 0 0 auto; }
+.card-header input[type=date] { flex: 0 1 160px; min-width: 130px; }
+
+@media (max-width: 768px) {
+  /* Top bar: the page title gives way so the business switcher stays readable */
+  .topbar > div:first-child { flex: 1 1 auto !important; min-width: 0 !important; }
+  .topbar > div:first-child > div { min-width: 0; }
+  #page-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 1.02rem !important; }
+  .topbar-actions { flex: 0 0 auto !important; flex-wrap: nowrap !important; }
+  #admin-current-cafe-name { display: inline-block; max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+
+  /* Filter rows: a tidy two-column grid with normal-height controls */
+  .card-header .filters, .filters { display: grid !important; grid-template-columns: 1fr 1fr; gap: 8px !important; width: 100% !important; }
+  .card-header .filters > *, .filters > * { width: 100% !important; max-width: none !important; min-width: 0 !important; height: 40px !important; min-height: 40px !important; flex: none !important; box-sizing: border-box; }
+  .card-header .filters > button:last-child:nth-child(odd), .filters > button:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .card-header > div:last-child:not(:first-child) { justify-content: stretch; }
+  .card-header > div:last-child:not(:first-child) > input[type=date] { flex: 1 1 45%; }
+  .card-header > div:last-child:not(:first-child) > button { flex: 1 1 45%; }
+
+  /* Toasts sit above the bottom navigation, full width */
+  .toast-msg { left: 12px !important; right: 12px !important; bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important; justify-content: center; text-align: center; }
+}
+
+/* ── Receipt preview: looks like paper in both themes ── */
+#receipt-preview-content { background: #fff; color: #000; border-radius: 10px; padding: 8px 0; }
+:root[data-theme="dark"] #receipt-preview-content { box-shadow: 0 0 0 1px var(--ff-border); }
+
+/* ── Super Admin console on phones ── */
+.ff-table thead, .ff-table thead tr, .ff-table th { background: transparent !important; background-image: none !important; }
+.ff-tabs-scroll { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; }
+.ff-tabs-scroll::-webkit-scrollbar { display: none; }
+.ff-tabs-scroll .ff-tab { flex: 0 0 auto; white-space: nowrap; }
+.ff-tabs-scroll .ff-refresh { margin-left: auto; }
+@media (max-width: 640px) {
+  .ff-kpis { grid-template-columns: 1fr 1fr !important; gap: 8px !important; }
+  .ff-kpi { padding: 12px !important; min-width: 0; }
+  .ff-kpi b { font-size: 1.15rem !important; word-break: break-word; }
+  .ff-kpi small { font-size: .72rem !important; }
+  /* Business list becomes one card per business */
+  .ff-table-stack, .ff-table-stack tbody, .ff-table-stack tr, .ff-table-stack td { display: block; width: 100%; box-sizing: border-box; }
+  .ff-table-stack thead { display: none; }
+  .ff-table-stack tr { background: var(--ff-surface); border: 1px solid var(--ff-border); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; box-shadow: var(--ff-shadow-sm); }
+  .ff-table-stack td { border: 0 !important; padding: 4px 0 !important; text-align: left !important; }
+  .ff-table-stack td[data-label] { display: flex; justify-content: space-between; gap: 12px; }
+  .ff-table-stack td[data-label]::before { content: attr(data-label); color: var(--ff-text-3); font-size: .74rem; font-weight: 600; flex: 0 0 auto; }
+  .ff-table-stack td.ff-cell-title { font-size: .95rem; padding-bottom: 6px !important; border-bottom: 1px solid var(--ff-border) !important; margin-bottom: 4px; }
+  .ff-table-stack td.ff-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px !important; }
+  .ff-table-stack td.ff-actions:empty { display: none; }
+  .ff-table-stack td.ff-actions .btn-outline { flex: 1 1 auto; }
+}
+@media (max-width: 640px) {
+  .ff-table-stack td .ff-cell-v { text-align: right; }
+  .ff-tabs-scroll .ff-tab { padding: 9px 10px !important; }
+}
+/* Top bar: the title shrinks (with …) before any action is clipped */
+.topbar > div:first-child { flex: 0 1 auto !important; min-width: 0 !important; overflow: hidden; }
+.topbar > div:first-child > div { min-width: 0; }
+#page-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar-actions { flex: 0 0 auto !important; max-width: calc(100% - 220px); }
+@media (max-width: 768px) {
+  .topbar-actions { max-width: 62% !important; }
+  .admin-cafe-switcher-wrap { min-width: 0; }
+  .admin-cafe-switcher-wrap > button { display: block !important; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}

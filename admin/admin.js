@@ -12312,14 +12312,15 @@ async function loadReports() {
     const salaryEst = staffList.reduce((sum, s) => sum + (s.salary || 0), 0);
     const netProfit = pnl.revenue - foodCostEst - salaryEst - pnl.expense;
 
-    document.getElementById('pnl-gross-revenue').textContent = `₹${pnl.revenue.toLocaleString('en-IN')}`;
+    document.getElementById('pnl-gross-revenue').textContent = formatSignedINR(pnl.revenue);
     document.getElementById('pnl-food-cost').textContent = `₹${foodCostEst.toLocaleString('en-IN')}`;
     document.getElementById('pnl-salaries').textContent = `₹${salaryEst.toLocaleString('en-IN')}`;
     document.getElementById('pnl-overhead-expenses').textContent = `₹${pnl.expense.toLocaleString('en-IN')}`;
 
     const netEl = document.getElementById('pnl-net-profit');
-    netEl.textContent = `₹${netProfit.toLocaleString('en-IN')}`;
-    netEl.style.color = netProfit >= 0 ? 'var(--green-light)' : 'var(--danger)';
+    netEl.textContent = formatSignedINR(netProfit);
+    netEl.classList.toggle('is-negative', netProfit < 0);
+    netEl.classList.toggle('is-positive', netProfit >= 0);
 
     // Product wise sales
     const prodTbody = document.querySelector('#report-products-table tbody');
@@ -12826,19 +12827,19 @@ async function loadSettings() {
       if (typeof updateSuperadminTenantBanner === 'function') updateSuperadminTenantBanner();
     } catch (_) {}
 
-    document.getElementById('set-cafe_name').value = s.cafe_name || 'Townside Cafe';
-    if (document.getElementById('set-cafe_tagline')) document.getElementById('set-cafe_tagline').value = s.cafe_tagline || 'Sip · Bite · Vibe';
+    document.getElementById('set-cafe_name').value = s.cafe_name || '';
+    if (document.getElementById('set-cafe_tagline')) document.getElementById('set-cafe_tagline').value = s.cafe_tagline || '';
     if (document.getElementById('set-cafe_food_type')) document.getElementById('set-cafe_food_type').value = s.cafe_food_type || '100% Pure Vegetarian';
     if (document.getElementById('set-cafe_logo')) document.getElementById('set-cafe_logo').value = s.cafe_logo || '/logo.png';
     document.getElementById('set-currency_symbol').value = s.currency_symbol || '₹';
-    document.getElementById('set-cafe_address').value = s.cafe_address || 'Bhatwan, Pathankot, Punjab, India';
+    document.getElementById('set-cafe_address').value = s.cafe_address || '';
     document.getElementById('set-cafe_phone').value = s.cafe_phone || '';
-    document.getElementById('set-cafe_email').value = s.cafe_email || 'admin@townsidecafe.in';
+    document.getElementById('set-cafe_email').value = s.cafe_email || '';
     document.getElementById('set-gst_number').value = s.gst_number || '';
-    document.getElementById('set-tax_rate').value = s.tax_rate || 5;
+    document.getElementById('set-tax_rate').value = (s.tax_rate ?? 5);
     document.getElementById('set-upi_id').value = s.upi_id || '';
     document.getElementById('set-backup_retention_days').value = s.backup_retention_days || 30;
-    document.getElementById('set-receipt_footer').value = s.receipt_footer || 'Thank you for visiting Townside Cafe, Bhatwan, Pathankot! Please visit again.';
+    document.getElementById('set-receipt_footer').value = s.receipt_footer || '';
 
     // Passcode security settings
     if (document.getElementById('set-passcode_enabled')) {
@@ -12938,6 +12939,14 @@ async function saveSettings(e) {
 // 20. THERMAL RECEIPT PRINTING
 // ==========================================
 
+// Money for display: "-₹53,513.95" (sign before the symbol), at most 2 decimals
+function formatSignedINR(n) {
+  const v = Number(n) || 0;
+  const abs = Math.abs(v).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  return (v < 0 ? '-₹' : '₹') + abs;
+}
+window.formatSignedINR = formatSignedINR;
+
 function renderReceipt(orderId, order, orderNumber) {
   // Receipt branding always comes from the signed-in business's settings (never Townside defaults)
   const rs = window.currentSettings || {};
@@ -12946,8 +12955,12 @@ function renderReceipt(orderId, order, orderNumber) {
   const rcAddress = escapeHtml(rs.cafe_address || '');
   const rcPhone = rs.cafe_phone ? 'Ph: +91 ' + escapeHtml(rs.cafe_phone) : '';
   const rcFoodType = escapeHtml(rs.cafe_food_type || '');
-  const rcLogo = escapeHtml(rs.cafe_logo || '/logo.png');
+  // '/logo.png' is the platform's built-in default (Townside's logo): only the primary business prints it
+  const rcSignedInCafe = (() => { try { return JSON.parse(localStorage.getItem('townside_user') || '{}').cafe_id || ''; } catch (_) { return ''; } })();
+  const rcLogo = escapeHtml((rs.cafe_logo && (rs.cafe_logo !== '/logo.png' || rcSignedInCafe === 'townside')) ? rs.cafe_logo : '');
   const rcUpi = escapeHtml(rs.upi_id || '');
+  const rcFooter = escapeHtml(rs.receipt_footer || '');
+  const rcGst = order.gst_number ? '' : escapeHtml(rs.gst_number || '');
   const container = document.getElementById('receipt-preview-content');
   const printContainer = document.getElementById('receipt-content');
   const modalHeader = document.querySelector('#receipt-modal .modal-header h3');
@@ -12961,6 +12974,11 @@ function renderReceipt(orderId, order, orderNumber) {
   const items = order.items || [];
   const subtotal = Number(order.subtotal || items.reduce((s, it) => s + (it.line_total || (it.qty * it.unit_price)), 0));
   const tax = Number(order.tax || Math.round(subtotal * (order.tax_rate !== undefined ? order.tax_rate : 0.05) * 100) / 100);
+  const rcTaxPct = (() => {
+    const base = subtotal - Number(order.discount || 0);
+    if (tax > 0 && base > 0) { const pct = Math.round((tax / base) * 1000) / 10; if (Math.abs(pct - Math.round(pct)) < 0.15) return String(Math.round(pct)); return String(pct); }
+    return rs.tax_rate ? String(rs.tax_rate) : '';
+  })();
   const discount = Number(order.discount || 0);
   const parcel = Number(order.parcel_charge || 0);
   const delivery = Number(order.delivery_charge || 0);
@@ -13010,13 +13028,13 @@ function renderReceipt(orderId, order, orderNumber) {
   } else if (window.currentActiveTheme && window.currentActiveTheme.theme_greeting) {
     festivalGreeting = window.currentActiveTheme.theme_greeting.replace(/artisan\s*/gi, 'Fresh ');
   } else {
-    festivalGreeting = 'Welcome to Townside Cafe! Celebrate with Fresh Pizzas, Sparkling Drinks & Festival Combos!';
+    festivalGreeting = '';
   }
 
   const receiptHTML = `
     <div style="font-family:'Courier New', monospace; font-size:12px; line-height:1.4; color:#000; background:#fff; padding:16px; width:290px; margin:0 auto; text-align:center">
       <!-- BRAND LOGO -->
-      <img src="${rcLogo}" alt="${rcName}" style="width:58px; height:58px; object-fit:contain; border-radius:50%; margin:0 auto 6px auto; display:block;" onerror="this.style.display='none'" />
+      ${rcLogo ? `<img src="${rcLogo}" alt="${rcName}" style="width:58px; height:58px; object-fit:contain; border-radius:50%; margin:0 auto 6px auto; display:block;" onerror="this.style.display='none'" />` : ''}
       
       <!-- BRAND HEADER -->
       <div style="font-size:18px; font-weight:900; letter-spacing:1px; text-transform:uppercase; color:#000">${rcName}</div>
@@ -13026,9 +13044,9 @@ function renderReceipt(orderId, order, orderNumber) {
       ${order.gst_number ? `<div style="font-size:10px; font-weight:700; color:#111">GSTIN: ${escapeHtml(order.gst_number)}</div>` : ''}
 
       <!-- FESTIVAL / BRAND GREETING BANNER -->
-      <div style="margin:8px 0; padding:6px 8px; border:1px dashed #555; border-radius:4px; background:#f7f7f7; font-size:10px; font-weight:800; color:#111; letter-spacing:0.3px; line-height:1.35">
+      ${festivalGreeting ? `<div class="rc-greeting" style="margin:8px 0; padding:6px 8px; border:1px dashed #555; border-radius:4px; background:#f7f7f7; font-size:10px; font-weight:800; color:#111; letter-spacing:0.3px; line-height:1.35">
         ✦ ${escapeHtml(festivalGreeting)} ✦
-      </div>
+      </div>` : ''}
 
       <!-- INVOICE & CUSTOMER DETAILS BOX -->
       <div style="text-align:left; font-size:11.5px; background:#fafafa; border:1px solid #e0e0e0; border-radius:4px; padding:6px 8px; margin:8px 0">
@@ -13103,7 +13121,7 @@ function renderReceipt(orderId, order, orderNumber) {
         ` : ''}
         ${tax > 0 ? `
           <div style="display:flex; justify-content:space-between; margin-bottom:2px">
-            <span>GST (5%):</span>
+            <span>GST${rcTaxPct ? ` (${rcTaxPct}%)` : ''}:</span>
             <span>₹${tax.toFixed(2)}</span>
           </div>
         ` : ''}
@@ -13164,11 +13182,9 @@ function renderReceipt(orderId, order, orderNumber) {
       <!-- FOOTER GREETINGS & SIGN-OFF -->
       <div style="border-top:1px dashed #000; margin:10px 0 6px"></div>
       <div style="text-align:center; line-height:1.4">
-        <div style="font-size:12px; font-weight:900; letter-spacing:0.5px; color:#000">✦ THANK YOU FOR DINING WITH US! ✦</div>
-        <div style="font-size:10.5px; font-weight:600; color:#222; margin-top:2px">We hope you loved your food &amp; vibes. Visit again soon!</div>
-        <div style="font-size:9.5px; font-style:italic; color:#444; margin-top:2px">"Good Food · Good Vibes · Great Memories"</div>
-        <div style="margin-top:5px; font-size:9px; color:#333">Follow us on Instagram: <b>@townsidecafe</b></div>
-        <div style="font-size:8.5px; color:#666; margin-top:2px">*** 100% Pure Vegetarian Cafe ***</div>
+        <div style="font-size:12px; font-weight:900; letter-spacing:0.5px; color:#000">✦ THANK YOU! ✦</div>
+        ${rcFooter ? `<div class="rc-footer-note" style="font-size:10.5px; font-weight:600; color:#222; margin-top:2px">${rcFooter}</div>` : ''}
+        ${rcGst ? `<div style="font-size:8.5px; color:#666; margin-top:4px">GSTIN: ${rcGst}</div>` : ''}
       </div>
     </div>
   `;
@@ -13304,11 +13320,12 @@ async function copyAndShareSlipImage(explicitType = 'bill') {
 
     // 2. If Web Share API with files is supported (Mobile / Tablets)
     if (navigator.canShare && navigator.canShare({ files: [new File([blob], `${targetType}_slip.png`, { type: 'image/png' })] })) {
-      const file = new File([blob], `Townside_Cafe_${targetType.toUpperCase()}_Slip.png`, { type: 'image/png' });
+      const bizName = (window.currentSettings && window.currentSettings.cafe_name) || 'Cafe';
+      const file = new File([blob], `${bizName.replace(/[^A-Za-z0-9]+/g, '_')}_${targetType.toUpperCase()}_Slip.png`, { type: 'image/png' });
       await navigator.share({
         files: [file],
-        title: `Townside Cafe ${targetType.toUpperCase()} Slip`,
-        text: `🧾 Townside Cafe ${targetType.toUpperCase()} Slip #${currentReceiptOrder?.order_number || orderId}`
+        title: `${bizName} ${targetType.toUpperCase()} Slip`,
+        text: `🧾 ${bizName} ${targetType.toUpperCase()} Slip #${currentReceiptOrder?.order_number || orderId}`
       });
       if (btn) btn.innerHTML = originalText;
       notify(`✅ ${isKOT ? 'KOT' : 'Bill'} slip photo shared via WhatsApp!`, 'success');
@@ -13370,7 +13387,7 @@ async function downloadCurrentSlipPNG(explicitType) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Townside_Cafe_${targetType.toUpperCase()}_Slip_${orderId}.png`;
+      a.download = `${((window.currentSettings && window.currentSettings.cafe_name) || 'Cafe').replace(/[^A-Za-z0-9]+/g, '_')}_${targetType.toUpperCase()}_Slip_${orderId}.png`;
       document.body.appendChild(a);
       a.click();
       setTimeout(() => {
@@ -13410,7 +13427,7 @@ function triggerPrintReceipt() {
     <!DOCTYPE html>
     <html>
       <head>
-        <title>Townside Cafe Receipt</title>
+        <title>${(window.currentSettings && window.currentSettings.cafe_name ? String(window.currentSettings.cafe_name).replace(/[<>&"]/g, '') : 'Receipt')} — Receipt</title>
         <meta charset="utf-8">
         <style>
           @page { margin: 0; size: 80mm auto; }
@@ -13432,8 +13449,14 @@ function triggerPrintReceipt() {
             -webkit-filter: contrast(130%); 
             filter: contrast(130%); 
           }
+          /* Thermal paper: fit the roll (58 or 80 mm), pure black on white, no grey fills */
+          body > div { width: auto !important; max-width: 72mm; margin: 0 auto !important; padding: 0 !important; }
+          body * { background: transparent !important; box-shadow: none !important; color: #000 !important; }
+          table { width: 100%; }
+          tr, .rc-greeting { page-break-inside: avoid; break-inside: avoid; }
           @media print { 
-            body { padding: 4px; } 
+            body { padding: 2mm; } 
+            @page { margin: 0; }
           }
         </style>
       </head>
@@ -13650,7 +13673,7 @@ async function loadFinancialDashboard() {
   const warnEl = document.getElementById('fin-warnings');
   try {
     const data = await fetch(`${API}/reports/financial-dashboard?${params}`).then(r => r.json());
-    const fmt = v => v !== null && v !== undefined ? '₹' + v.toFixed(2) : '⚠ Cost Unavailable';
+    const fmt = v => v !== null && v !== undefined ? formatSignedINR(Math.round(v * 100) / 100) : '⚠ Cost Unavailable';
     const fmtPct = v => v !== null && v !== undefined ? v.toFixed(1) + '%' : '⚠ Unavailable';
 
     document.getElementById('fin-gross-sales').textContent = fmt(data.sales.gross_sales);
@@ -14614,7 +14637,7 @@ function exportAuditCSV() {
   const encodedUri = encodeURI(csvContent);
   const link = document.createElement('a');
   link.setAttribute('href', encodedUri);
-  link.setAttribute('download', `Townside_Cafe_Audit_Trail_${new Date().toISOString().split('T')[0]}.csv`);
+  link.setAttribute('download', `${((window.currentSettings && window.currentSettings.cafe_name) || 'Cafe').replace(/[^A-Za-z0-9]+/g, '_')}_Audit_Trail_${new Date().toISOString().split('T')[0]}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -26285,7 +26308,7 @@ function exportMasterFleetCSV() {
   const encodedUri = encodeURI(csvContent);
   const link = document.createElement('a');
   link.setAttribute('href', encodedUri);
-  link.setAttribute('download', `Townside_Cafe_Directory_${new Date().toISOString().slice(0, 10)}.csv`);
+  link.setAttribute('download', `${((window.currentSettings && window.currentSettings.cafe_name) || 'Cafe').replace(/[^A-Za-z0-9]+/g, '_')}_Directory_${new Date().toISOString().slice(0, 10)}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -26709,7 +26732,7 @@ window.onUPICustomAmountInput = onUPICustomAmountInput;
 
 async function refreshUPILivePreview() {
   const upiId = (document.getElementById('upi-input-id')?.value || '').trim();
-  const merchant = (document.getElementById('upi-input-merchant')?.value || 'Townside Cafe').trim();
+  const merchant = (document.getElementById('upi-input-merchant')?.value || (window.currentSettings && window.currentSettings.cafe_name) || '').trim();
   const customInput = document.getElementById('upi-test-custom-amount');
   const amt = currentUPITestAmount !== undefined ? currentUPITestAmount : (parseFloat(customInput?.value) || 10);
   const qrImg = document.getElementById('upi-preview-qr-img');
@@ -26770,7 +26793,7 @@ let currentUPITestURI = '';
 function handleUPITestClick(e) {
   if (e && e.preventDefault) e.preventDefault();
   const upiId = (document.getElementById('upi-input-id')?.value || 'bluestone.amitthakur-6@okhdfcbank').trim();
-  const merchant = (document.getElementById('upi-input-merchant')?.value || 'Townside Cafe').trim();
+  const merchant = (document.getElementById('upi-input-merchant')?.value || (window.currentSettings && window.currentSettings.cafe_name) || '').trim();
   const customInput = document.getElementById('upi-test-custom-amount');
   const amt = currentUPITestAmount !== undefined ? currentUPITestAmount : (parseFloat(customInput?.value) || 10);
   const linkEl = document.getElementById('upi-preview-direct-link');
@@ -26850,7 +26873,7 @@ window.sendUPITestQRWhatsApp = sendUPITestQRWhatsApp;
 async function saveUPISettings(e) {
   if (e && e.preventDefault) e.preventDefault();
   const upi_id = (document.getElementById('upi-input-id')?.value || '').trim();
-  const upi_merchant_name = (document.getElementById('upi-input-merchant')?.value || 'Townside Cafe').trim();
+  const upi_merchant_name = (document.getElementById('upi-input-merchant')?.value || (window.currentSettings && window.currentSettings.cafe_name) || '').trim();
   const upi_gateway_mode = document.getElementById('upi-input-mode')?.value || 'direct_upi';
   const upi_gateway_url = (document.getElementById('upi-input-gateway-url')?.value || '').trim();
   const upi_gateway_api_key = (document.getElementById('upi-input-api-key')?.value || '').trim();
@@ -26935,7 +26958,7 @@ window.saveUPISettings = saveUPISettings;
 
 function printCounterQRStandee() {
   const upiId = (document.getElementById('upi-input-id')?.value || '').trim();
-  const merchant = (document.getElementById('upi-input-merchant')?.value || 'Townside Cafe').trim();
+  const merchant = (document.getElementById('upi-input-merchant')?.value || (window.currentSettings && window.currentSettings.cafe_name) || '').trim();
   const qrSrc = document.getElementById('upi-preview-qr-img')?.src || '';
 
   const w = window.open('', '_blank', 'width=520,height=680');

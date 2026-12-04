@@ -96,8 +96,6 @@
           <span>Open 10 AM – 10:30 PM</span>
           <span class="pill-sep">•</span>
           <span class="dynamic-food-badge">🌱 100% Pure Veg Cafe</span>
-          <span class="pill-sep">•</span>
-          <span>⭐ 4.9 Rated</span>
         </div>
 
         <h1 class="hero-title">
@@ -284,7 +282,7 @@
         <div class="wa-term-chat">
           <div class="wa-msg-balloon">
             <b>🧾 Townside Cafe — Bill Receipt</b><br />
-            👤 Guest: Deeksha Pathania<br />
+            👤 Guest: Table 4 walk-in<br />
             🍕 Farmhouse Pizza + Kulhad Chai<br />
             💰 Total: ₹209.00 (Paid via UPI)<br />
             📄 Slip: townsidecafe.in/slip/ORD002<br />
@@ -382,49 +380,6 @@
     </section>
 
     <!-- CUSTOMER TESTIMONIALS SECTION -->
-    <section class="testimonials-section reveal-on-scroll" id="testimonials">
-      <div class="section-header">
-        <div class="section-tag">What Guests Say</div>
-        <h2>Loved by Our Regulars ☕</h2>
-        <p>Real experiences from our happy customers at Townside Cafe, Pathankot.</p>
-      </div>
-      <div class="testimonials-grid">
-        <div class="testimonial-card reveal-on-scroll">
-          <div class="testimonial-stars">★★★★★</div>
-          <div class="testimonial-text">Best kulhad chai in Pathankot! The ambiance is so cozy and the staff is incredibly warm. The pizza is stone-baked to perfection — I visit every week!</div>
-          <div class="testimonial-author">
-            <div class="testimonial-avatar">🧑</div>
-            <div>
-              <div class="testimonial-name">Rahul Sharma</div>
-              <div class="testimonial-loc">📍 Pathankot, Punjab</div>
-            </div>
-          </div>
-        </div>
-        <div class="testimonial-card reveal-on-scroll">
-          <div class="testimonial-stars">★★★★★</div>
-          <div class="testimonial-text">Love the digital QR menu — so convenient! The paneer sandwich is my absolute favourite. Super fast service and the WhatsApp bill was a nice touch!</div>
-          <div class="testimonial-author">
-            <div class="testimonial-avatar">👩</div>
-            <div>
-              <div class="testimonial-name">Priya Verma</div>
-              <div class="testimonial-loc">📍 Dalhousie Road, Pathankot</div>
-            </div>
-          </div>
-        </div>
-        <div class="testimonial-card reveal-on-scroll">
-          <div class="testimonial-stars">★★★★★</div>
-          <div class="testimonial-text">Came for the burgers, stayed for the vibes. 100% pure veg and so tasty! The birthday wish on WhatsApp was such a lovely surprise. Highly recommended!</div>
-          <div class="testimonial-author">
-            <div class="testimonial-avatar">🧔</div>
-            <div>
-              <div class="testimonial-name">Amit Thakur</div>
-              <div class="testimonial-loc">📍 Bhanguri Mor, Pathankot</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
     <!-- LOCATION & ABOUT SECTION -->
     <section id="about" style="margin-bottom:60px">
       <div class="section-header">
@@ -859,13 +814,18 @@
   <script>
     (function() {
       const revealElements = document.querySelectorAll('.reveal-on-scroll');
+      // Never leave content hidden: no IntersectionObserver or reduced motion -> show everything now
+      if (!('IntersectionObserver' in window) || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        revealElements.forEach(el => el.classList.add('revealed'));
+        return;
+      }
       const observer = new IntersectionObserver((entries) => {
         entries.forEach((entry, i) => {
           if (entry.isIntersecting) {
             setTimeout(() => entry.target.classList.add('revealed'), i * 80);
           }
         });
-      }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
+      }, { threshold: 0.01, rootMargin: '0px 0px -40px 0px' });
       revealElements.forEach(el => observer.observe(el));
     })();
   </script>
