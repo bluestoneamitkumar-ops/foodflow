@@ -194,19 +194,24 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
       const cafeId = req.cafeId;
       if (!cafeId) return res.status(400).json({ success: false, error: 'No business selected.' });
       const cafe = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId) || {};
-      const todayWhere = `cafe_id = ? AND ${LIVE_ORDER} AND date(created_at, ${IST_OFFSET}) = date('now', ${IST_OFFSET})`;
+      // Phase 6: headline numbers follow the branch chosen in the header (req.branch, backend/branches.js)
+      const sc = req.branch && !req.branch.isAll ? req.branch : null;
+      const brCond = (col) => !sc ? '' : (sc.id === sc.primaryId ? ` AND (${col} = ${Number(sc.id)} OR ${col} IS NULL)` : ` AND ${col} = ${Number(sc.id)}`);
+      const B = brCond('branch_id');
+      const OB = brCond('o.branch_id');
+      const todayWhere = `cafe_id = ? AND ${LIVE_ORDER} AND date(created_at, ${IST_OFFSET}) = date('now', ${IST_OFFSET})${B}`;
 
       const today = db.prepare(`SELECT COUNT(*) AS orders, COALESCE(SUM(total),0) AS sales,
           SUM(CASE WHEN payment_status = 'paid' THEN 1 ELSE 0 END) AS paid_orders,
           SUM(CASE WHEN payment_status IN ('unpaid','partial') THEN 1 ELSE 0 END) AS unpaid_orders
         FROM orders WHERE ${todayWhere}`).get(cafeId);
       const yesterday = db.prepare(`SELECT COALESCE(SUM(total),0) AS sales, COUNT(*) AS orders FROM orders
-        WHERE cafe_id = ? AND ${LIVE_ORDER} AND date(created_at, ${IST_OFFSET}) = date('now', ${IST_OFFSET}, '-1 day')`).get(cafeId);
-      const open = db.prepare(`SELECT COUNT(*) AS n FROM orders WHERE cafe_id = ? AND status IN ('active','pending','preparing','ready','new')`).get(cafeId).n;
-      const voidedToday = db.prepare(`SELECT COUNT(*) AS n FROM orders WHERE cafe_id = ? AND NOT (${LIVE_ORDER}) AND date(created_at, ${IST_OFFSET}) = date('now', ${IST_OFFSET})`).get(cafeId).n;
+        WHERE cafe_id = ? AND ${LIVE_ORDER} AND date(created_at, ${IST_OFFSET}) = date('now', ${IST_OFFSET}, '-1 day')${B}`).get(cafeId);
+      const open = db.prepare(`SELECT COUNT(*) AS n FROM orders WHERE cafe_id = ? AND status IN ('active','pending','preparing','ready','new')${B}`).get(cafeId).n;
+      const voidedToday = db.prepare(`SELECT COUNT(*) AS n FROM orders WHERE cafe_id = ? AND NOT (${LIVE_ORDER}) AND date(created_at, ${IST_OFFSET}) = date('now', ${IST_OFFSET})${B}`).get(cafeId).n;
 
       const seriesRows = db.prepare(`SELECT date(created_at, ${IST_OFFSET}) AS day, COUNT(*) AS orders, COALESCE(SUM(total),0) AS sales
-        FROM orders WHERE cafe_id = ? AND ${LIVE_ORDER} AND date(created_at, ${IST_OFFSET}) >= date('now', ${IST_OFFSET}, '-6 days')
+        FROM orders WHERE cafe_id = ? AND ${LIVE_ORDER} AND date(created_at, ${IST_OFFSET}) >= date('now', ${IST_OFFSET}, '-6 days')${B}
         GROUP BY day`).all(cafeId);
       const byDay = new Map(seriesRows.map(r => [r.day, r]));
       const last7 = [];
@@ -218,13 +223,13 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
 
       const topItems = db.prepare(`SELECT oi.name AS name, SUM(oi.qty) AS qty, SUM(oi.line_total) AS sales
         FROM order_items oi JOIN orders o ON o.id = oi.order_id
-        WHERE o.cafe_id = ? AND oi.cafe_id = ? AND o.${LIVE_ORDER} AND o.created_at >= datetime('now', '-7 days')
+        WHERE o.cafe_id = ? AND oi.cafe_id = ? AND o.${LIVE_ORDER} AND o.created_at >= datetime('now', '-7 days')${OB}
         GROUP BY oi.name ORDER BY qty DESC LIMIT 5`).all(cafeId, cafeId).map(r => ({ name: r.name, qty: Number(r.qty) || 0, sales: num(r.sales) }));
 
       const branches = tableExists(db, 'branches')
         ? db.prepare(`SELECT b.id, b.name, b.city, b.is_primary,
-              (SELECT COUNT(*) FROM orders o WHERE o.cafe_id = b.cafe_id AND o.branch_id = b.id AND o.${LIVE_ORDER} AND date(o.created_at, ${IST_OFFSET}) = date('now', ${IST_OFFSET})) AS orders_today,
-              (SELECT COALESCE(SUM(o.total),0) FROM orders o WHERE o.cafe_id = b.cafe_id AND o.branch_id = b.id AND o.${LIVE_ORDER} AND date(o.created_at, ${IST_OFFSET}) = date('now', ${IST_OFFSET})) AS sales_today
+              (SELECT COUNT(*) FROM orders o WHERE o.cafe_id = b.cafe_id AND (o.branch_id = b.id OR (o.branch_id IS NULL AND b.is_primary = 1)) AND o.${LIVE_ORDER} AND date(o.created_at, ${IST_OFFSET}) = date('now', ${IST_OFFSET})) AS orders_today,
+              (SELECT COALESCE(SUM(o.total),0) FROM orders o WHERE o.cafe_id = b.cafe_id AND (o.branch_id = b.id OR (o.branch_id IS NULL AND b.is_primary = 1)) AND o.${LIVE_ORDER} AND date(o.created_at, ${IST_OFFSET}) = date('now', ${IST_OFFSET})) AS sales_today
             FROM branches b WHERE b.cafe_id = ? AND b.status = 'active' ORDER BY b.is_primary DESC, b.id`).all(cafeId)
             .map(b => ({ ...b, sales_today: num(b.sales_today) }))
         : [];
@@ -253,6 +258,7 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
       res.json({
         success: true,
         business: { id: cafe.id, name: cafe.name, city: cafe.city || '', status: cafe.status },
+        branch: sc ? (branches.find(b => b.id === sc.id) || { id: sc.id }) : null,
         today: {
           orders: Number(today.orders) || 0,
           sales: num(today.sales),

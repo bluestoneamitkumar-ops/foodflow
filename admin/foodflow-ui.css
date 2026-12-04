@@ -435,7 +435,7 @@ small { color: var(--ff-text-3); }
   .topbar-actions > a.btn-outline, .topbar-actions > button[onclick*="kds"], .saas-topbar-group { display: none !important; }
 }
 @media (max-width: 768px) {
-  .topbar-actions > :not(.notifications):not(.admin-cafe-switcher-wrap):not(.topbar-shortcut) { display: none !important; }
+  .topbar-actions > :not(.notifications):not(.admin-cafe-switcher-wrap):not(.topbar-shortcut):not(.ff-branch-wrap) { display: none !important; }
   #admin-current-cafe-name { max-width: 96px; }
 }
 
@@ -463,6 +463,13 @@ button[style*="linear-gradient"][style*="245,200,66"], button[style*="var(--grad
 .card-header .filters .btn-outline, .filters .btn-outline { height: 36px; }
 .card-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; margin-bottom: 14px; }
 .saas-branch-select:empty, #saas-branch-select:empty { display: none !important; }
+/* Phase 6: branch switcher */
+.ff-branch-wrap { flex: 0 0 auto; display: inline-flex; }
+#saas-branch-select { height: 34px; width: auto; min-width: 120px; max-width: 180px; padding: 0 10px !important; border-radius: 9px !important;
+  background: var(--ff-surface) !important; border: 1px solid var(--ff-border) !important; color: var(--ff-text) !important;
+  font-size: .78rem !important; font-weight: 600 !important; text-overflow: ellipsis; }
+#saas-branch-select:disabled { opacity: 1; cursor: default; }
+@media (max-width: 768px) { #saas-branch-select { min-width: 0; max-width: 112px; } }
 .topbar > div:first-child { flex: 0 0 auto !important; }
 .topbar-actions { overflow: hidden; }
 @media (max-width: 1560px) {

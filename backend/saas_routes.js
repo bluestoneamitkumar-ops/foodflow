@@ -302,7 +302,7 @@ function checkPlanLimit(db, cafeId, resource) {
 }
 
 function setupSaasRoutes(app, deps) {
-  const { db, getActiveCafeId, getCafeSettings, updateCafeSettings, provisionNewCafeData, waGateway, broadcast, auditLog, prepareOrderItemsAndTotals, insertOrderItemsAndDeductStock, generateOrderNumber } = deps;
+  const { db, getActiveCafeId, getCafeSettings, updateCafeSettings, provisionNewCafeData, waGateway, broadcast, auditLog, prepareOrderItemsAndTotals, insertOrderItemsAndDeductStock, generateOrderNumber, branchSvc } = deps;
 
   ensureSaasSchema(db, updateCafeSettings);
 
@@ -620,7 +620,9 @@ function setupSaasRoutes(app, deps) {
   // ── 5. Multi-Branch Management & Real Cross-Branch Analytics ──
   app.get('/api/branches', (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
-    const rows = db.prepare("SELECT * FROM branches WHERE cafe_id = ? AND status != 'deleted' ORDER BY is_primary DESC, id ASC").all(cafeId);
+    let rows = db.prepare("SELECT * FROM branches WHERE cafe_id = ? AND status != 'deleted' ORDER BY is_primary DESC, id ASC").all(cafeId);
+    // Phase 6: staff tied to one branch see only that branch
+    if (req.branch?.locked) rows = rows.filter(r => r.id === req.branch.id);
     res.json({ success: true, branches: rows });
   });
 
@@ -681,6 +683,11 @@ function setupSaasRoutes(app, deps) {
     const row = db.prepare('SELECT * FROM branches WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
     if (!row) return res.status(404).json({ error: 'Branch not found' });
     if (row.is_primary) return res.status(400).json({ error: 'Primary branch cannot be deleted' });
+    // Phase 6: do not lose stock that only this branch holds
+    try {
+      const held = db.prepare('SELECT COUNT(*) AS n FROM branch_stock WHERE cafe_id = ? AND branch_id = ? AND current_stock > 0').get(cafeId, row.id).n;
+      if (held > 0) return res.status(400).json({ error: `This branch still holds stock of ${held} item(s). Move it to another branch first.` });
+    } catch (_) { }
     db.prepare("UPDATE branches SET status = 'deleted' WHERE id = ? AND cafe_id = ?").run(row.id, cafeId);
     res.json({ success: true });
   });
@@ -688,8 +695,9 @@ function setupSaasRoutes(app, deps) {
   // Override mock branch-comparison with real tenant-scoped analytics
   app.get('/api/reports/branch-comparison', (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
-    const branches = db.prepare("SELECT * FROM branches WHERE cafe_id = ? AND status = 'active' ORDER BY is_primary DESC, id ASC").all(cafeId);
-    const primaryBranchId = branches[0]?.id || 1;
+    const allBranches = db.prepare("SELECT * FROM branches WHERE cafe_id = ? AND status = 'active' ORDER BY is_primary DESC, id ASC").all(cafeId);
+    const primaryBranchId = allBranches[0]?.id || 1;
+    const branches = req.branch?.locked ? allBranches.filter(b => b.id === req.branch.id) : allBranches;
     const stats = branches.map(br => {
       const row = db.prepare(`
         SELECT COUNT(*) as total_orders,
@@ -739,6 +747,10 @@ function setupSaasRoutes(app, deps) {
     const email = String(req.body?.email || '').trim().toLowerCase();
     const role = String(req.body?.role || 'cashier').trim().toLowerCase();
     const branchId = req.body?.branch_id ? Number(req.body.branch_id) : null;
+    // Phase 6: an invited member can only be tied to a branch of this business
+    if (branchId && !db.prepare("SELECT 1 FROM branches WHERE id = ? AND cafe_id = ? AND status = 'active'").get(branchId, cafeId)) {
+      return res.status(400).json({ error: 'Branch not found for this business' });
+    }
     const phone = String(req.body?.phone || '').replace(/\D/g, '');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Valid invitee email required' });
     if (!security.ROLE_PERMISSIONS[role] || role === 'superadmin') return res.status(400).json({ error: 'Invalid role selected' });
@@ -797,8 +809,19 @@ function setupSaasRoutes(app, deps) {
     if (!security.ROLE_PERMISSIONS[role] || role === 'superadmin') return res.status(400).json({ error: 'Invalid role' });
     const user = db.prepare('SELECT id, cafe_id, role FROM users WHERE id = ? AND cafe_id = ?').get(req.params.userId, cafeId);
     if (!user) return res.status(404).json({ error: 'Team member not found' });
-    db.prepare('UPDATE users SET role = ?, branch_id = COALESCE(?, branch_id) WHERE id = ? AND cafe_id = ?')
-      .run(role, req.body?.branch_id ?? null, user.id, cafeId);
+    // Phase 6: branch_id omitted = keep; '' / 'all' / null = all branches; a number must be a branch of this business
+    if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'branch_id')) {
+      const raw = req.body.branch_id;
+      let newBranch = null;
+      if (raw !== null && raw !== '' && String(raw).toLowerCase() !== 'all') {
+        const br = db.prepare("SELECT id FROM branches WHERE id = ? AND cafe_id = ? AND status = 'active'").get(Number(raw), cafeId);
+        if (!br) return res.status(400).json({ error: 'Branch not found for this business' });
+        newBranch = br.id;
+      }
+      db.prepare('UPDATE users SET role = ?, branch_id = ? WHERE id = ? AND cafe_id = ?').run(role, newBranch, user.id, cafeId);
+    } else {
+      db.prepare('UPDATE users SET role = ? WHERE id = ? AND cafe_id = ?').run(role, user.id, cafeId);
+    }
     res.json({ success: true });
   });
 
@@ -841,7 +864,16 @@ function setupSaasRoutes(app, deps) {
       try {
         const computed = prepareOrderItemsAndTotals(tx, cafeId, true);
         const orderNumber = generateOrderNumber(cafeId);
-        const branchId = tx.branch_id || req.authUser?.branch_id || null;
+        // Phase 6: the branch must belong to this business (was trusted from the device before)
+        let branchId;
+        try {
+          branchId = branchSvc
+            ? branchSvc.resolveWriteBranch(req, { requested: tx.branch_id, tableId: tx.table_id })
+            : null;
+        } catch (brErr) {
+          errors.push({ client_order_uuid: clientUuid, error: brErr.message });
+          continue;
+        }
         const requestedStaffId = tx.staff_id ? Number(tx.staff_id) : null;
         const validStaffRow = requestedStaffId
           ? db.prepare('SELECT id FROM staff WHERE id = ? AND cafe_id = ?').get(requestedStaffId, cafeId)
@@ -864,7 +896,7 @@ function setupSaasRoutes(app, deps) {
             validStaffId, tx.notes || null, tx.created_at || null
           );
           const orderId = info.lastInsertRowid;
-          insertOrderItemsAndDeductStock(orderId, orderNumber, computed.orderItems, 'pending', cafeId);
+          insertOrderItemsAndDeductStock(orderId, orderNumber, computed.orderItems, 'pending', cafeId, branchId);
           if (computed.amountPaid > 0) {
             db.prepare('INSERT INTO payments (cafe_id, order_id, amount, method, reference, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
               .run(cafeId, orderId, computed.amountPaid, tx.payment_method || 'cash', `OFFLINE:${clientUuid}`, validStaffId);
@@ -916,14 +948,18 @@ function setupSaasRoutes(app, deps) {
     const batchNumber = String(req.body?.batch_number || `BATCH-${Date.now().toString().slice(-6)}`).trim();
     const expiryDate = req.body?.expiry_date ? String(req.body.expiry_date).trim() : null;
     if (quantity <= 0) return res.status(400).json({ error: 'Quantity must be > 0' });
+    const batchBranch = branchSvc ? branchSvc.scopeFor(req).writeId : (item.branch_id || null);
 
     const info = db.prepare(`
       INSERT INTO inventory_batches (cafe_id, branch_id, inventory_item_id, batch_number, quantity, unit_cost, expiry_date, notes)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(cafeId, item.branch_id || null, item.id, batchNumber, quantity, Number(req.body?.unit_cost || item.cost_per_unit || 0), expiryDate, req.body?.notes || null);
+    `).run(cafeId, batchBranch, item.id, batchNumber, quantity, Number(req.body?.unit_cost || item.cost_per_unit || 0), expiryDate, req.body?.notes || null);
 
-    db.prepare('UPDATE inventory_items SET current_stock = current_stock + ?, next_expiry_date = CASE WHEN ? IS NOT NULL AND (next_expiry_date IS NULL OR ? < next_expiry_date) THEN ? ELSE next_expiry_date END WHERE id = ? AND cafe_id = ?')
-      .run(quantity, expiryDate, expiryDate, expiryDate, item.id, cafeId);
+    db.prepare('UPDATE inventory_items SET next_expiry_date = CASE WHEN ? IS NOT NULL AND (next_expiry_date IS NULL OR ? < next_expiry_date) THEN ? ELSE next_expiry_date END WHERE id = ? AND cafe_id = ?')
+      .run(expiryDate, expiryDate, expiryDate, item.id, cafeId);
+    // Phase 6: a new batch adds stock to the branch it arrived at
+    if (branchSvc) branchSvc.addStock(cafeId, batchBranch, item.id, quantity);
+    else db.prepare('UPDATE inventory_items SET current_stock = current_stock + ? WHERE id = ? AND cafe_id = ?').run(quantity, item.id, cafeId);
 
     res.status(201).json({ success: true, batch: db.prepare('SELECT * FROM inventory_batches WHERE id = ?').get(info.lastInsertRowid) });
   });
