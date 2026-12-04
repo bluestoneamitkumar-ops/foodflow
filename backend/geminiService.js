@@ -216,67 +216,74 @@ class GeminiService {
     }
   }
 
-  getLiveDatabaseContext() {
+  getLiveDatabaseContext(explicitCafeId = null) {
+    let activeCafeId = explicitCafeId;
+    if (!activeCafeId) {
+      try {
+        const { getActiveCafeId } = require('./database');
+        activeCafeId = getActiveCafeId('townside');
+      } catch (_) { activeCafeId = 'townside'; }
+    }
     const today = new Date().toISOString().split('T')[0];
 
-    // Today's Sales & Orders
+    // Today's Sales & Orders (tenant-scoped)
     const salesRow = this.db.prepare(`
       SELECT COUNT(*) as total_orders, COALESCE(SUM(total), 0) as total_sales
       FROM orders
-      WHERE DATE(created_at) = ? AND payment_status = 'paid'
-    `).get(today) || { total_orders: 0, total_sales: 0 };
+      WHERE cafe_id = ? AND DATE(created_at) = ? AND payment_status = 'paid'
+    `).get(activeCafeId, today) || { total_orders: 0, total_sales: 0 };
 
-    // Today's Expenses
+    // Today's Expenses (tenant-scoped)
     const expRow = this.db.prepare(`
       SELECT COALESCE(SUM(amount), 0) as total_expense
       FROM expenses
-      WHERE DATE(date) = ?
-    `).get(today) || { total_expense: 0 };
+      WHERE cafe_id = ? AND DATE(date) = ?
+    `).get(activeCafeId, today) || { total_expense: 0 };
 
     // Estimated Net Profit
     const netProfitEst = Math.max(0, Math.round((salesRow.total_sales * 0.48) - expRow.total_expense));
 
-    // Kitchen pending
+    // Kitchen pending (tenant-scoped)
     const kitchenPending = this.db.prepare(`
-      SELECT COUNT(*) as count FROM orders WHERE kitchen_status IN ('pending', 'preparing')
-    `).get()?.count || 0;
+      SELECT COUNT(*) as count FROM orders WHERE cafe_id = ? AND kitchen_status IN ('pending', 'preparing')
+    `).get(activeCafeId)?.count || 0;
 
-    // Tables
-    const totalTables = this.db.prepare('SELECT COUNT(*) as c FROM tables').get()?.c || 10;
-    const occupiedTables = this.db.prepare('SELECT COUNT(*) as c FROM tables WHERE status = \'occupied\'').get()?.c || 0;
+    // Tables (tenant-scoped)
+    const totalTables = this.db.prepare('SELECT COUNT(*) as c FROM tables WHERE cafe_id = ?').get(activeCafeId)?.c || 0;
+    const occupiedTables = this.db.prepare("SELECT COUNT(*) as c FROM tables WHERE cafe_id = ? AND status = 'occupied'").get(activeCafeId)?.c || 0;
 
-    // Low stock items
+    // Low stock items (tenant-scoped)
     const lowStock = this.db.prepare(`
       SELECT name, current_stock, min_stock, unit 
       FROM inventory_items 
-      WHERE current_stock <= min_stock 
+      WHERE cafe_id = ? AND current_stock <= min_stock 
       ORDER BY current_stock ASC 
       LIMIT 6
-    `).all();
+    `).all(activeCafeId);
 
-    // Top selling items
+    // Top selling items (tenant-scoped)
     let topItems = [];
     try {
       topItems = this.db.prepare(`
         SELECT oi.name as item_name, SUM(oi.qty) as qty_sold, SUM(oi.line_total) as total_val
         FROM order_items oi
         JOIN orders o ON oi.order_id = o.id
-        WHERE o.payment_status = 'paid'
+        WHERE o.cafe_id = ? AND o.payment_status = 'paid'
         GROUP BY oi.name
         ORDER BY qty_sold DESC
         LIMIT 5
-      `).all();
+      `).all(activeCafeId);
     } catch (_) { }
 
-    // Active Combos
+    // Active Combos (tenant-scoped)
     let activeOffers = [];
     try {
       activeOffers = this.db.prepare(`
         SELECT name as title, offer_price as discounted_price, description as items_description 
         FROM combo_offers 
-        WHERE is_active = 1 
+        WHERE cafe_id = ? AND is_active = 1 
         LIMIT 4
-      `).all();
+      `).all(activeCafeId);
     } catch (_) { }
 
     return {

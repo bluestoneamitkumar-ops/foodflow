@@ -32,6 +32,14 @@ try {
 }
 db.pragma('foreign_keys = ON');
 
+// FoodFlow: INSERTs that forget cafe_id are stamped with the current request's tenant instead of
+// silently falling back to the 'townside' column default (see tenantGuard.js).
+require('./tenantGuard').installTenantGuard(db, getActiveCafeId, {
+  // Tenant of the current HTTP request; null outside requests and for Super Admin platform endpoints
+  getScopedCafeId: () => { const st = tenantStorage.getStore(); return st && !st.unscoped && st.cafeId ? st.cafeId : null; },
+  log: (m) => console.warn(m)
+});
+
 function init() {
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
@@ -702,26 +710,12 @@ function init() {
 }
 
 function seed() {
-  // Users
-  const userCount = db.prepare('SELECT COUNT(*) as c FROM users').get().c;
-  if (userCount === 0) {
-    const insertUser = db.prepare('INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)');
-    insertUser.run('Owner (Admin)', 'admin@townsidecafe.in', 'admin123', 'owner');
-    insertUser.run('Cashier', 'cashier@townsidecafe.in', 'cashier123', 'cashier');
-    insertUser.run('Kitchen Staff', 'kitchen@townsidecafe.in', 'kitchen123', 'kitchen');
-    insertUser.run('General Staff', 'staff@townsidecafe.in', 'staff123', 'staff');
-  } else {
-    // Ensure all standard role users exist
-    try {
-      db.prepare("UPDATE users SET role='owner' WHERE email='admin@townsidecafe.in' AND role='admin'").run();
-      const checkUser = db.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)');
-      const insUser = db.prepare('INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, ?)');
-      if (!checkUser.get('cashier@townsidecafe.in')) insUser.run('Cashier', 'cashier@townsidecafe.in', 'cashier123', 'cashier');
-      if (!checkUser.get('kitchen@townsidecafe.in')) insUser.run('Kitchen Staff', 'kitchen@townsidecafe.in', 'kitchen123', 'kitchen');
-      if (!checkUser.get('staff@townsidecafe.in')) insUser.run('General Staff', 'staff@townsidecafe.in', 'staff123', 'staff');
-      if (!checkUser.get('manager@townsidecafe.in')) insUser.run('Cafe Manager', 'manager@townsidecafe.in', 'manager123', 'manager');
-    } catch(_) {}
-  }
+  // Users: FoodFlow never seeds login accounts with default passwords.
+  // Owners and staff are created through registration, invitations or the
+  // Super Admin console; see security.disableDefaultCredentialAccounts().
+  try {
+    db.prepare("UPDATE users SET role='owner' WHERE email='admin@townsidecafe.in' AND role='admin'").run();
+  } catch (_) {}
 
   // Categories (from master sheet data)
   const catCount = db.prepare('SELECT COUNT(*) as c FROM categories').get().c;
@@ -1112,7 +1106,7 @@ function seed() {
       email TEXT,
       address TEXT,
       city TEXT,
-      manager_passcode TEXT DEFAULT '9988',
+      manager_passcode TEXT,
       theme_color TEXT DEFAULT '#10b981',
       status TEXT DEFAULT 'active',
       upi_id TEXT,
@@ -1121,25 +1115,84 @@ function seed() {
     );
   `);
 
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS menu_attributes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cafe_id TEXT DEFAULT 'townside',
+      name TEXT NOT NULL,
+      code TEXT NOT NULL,
+      field_type TEXT DEFAULT 'select',
+      category_ids TEXT DEFAULT 'all',
+      is_required INTEGER DEFAULT 0,
+      sort_order INTEGER DEFAULT 0,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS menu_attribute_options (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cafe_id TEXT DEFAULT 'townside',
+      attribute_id INTEGER NOT NULL,
+      label TEXT NOT NULL,
+      price_delta REAL DEFAULT 0,
+      is_default INTEGER DEFAULT 0,
+      sort_order INTEGER DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS ai_assistant_chats (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cafe_id TEXT DEFAULT 'townside',
+      role TEXT NOT NULL,
+      message TEXT NOT NULL,
+      context_page TEXT DEFAULT 'dashboard',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS theme_history (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cafe_id TEXT DEFAULT 'townside',
+      theme_name TEXT NOT NULL,
+      theme_json TEXT NOT NULL,
+      custom_css TEXT DEFAULT '',
+      css_enabled INTEGER DEFAULT 1,
+      published_by TEXT DEFAULT 'Owner',
+      published_at TEXT DEFAULT CURRENT_TIMESTAMP,
+      is_active INTEGER DEFAULT 1
+    );
+    CREATE TABLE IF NOT EXISTS theme_draft (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      cafe_id TEXT DEFAULT 'townside',
+      theme_name TEXT DEFAULT 'Untitled Draft',
+      theme_json TEXT NOT NULL,
+      custom_css TEXT DEFAULT '',
+      css_enabled INTEGER DEFAULT 1,
+      updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  try {
+    const orderCols = db.prepare('PRAGMA table_info("orders")').all().map(c => c.name);
+    if (!orderCols.includes('stock_deducted')) {
+      db.exec('ALTER TABLE orders ADD COLUMN stock_deducted INTEGER DEFAULT 0');
+    }
+  } catch (_) {}
+
   ensureMultiTenantColumns();
   migrateUniqueConstraintsForMultiTenant();
 }
 
 const MULTI_TENANT_TABLES = [
-  'categories', 'subcategories', 'menu_items', 'combo_offers', 'orders',
-  'order_items', 'order_item_customizations', 'customers', 'tables', 'staff',
-  'attendance', 'salary_payments', 'inventory_items', 'recipes',
-  'recipe_ingredients', 'suppliers', 'purchase_orders', 'purchase_order_items',
-  'expenses', 'expense_categories', 'cash_reconciliation', 'kitchen_tickets',
-  'payments', 'refunds', 'timers', 'stock_movements', 'food_costing_log',
-  'audit_log', 'themes', 'theme_assets', 'theme_publications', 'theme_versions',
-  'saved_themes', 'category_theme_overrides', 'festival_schedules',
-  'festival_scheduler_state', 'cafe_playlists', 'extra_dips_master',
-  'testimonials', 'customer_feedback', 'customer_shoutouts', 'reservations',
-  'social_media_posts', 'social_reward_rules', 'social_reward_claims',
-  'wa_templates', 'wa_auto_replies', 'wa_message_logs',
-  'wa_scheduled_broadcasts', 'wa_media_library', 'wa_bot_ignore_list',
-  'whatsapp_templates'
+  'categories', 'subcategories', 'menu_items', 'combo_offers', 'menu_attributes',
+  'menu_attribute_options', 'orders', 'order_items', 'order_item_customizations',
+  'customers', 'tables', 'users', 'staff', 'attendance', 'salary_payments',
+  'inventory_items', 'recipes', 'recipe_ingredients', 'suppliers',
+  'purchase_orders', 'purchase_order_items', 'expenses', 'expense_categories',
+  'cash_reconciliation', 'kitchen_tickets', 'payments', 'refunds', 'timers',
+  'stock_movements', 'food_costing_log', 'audit_log', 'backup_log', 'themes',
+  'theme_assets', 'theme_publications', 'theme_versions', 'theme_draft',
+  'theme_history', 'theme_audit', 'saved_themes', 'category_theme_overrides',
+  'festival_schedules', 'festival_scheduler_state', 'cafe_playlists',
+  'extra_dips_master', 'testimonials', 'customer_feedback',
+  'customer_shoutouts', 'reservations', 'social_media_posts',
+  'social_reward_rules', 'social_reward_claims', 'wa_templates',
+  'wa_auto_replies', 'wa_message_logs', 'wa_scheduled_broadcasts',
+  'wa_media_library', 'wa_bot_ignore_list', 'whatsapp_templates',
+  'ai_assistant_chats', 'ai_generation_history', 'ai_usage_log'
 ];
 
 function ensureMultiTenantColumns(extraTables = []) {
@@ -1284,7 +1337,7 @@ function getCafeSettings(cafeId = null) {
     upi_merchant_name: cafeRow?.upi_merchant_name || cafeRow?.name || '',
     upi_qr_image: '',
     receipt_footer: `Thank you for visiting ${cafeRow?.name || 'our cafe'}!`,
-    manager_passcode: cafeRow?.manager_passcode || '2026',
+    manager_passcode: null,
     passcode_enabled: 1,
     active_theme: 'classic',
     theme_greeting: '',
@@ -1394,6 +1447,9 @@ function provisionNewCafeData(cafeRow) {
   const slug = cafeRow.slug || cafeId;
   const menuUrl = `https://townsidecafe.in/Menu/?cafe=${encodeURIComponent(slug)}`;
 
+  const { hashSecret, isHashedSecret } = require('./security');
+  const rawPin = String(cafeRow.manager_passcode || '').trim();
+  const pinHash = cafeRow.manager_passcode_hash || (rawPin && rawPin !== '[HASHED]' ? (isHashedSecret(rawPin) ? rawPin : hashSecret(rawPin)) : null);
   updateCafeSettings(cafeId, {
     cafe_name: cafeRow.name,
     cafe_tagline: cafeRow.tagline || 'Sip · Bite · Vibe',
@@ -1403,7 +1459,8 @@ function provisionNewCafeData(cafeRow) {
     cafe_email: cafeRow.email || '',
     cafe_address: cafeRow.address || cafeRow.city || '',
     chef_whatsapp: cafeRow.phone || '',
-    manager_passcode: cafeRow.manager_passcode || '2026',
+    manager_passcode: '[HASHED]',
+    manager_passcode_hash: pinHash,
     whatsapp_menu_url: menuUrl
   });
 

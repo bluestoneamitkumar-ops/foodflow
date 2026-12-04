@@ -28,4 +28,4 @@ Starts the Express v5 + SQLite (WAL) + WebSocket (`/ws`) server on `http://local
    - Builds `backend/backups/daily/Townside_Cafe_MASTER_FULL_YYYY-MM-DD.zip` (atomic `db.backup()` + all code/apps/media/docs), verifies ZIP & SQLite integrity, deletes older daily ZIPs, and broadcasts `daily_eod_backup_created` so open Web POS & App Admin browsers auto-download it.
 3. **AWS Free-Tier Pre-Expiry Guard:** Configuring `aws_free_tier_end_date` triggers proactive `aws_pre_expiry` Master ZIP backups before expiry (`<= 1 day` remaining), never waiting until the day after.
 4. **Admin WhatsApp OTP Hardening (`backend/auth_routes.js`, `backend/whatsapp_gateway.js`):**
-   - SQLite-persisted OTPs (`wa_otp_codes`), `15s` cooldown, Baileys transient send-retry, `selfChatNotice` for `"Message Yourself"`, and Master Passcode fallback (`7696639192` / `9988`).
+   - SQLite-persisted OTPs (`wa_otp_codes`), `15s` cooldown, Baileys transient send-retry, `selfChatNotice` for `"Message Yourself"`, and Master Passcode fallback (per-cafe passcode, 6+ characters, account lockout).

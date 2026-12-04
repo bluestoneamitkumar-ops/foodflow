@@ -42,3 +42,8 @@ tmp/
 data/excel-import/*
 !data/excel-import/database_schema.sql
 
+backend/auth_info_cafes/
+backend/auth_info_baileys/
+backend/private_proofs/
+temp_chrome/
+scratch/

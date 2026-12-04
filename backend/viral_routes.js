@@ -52,17 +52,20 @@ function setupViralRoutes(app, deps) {
     };
   }
 
+  const security = require('./security');
+
   function resolveAdminSession(req) {
-    const authHeader = req.get('authorization') || req.get('x-auth-token') || '';
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim() || String(req.query?.token || '').trim();
+    if (req.authSession && req.authUser) {
+      return { user: req.authUser, cafe: req.cafe || null, cafeId: req.cafeId, isSuperAdmin: req.authUser.is_super_admin };
+    }
+    const token = security.extractBearerToken(req);
     if (!token) return null;
-    try {
-      const row = db.prepare('SELECT user_json, cafe_json, expires_at FROM auth_sessions WHERE token = ?').get(token);
-      if (!row || (row.expires_at && Date.now() > Number(row.expires_at))) return null;
-      return { user: JSON.parse(row.user_json), cafe: row.cafe_json ? JSON.parse(row.cafe_json) : null };
-    } catch (_) {
+    const sess = security.verifySessionToken(db, token);
+    if (!sess) return null;
+    if (!sess.isSuperAdmin && req.cafeId && String(sess.cafeId) !== String(req.cafeId)) {
       return null;
     }
+    return { user: sess.user, cafe: sess.cafe, cafeId: sess.cafeId, isSuperAdmin: sess.isSuperAdmin };
   }
 
   function requireAdminRoles(allowedRoles) {
@@ -94,10 +97,10 @@ function setupViralRoutes(app, deps) {
 
     let cust = null;
     if (custId > 0) {
-      cust = db.prepare('SELECT * FROM customers WHERE id = ?').get(custId);
+      cust = db.prepare('SELECT * FROM customers WHERE id = ? AND cafe_id = ?').get(custId, cafeId);
     }
     if (!cust && rawPhone.length === 10) {
-      cust = db.prepare('SELECT * FROM customers WHERE phone = ? OR phone LIKE ?').get(rawPhone, `%${rawPhone}`);
+      cust = db.prepare('SELECT * FROM customers WHERE cafe_id = ? AND (phone = ? OR phone LIKE ?)').get(cafeId, rawPhone, `%${rawPhone}`);
       if (!cust) {
         const info = db.prepare(`
           INSERT INTO customers (cafe_id, name, phone, email, active)

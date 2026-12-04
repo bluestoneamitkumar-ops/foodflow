@@ -576,7 +576,7 @@ async function initApp() {
         currentUser = sData.user;
         currentRole = currentUser.role || 'owner';
         localStorage.setItem('townside_user', JSON.stringify(currentUser));
-        const isSuper = Boolean(currentUser.is_super_admin || currentUser.role === 'superadmin' || String(currentUser.phone || '').slice(-10) === '7696639192');
+        const isSuper = Boolean(currentUser.is_super_admin || currentUser.role === 'superadmin');
         if (sData.cafe && (!isSuper || !localStorage.getItem('townside_active_cafe'))) {
           localStorage.setItem('townside_active_cafe', JSON.stringify(sData.cafe));
         }
@@ -628,9 +628,12 @@ function updateClock() {
   const clockEl = document.getElementById('topbar-clock');
   if (!clockEl) return;
   const now = new Date();
-  const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
-  const dateStr = now.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
-  clockEl.textContent = `${timeStr} | ${dateStr} | Pathankot, Punjab`;
+  const tz = window.__tsCafeLocale?.timezone || 'Asia/Kolkata';
+  const loc = window.__tsCafeLocale?.locale || 'en-IN';
+  const city = window.__tsCafeLocale?.city || 'Pathankot, Punjab';
+  const timeStr = now.toLocaleTimeString(loc, { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true });
+  const dateStr = now.toLocaleDateString(loc, { timeZone: tz, day: 'numeric', month: 'short', year: 'numeric' });
+  clockEl.textContent = `${timeStr} | ${dateStr} | ${city}`;
 }
 
 // ==========================================
@@ -682,9 +685,24 @@ window.startOTPExpiryCountdown = startOTPExpiryCountdown;
 function switchAdminAuthTab(tab) {
   const btnWa = document.getElementById('admin-tab-wa');
   const btnPin = document.getElementById('admin-tab-pin');
+  const btnEmail = document.getElementById('admin-tab-email');
   const panelWa = document.getElementById('admin-panel-wa');
   const panelPin = document.getElementById('admin-panel-pin');
+  const panelEmail = document.getElementById('admin-panel-email');
   clearAdminLoginError();
+
+  if (tab === 'email') {
+    [btnWa, btnPin].forEach((b) => { if (b) { b.style.background = 'transparent'; b.style.border = 'none'; b.style.color = 'var(--text-muted)'; } });
+    if (btnEmail) { btnEmail.style.background = 'rgba(245,200,66,0.2)'; btnEmail.style.borderColor = 'rgba(245,200,66,0.4)'; btnEmail.style.color = 'var(--gold-light)'; }
+    if (panelWa) panelWa.style.display = 'none';
+    if (panelPin) panelPin.style.display = 'none';
+    if (panelEmail) panelEmail.style.display = 'block';
+    const em = document.getElementById('admin-input-email');
+    if (em) em.focus();
+    return;
+  }
+  if (btnEmail) { btnEmail.style.background = 'transparent'; btnEmail.style.border = 'none'; btnEmail.style.color = 'var(--text-muted)'; }
+  if (panelEmail) panelEmail.style.display = 'none';
 
   if (tab === 'wa') {
     if (btnWa) { btnWa.style.background = 'rgba(245,200,66,0.2)'; btnWa.style.borderColor = 'rgba(245,200,66,0.4)'; btnWa.style.color = 'var(--gold-light)'; }
@@ -722,7 +740,7 @@ async function checkAdminGatewayStatus() {
   if (data.connected) {
       if (qrBox) qrBox.style.display = 'none';
       if (phoneBox) phoneBox.style.display = 'block';
-      const clean = (data.phone || '7696639192').replace(/\D/g, '').slice(-10);
+      const clean = (data.phone || '').replace(/\D/g, '').slice(-10);
       if (gwPhoneEl) gwPhoneEl.textContent = `(+91 ${clean})`;
       if (inputPhone && !inputPhone.value) inputPhone.value = clean;
     } else {
@@ -737,10 +755,10 @@ async function checkAdminGatewayStatus() {
       if (data.qr && qrImg) {
         qrImg.src = data.qr;
       } else {
-        fetch(`${API}/auth/request-qr`, { method: 'POST' })
-          .then(r => r.json())
-          .then(d => { if (d.qr && qrImg) qrImg.src = d.qr; })
-          .catch(() => {});
+        // WhatsApp OTP sender is offline and only a Super Admin may link it: steer to passcode login.
+        if (qrBox) qrBox.style.display = 'none';
+        if (typeof switchAdminAuthTab === 'function') switchAdminAuthTab('pin');
+        if (typeof showAdminLoginError === 'function') showAdminLoginError('WhatsApp OTP login is temporarily offline. Please sign in with your Master Passcode.');
       }
     }
   } catch (err) {
@@ -1060,6 +1078,37 @@ async function handleAdminVerifyPasscode(e) {
 }
 window.handleAdminVerifyPasscode = handleAdminVerifyPasscode;
 
+// Email + password sign-in (business owners who registered online, and staff accounts)
+async function handleAdminEmailLogin(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  clearAdminLoginError();
+  const email = (document.getElementById('admin-input-email')?.value || '').trim();
+  const password = document.getElementById('admin-input-password')?.value || '';
+  const btn = document.getElementById('btn-admin-email-login');
+  if (!email || !password) { showAdminLoginError('Email aur password dono daalein.'); return; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Signing in...'; }
+  try {
+    const res = await fetch(`${API}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
+    const data = await res.json().catch(() => ({}));
+    if (data.success && data.token) {
+      currentUser = data.user;
+      currentRole = data.user.role || 'owner';
+      localStorage.setItem('townside_token', data.token);
+      localStorage.setItem('townside_user', JSON.stringify(currentUser));
+      if (data.cafe) localStorage.setItem('townside_active_cafe', JSON.stringify(data.cafe));
+      showDashboardView();
+      notify(`Welcome to ${data.cafe && data.cafe.name ? data.cafe.name : 'your dashboard'}.`);
+    } else {
+      showAdminLoginError(data.error || 'Invalid email or password.');
+    }
+  } catch (err) {
+    showAdminLoginError('Server connection error: ' + err.message);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = 'Sign in'; }
+  }
+}
+window.handleAdminEmailLogin = handleAdminEmailLogin;
+
 // Global lead modal functions in admin.js
 function openLeadCaptureModal(phone = '') {
   const modal = document.getElementById('lead-capture-modal');
@@ -1242,6 +1291,7 @@ function showDashboardView() {
     try { applyRolePermissions(); } catch (e) { console.error('applyRolePermissions error:', e); }
     try { loadCommonData(); } catch (e) { console.error('loadCommonData error:', e); }
     try { switchSection(getDefaultSectionForRole(currentRole)); } catch (e) { console.error('switchSection error:', e); }
+    try { connectWebSocket(true); } catch (_) { }
   } catch (err) {
     console.error('showDashboardView error:', err);
   }
@@ -1258,7 +1308,7 @@ function getDefaultSectionForRole(role) {
 
 function applyRolePermissions() {
   const isSuper = Boolean(
-    (currentUser && (currentUser.is_super_admin || currentUser.role === 'superadmin' || currentUser.phone === '7696639192')) ||
+    (currentUser && (currentUser.is_super_admin || currentUser.role === 'superadmin')) ||
     currentRole === 'superadmin'
   );
 
@@ -1289,6 +1339,8 @@ function applyRolePermissions() {
 
 function handleLogout() {
   try {
+    const tok = localStorage.getItem('townside_token');
+    if (tok) fetch(`${API}/auth/logout`, { method: 'POST', headers: { 'Authorization': `Bearer ${tok}` } }).catch(() => {});
     localStorage.clear();
     sessionStorage.clear();
   } catch (_) {}
@@ -1385,9 +1437,16 @@ document.addEventListener('submit', function (e) {
 // 2. WEBSOCKET & REAL-TIME UPDATES
 // ==========================================
 
-function connectWebSocket() {
+function connectWebSocket(force = false) {
   try {
-    ws = new WebSocket(WS_URL);
+    const token = localStorage.getItem('townside_token') || '';
+    if (!token) return;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
+      if (!force) return;
+      try { ws.onclose = null; ws.close(); } catch (_) {}
+    }
+    const wsSep = WS_URL.includes('?') ? '&' : '?';
+    ws = new WebSocket(`${WS_URL}${wsSep}token=${encodeURIComponent(token)}`);
     const indicator = document.getElementById('ws-indicator');
 
     ws.onopen = () => {
@@ -3311,7 +3370,7 @@ function switchSection(sectionId) {
       'theme-studio': '🎨 Visual &amp; Theme Studio (ChatGPT / AI Assets)',
       'visual-customizer': '🎨 Visual Media, Icons &amp; Multi-Color Theme Studio',
       settings: 'Cafe Settings &amp; Configuration',
-      'master-portal': '👑 Townside Cafe — Master Enterprise Hub',
+      'master-portal': '👑 FoodFlow Super Admin Console',
     };
     const titleEl = document.getElementById('page-title');
     if (titleEl) titleEl.innerHTML = titles[sectionId] || 'Townside Cafe';
@@ -6631,7 +6690,7 @@ function closePOSCounterUPITerminal() {
 window.closePOSCounterUPITerminal = closePOSCounterUPITerminal;
 
 function copyPOSUPIID() {
-  const upiId = (currentPOSUPIData && currentPOSUPIData.upi_id) || '7696639192@upi';
+  const upiId = (currentPOSUPIData && currentPOSUPIData.upi_id) || '';
   if (navigator.clipboard) {
     navigator.clipboard.writeText(upiId);
     if (typeof notify === 'function') notify('📋 Copied UPI ID: ' + upiId);
@@ -12253,14 +12312,15 @@ async function loadReports() {
     const salaryEst = staffList.reduce((sum, s) => sum + (s.salary || 0), 0);
     const netProfit = pnl.revenue - foodCostEst - salaryEst - pnl.expense;
 
-    document.getElementById('pnl-gross-revenue').textContent = `₹${pnl.revenue.toLocaleString('en-IN')}`;
+    document.getElementById('pnl-gross-revenue').textContent = formatSignedINR(pnl.revenue);
     document.getElementById('pnl-food-cost').textContent = `₹${foodCostEst.toLocaleString('en-IN')}`;
     document.getElementById('pnl-salaries').textContent = `₹${salaryEst.toLocaleString('en-IN')}`;
     document.getElementById('pnl-overhead-expenses').textContent = `₹${pnl.expense.toLocaleString('en-IN')}`;
 
     const netEl = document.getElementById('pnl-net-profit');
-    netEl.textContent = `₹${netProfit.toLocaleString('en-IN')}`;
-    netEl.style.color = netProfit >= 0 ? 'var(--green-light)' : 'var(--danger)';
+    netEl.textContent = formatSignedINR(netProfit);
+    netEl.classList.toggle('is-negative', netProfit < 0);
+    netEl.classList.toggle('is-positive', netProfit >= 0);
 
     // Product wise sales
     const prodTbody = document.querySelector('#report-products-table tbody');
@@ -12271,7 +12331,7 @@ async function loadReports() {
         prodTbody.innerHTML = prodRes.slice(0, 10).map(p => `
           <tr>
             <td><b>${p.name}</b></td>
-            <td>${p.qty_sold}</td>
+            <td>${p.qty_sold ?? p.qty ?? 0}</td>
             <td><b>₹${Number(p.revenue).toLocaleString('en-IN')}</b></td>
             <td style="color:var(--green-light)">₹${Number(p.profit || (p.revenue * 0.55)).toFixed(2)}</td>
           </tr>
@@ -12566,12 +12626,12 @@ async function createBackup(trigger = 'pos_admin') {
 
 function downloadLiveBackup() {
   const actor = encodeURIComponent((typeof currentUser !== 'undefined' && currentUser?.name) ? currentUser.name : 'POS Admin');
-  window.open(`${API}/backup/download-live?source=pos_admin&actor=${actor}`, '_blank');
+  triggerPosBlobDownload(`${API}/backup/download-live?source=pos_admin&actor=${actor}`, `townside_live_${Date.now()}.db`);
   setTimeout(() => loadBackup(), 1500);
 }
 
 function downloadBackupFile(filename) {
-  window.open(`${API}/backup/download/${encodeURIComponent(filename)}`, '_blank');
+  triggerPosBlobDownload(`${API}/backup/download/${encodeURIComponent(filename)}`, filename);
 }
 
 async function togglePosAutoBackup(enabled) {
@@ -12653,9 +12713,11 @@ async function verifyBackup(filename) {
   }
 }
 
-function downloadMasterZip() {
+async function downloadMasterZip() {
   notify('📦 Preparing Complete Master Folder ZIP (all apps, code, DB & media)...');
-  window.open(`${API}/backup/download-master-zip`, '_blank');
+  const today = new Date().toISOString().slice(0, 10);
+  const ok = await triggerPosBlobDownload(`${API}/backup/download-master-zip`, `Townside_Cafe_MASTER_FULL_${today}.zip`);
+  if (!ok) notify('⚠️ Master ZIP download failed — verify login session', 'error');
 }
 
 window.createBackup = createBackup;
@@ -12765,19 +12827,19 @@ async function loadSettings() {
       if (typeof updateSuperadminTenantBanner === 'function') updateSuperadminTenantBanner();
     } catch (_) {}
 
-    document.getElementById('set-cafe_name').value = s.cafe_name || 'Townside Cafe';
-    if (document.getElementById('set-cafe_tagline')) document.getElementById('set-cafe_tagline').value = s.cafe_tagline || 'Sip · Bite · Vibe';
+    document.getElementById('set-cafe_name').value = s.cafe_name || '';
+    if (document.getElementById('set-cafe_tagline')) document.getElementById('set-cafe_tagline').value = s.cafe_tagline || '';
     if (document.getElementById('set-cafe_food_type')) document.getElementById('set-cafe_food_type').value = s.cafe_food_type || '100% Pure Vegetarian';
     if (document.getElementById('set-cafe_logo')) document.getElementById('set-cafe_logo').value = s.cafe_logo || '/logo.png';
     document.getElementById('set-currency_symbol').value = s.currency_symbol || '₹';
-    document.getElementById('set-cafe_address').value = s.cafe_address || 'Bhatwan, Pathankot, Punjab, India';
-    document.getElementById('set-cafe_phone').value = s.cafe_phone || '7696639192';
-    document.getElementById('set-cafe_email').value = s.cafe_email || 'admin@townsidecafe.in';
+    document.getElementById('set-cafe_address').value = s.cafe_address || '';
+    document.getElementById('set-cafe_phone').value = s.cafe_phone || '';
+    document.getElementById('set-cafe_email').value = s.cafe_email || '';
     document.getElementById('set-gst_number').value = s.gst_number || '';
-    document.getElementById('set-tax_rate').value = s.tax_rate || 5;
-    document.getElementById('set-upi_id').value = s.upi_id || '7696639192@upi';
+    document.getElementById('set-tax_rate').value = (s.tax_rate ?? 5);
+    document.getElementById('set-upi_id').value = s.upi_id || '';
     document.getElementById('set-backup_retention_days').value = s.backup_retention_days || 30;
-    document.getElementById('set-receipt_footer').value = s.receipt_footer || 'Thank you for visiting Townside Cafe, Bhatwan, Pathankot! Please visit again.';
+    document.getElementById('set-receipt_footer').value = s.receipt_footer || '';
 
     // Passcode security settings
     if (document.getElementById('set-passcode_enabled')) {
@@ -12790,7 +12852,7 @@ async function loadSettings() {
       document.getElementById('passcode-active-status').innerHTML = s.passcode_enabled ? '<span style="color:#4ade80">● 4-Digit Protection Enabled</span>' : '<span style="color:#f87171">○ Passcode Disabled</span>';
     }
     if (document.getElementById('set-manager_passcode')) {
-      document.getElementById('set-manager_passcode').value = s.manager_passcode || '7788';
+      document.getElementById('set-manager_passcode').value = '';
     }
     if (typeof loadStaffPasscodes === 'function') {
       loadStaffPasscodes();
@@ -12877,7 +12939,28 @@ async function saveSettings(e) {
 // 20. THERMAL RECEIPT PRINTING
 // ==========================================
 
+// Money for display: "-₹53,513.95" (sign before the symbol), at most 2 decimals
+function formatSignedINR(n) {
+  const v = Number(n) || 0;
+  const abs = Math.abs(v).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  return (v < 0 ? '-₹' : '₹') + abs;
+}
+window.formatSignedINR = formatSignedINR;
+
 function renderReceipt(orderId, order, orderNumber) {
+  // Receipt branding always comes from the signed-in business's settings (never Townside defaults)
+  const rs = window.currentSettings || {};
+  const rcName = escapeHtml(rs.cafe_name || 'Cafe');
+  const rcTagline = escapeHtml(rs.cafe_tagline || '');
+  const rcAddress = escapeHtml(rs.cafe_address || '');
+  const rcPhone = rs.cafe_phone ? 'Ph: +91 ' + escapeHtml(rs.cafe_phone) : '';
+  const rcFoodType = escapeHtml(rs.cafe_food_type || '');
+  // '/logo.png' is the platform's built-in default (Townside's logo): only the primary business prints it
+  const rcSignedInCafe = (() => { try { return JSON.parse(localStorage.getItem('townside_user') || '{}').cafe_id || ''; } catch (_) { return ''; } })();
+  const rcLogo = escapeHtml((rs.cafe_logo && (rs.cafe_logo !== '/logo.png' || rcSignedInCafe === 'townside')) ? rs.cafe_logo : '');
+  const rcUpi = escapeHtml(rs.upi_id || '');
+  const rcFooter = escapeHtml(rs.receipt_footer || '');
+  const rcGst = order.gst_number ? '' : escapeHtml(rs.gst_number || '');
   const container = document.getElementById('receipt-preview-content');
   const printContainer = document.getElementById('receipt-content');
   const modalHeader = document.querySelector('#receipt-modal .modal-header h3');
@@ -12891,6 +12974,11 @@ function renderReceipt(orderId, order, orderNumber) {
   const items = order.items || [];
   const subtotal = Number(order.subtotal || items.reduce((s, it) => s + (it.line_total || (it.qty * it.unit_price)), 0));
   const tax = Number(order.tax || Math.round(subtotal * (order.tax_rate !== undefined ? order.tax_rate : 0.05) * 100) / 100);
+  const rcTaxPct = (() => {
+    const base = subtotal - Number(order.discount || 0);
+    if (tax > 0 && base > 0) { const pct = Math.round((tax / base) * 1000) / 10; if (Math.abs(pct - Math.round(pct)) < 0.15) return String(Math.round(pct)); return String(pct); }
+    return rs.tax_rate ? String(rs.tax_rate) : '';
+  })();
   const discount = Number(order.discount || 0);
   const parcel = Number(order.parcel_charge || 0);
   const delivery = Number(order.delivery_charge || 0);
@@ -12940,25 +13028,25 @@ function renderReceipt(orderId, order, orderNumber) {
   } else if (window.currentActiveTheme && window.currentActiveTheme.theme_greeting) {
     festivalGreeting = window.currentActiveTheme.theme_greeting.replace(/artisan\s*/gi, 'Fresh ');
   } else {
-    festivalGreeting = 'Welcome to Townside Cafe! Celebrate with Fresh Pizzas, Sparkling Drinks & Festival Combos!';
+    festivalGreeting = '';
   }
 
   const receiptHTML = `
     <div style="font-family:'Courier New', monospace; font-size:12px; line-height:1.4; color:#000; background:#fff; padding:16px; width:290px; margin:0 auto; text-align:center">
       <!-- BRAND LOGO -->
-      <img src="/logo.png" alt="Townside Cafe" style="width:58px; height:58px; object-fit:contain; border-radius:50%; margin:0 auto 6px auto; display:block;" onerror="this.style.display='none'" />
+      ${rcLogo ? `<img src="${rcLogo}" alt="${rcName}" style="width:58px; height:58px; object-fit:contain; border-radius:50%; margin:0 auto 6px auto; display:block;" onerror="this.style.display='none'" />` : ''}
       
       <!-- BRAND HEADER -->
-      <div style="font-size:18px; font-weight:900; letter-spacing:1px; text-transform:uppercase; color:#000">TOWNSIDE CAFE</div>
-      <div style="font-size:11px; font-weight:700; font-style:italic; color:#222; margin-top:1px">Sip · Bite · Vibe</div>
-      <div style="font-size:10px; color:#333; margin-top:2px">Bhanguri Mor, Dalhousie Road, Bhatwan, Nalloh – 145022</div>
-      <div style="font-size:10px; color:#333">Ph: +91 7696639192 · 100% Pure Vegetarian</div>
+      <div style="font-size:18px; font-weight:900; letter-spacing:1px; text-transform:uppercase; color:#000">${rcName}</div>
+      ${rcTagline ? `<div style="font-size:11px; font-weight:700; font-style:italic; color:#222; margin-top:1px">${rcTagline}</div>` : ''}
+      ${rcAddress ? `<div style="font-size:10px; color:#333; margin-top:2px">${rcAddress}</div>` : ''}
+      <div style="font-size:10px; color:#333">${[rcPhone, rcFoodType].filter(Boolean).join(' · ')}</div>
       ${order.gst_number ? `<div style="font-size:10px; font-weight:700; color:#111">GSTIN: ${escapeHtml(order.gst_number)}</div>` : ''}
 
       <!-- FESTIVAL / BRAND GREETING BANNER -->
-      <div style="margin:8px 0; padding:6px 8px; border:1px dashed #555; border-radius:4px; background:#f7f7f7; font-size:10px; font-weight:800; color:#111; letter-spacing:0.3px; line-height:1.35">
+      ${festivalGreeting ? `<div class="rc-greeting" style="margin:8px 0; padding:6px 8px; border:1px dashed #555; border-radius:4px; background:#f7f7f7; font-size:10px; font-weight:800; color:#111; letter-spacing:0.3px; line-height:1.35">
         ✦ ${escapeHtml(festivalGreeting)} ✦
-      </div>
+      </div>` : ''}
 
       <!-- INVOICE & CUSTOMER DETAILS BOX -->
       <div style="text-align:left; font-size:11.5px; background:#fafafa; border:1px solid #e0e0e0; border-radius:4px; padding:6px 8px; margin:8px 0">
@@ -13033,7 +13121,7 @@ function renderReceipt(orderId, order, orderNumber) {
         ` : ''}
         ${tax > 0 ? `
           <div style="display:flex; justify-content:space-between; margin-bottom:2px">
-            <span>GST (5%):</span>
+            <span>GST${rcTaxPct ? ` (${rcTaxPct}%)` : ''}:</span>
             <span>₹${tax.toFixed(2)}</span>
           </div>
         ` : ''}
@@ -13087,18 +13175,16 @@ function renderReceipt(orderId, order, orderNumber) {
           GPay · PhonePe · Paytm · BHIM · Amazon Pay · CRED
         </div>
         <div style="font-size:7.5px; color:#777; margin-top:2px; font-family:monospace">
-          UPI ID: 7696639192@upi
+          ${rcUpi ? 'UPI ID: ' + rcUpi : ''}
         </div>
       </div>
 
       <!-- FOOTER GREETINGS & SIGN-OFF -->
       <div style="border-top:1px dashed #000; margin:10px 0 6px"></div>
       <div style="text-align:center; line-height:1.4">
-        <div style="font-size:12px; font-weight:900; letter-spacing:0.5px; color:#000">✦ THANK YOU FOR DINING WITH US! ✦</div>
-        <div style="font-size:10.5px; font-weight:600; color:#222; margin-top:2px">We hope you loved your food &amp; vibes. Visit again soon!</div>
-        <div style="font-size:9.5px; font-style:italic; color:#444; margin-top:2px">"Good Food · Good Vibes · Great Memories"</div>
-        <div style="margin-top:5px; font-size:9px; color:#333">Follow us on Instagram: <b>@townsidecafe</b></div>
-        <div style="font-size:8.5px; color:#666; margin-top:2px">*** 100% Pure Vegetarian Cafe ***</div>
+        <div style="font-size:12px; font-weight:900; letter-spacing:0.5px; color:#000">✦ THANK YOU! ✦</div>
+        ${rcFooter ? `<div class="rc-footer-note" style="font-size:10.5px; font-weight:600; color:#222; margin-top:2px">${rcFooter}</div>` : ''}
+        ${rcGst ? `<div style="font-size:8.5px; color:#666; margin-top:4px">GSTIN: ${rcGst}</div>` : ''}
       </div>
     </div>
   `;
@@ -13234,11 +13320,12 @@ async function copyAndShareSlipImage(explicitType = 'bill') {
 
     // 2. If Web Share API with files is supported (Mobile / Tablets)
     if (navigator.canShare && navigator.canShare({ files: [new File([blob], `${targetType}_slip.png`, { type: 'image/png' })] })) {
-      const file = new File([blob], `Townside_Cafe_${targetType.toUpperCase()}_Slip.png`, { type: 'image/png' });
+      const bizName = (window.currentSettings && window.currentSettings.cafe_name) || 'Cafe';
+      const file = new File([blob], `${bizName.replace(/[^A-Za-z0-9]+/g, '_')}_${targetType.toUpperCase()}_Slip.png`, { type: 'image/png' });
       await navigator.share({
         files: [file],
-        title: `Townside Cafe ${targetType.toUpperCase()} Slip`,
-        text: `🧾 Townside Cafe ${targetType.toUpperCase()} Slip #${currentReceiptOrder?.order_number || orderId}`
+        title: `${bizName} ${targetType.toUpperCase()} Slip`,
+        text: `🧾 ${bizName} ${targetType.toUpperCase()} Slip #${currentReceiptOrder?.order_number || orderId}`
       });
       if (btn) btn.innerHTML = originalText;
       notify(`✅ ${isKOT ? 'KOT' : 'Bill'} slip photo shared via WhatsApp!`, 'success');
@@ -13300,7 +13387,7 @@ async function downloadCurrentSlipPNG(explicitType) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `Townside_Cafe_${targetType.toUpperCase()}_Slip_${orderId}.png`;
+      a.download = `${((window.currentSettings && window.currentSettings.cafe_name) || 'Cafe').replace(/[^A-Za-z0-9]+/g, '_')}_${targetType.toUpperCase()}_Slip_${orderId}.png`;
       document.body.appendChild(a);
       a.click();
       setTimeout(() => {
@@ -13340,7 +13427,7 @@ function triggerPrintReceipt() {
     <!DOCTYPE html>
     <html>
       <head>
-        <title>Townside Cafe Receipt</title>
+        <title>${(window.currentSettings && window.currentSettings.cafe_name ? String(window.currentSettings.cafe_name).replace(/[<>&"]/g, '') : 'Receipt')} — Receipt</title>
         <meta charset="utf-8">
         <style>
           @page { margin: 0; size: 80mm auto; }
@@ -13362,8 +13449,14 @@ function triggerPrintReceipt() {
             -webkit-filter: contrast(130%); 
             filter: contrast(130%); 
           }
+          /* Thermal paper: fit the roll (58 or 80 mm), pure black on white, no grey fills */
+          body > div { width: auto !important; max-width: 72mm; margin: 0 auto !important; padding: 0 !important; }
+          body * { background: transparent !important; box-shadow: none !important; color: #000 !important; }
+          table { width: 100%; }
+          tr, .rc-greeting { page-break-inside: avoid; break-inside: avoid; }
           @media print { 
-            body { padding: 4px; } 
+            body { padding: 2mm; } 
+            @page { margin: 0; }
           }
         </style>
       </head>
@@ -13580,7 +13673,7 @@ async function loadFinancialDashboard() {
   const warnEl = document.getElementById('fin-warnings');
   try {
     const data = await fetch(`${API}/reports/financial-dashboard?${params}`).then(r => r.json());
-    const fmt = v => v !== null && v !== undefined ? '₹' + v.toFixed(2) : '⚠ Cost Unavailable';
+    const fmt = v => v !== null && v !== undefined ? formatSignedINR(Math.round(v * 100) / 100) : '⚠ Cost Unavailable';
     const fmtPct = v => v !== null && v !== undefined ? v.toFixed(1) + '%' : '⚠ Unavailable';
 
     document.getElementById('fin-gross-sales').textContent = fmt(data.sales.gross_sales);
@@ -14544,7 +14637,7 @@ function exportAuditCSV() {
   const encodedUri = encodeURI(csvContent);
   const link = document.createElement('a');
   link.setAttribute('href', encodedUri);
-  link.setAttribute('download', `Townside_Cafe_Audit_Trail_${new Date().toISOString().split('T')[0]}.csv`);
+  link.setAttribute('download', `${((window.currentSettings && window.currentSettings.cafe_name) || 'Cafe').replace(/[^A-Za-z0-9]+/g, '_')}_Audit_Trail_${new Date().toISOString().split('T')[0]}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -23182,7 +23275,7 @@ function showConnectedBox(data) {
     connectedBox.style.display = 'flex';
     const phoneEl = document.getElementById('wa-gw-connected-phone');
     const nameEl = document.getElementById('wa-gw-connected-name');
-    if (phoneEl) phoneEl.textContent = '+' + (data.phone || '917696639192');
+    if (phoneEl) phoneEl.textContent = '+' + (data.phone || '');
     if (nameEl) nameEl.textContent = data.name || 'Townside Cafe';
   }
 }
@@ -23192,7 +23285,7 @@ window.currentWAScope = window.currentWAScope || 'cafe';
 function isSuperAdminUserClient() {
   const u = currentUser || (() => { try { return JSON.parse(localStorage.getItem('townside_user') || 'null'); } catch (_) { return null; } })();
   return Boolean(
-    (u && (u.is_super_admin || u.role === 'superadmin' || String(u.phone || '').slice(-10) === '7696639192')) ||
+    (u && (u.is_super_admin || u.role === 'superadmin')) ||
     currentRole === 'superadmin'
   );
 }
@@ -23240,7 +23333,7 @@ function renderWhatsAppGatewayUI(data) {
   if (fallbackEl) {
     if (data.fallback && (window.currentWAScope || 'cafe') === 'cafe') {
       fallbackEl.style.display = 'block';
-      fallbackEl.innerHTML = '⚡ <b>Primary Fallback Active:</b> Bills &amp; KOTs currently use Platform System WhatsApp (+91 ' + (data.phone || '7696639192') + '). Aap chahein to alag Cafe Operations number bhi pair kar sakte hain.';
+      fallbackEl.innerHTML = '⚡ <b>Primary Fallback Active:</b> Bills &amp; KOTs currently use Platform System WhatsApp (+91 ' + (data.phone || '') + '). Aap chahein to alag Cafe Operations number bhi pair kar sakte hain.';
     } else if (!data.connected && (window.currentWAScope || 'cafe') === 'cafe') {
       const cafeId = typeof window.getAdminActiveCafeId === 'function' ? window.getAdminActiveCafeId() : 'townside';
       if (cafeId !== 'townside') {
@@ -23655,7 +23748,7 @@ async function getOrPromptTestPhone(title, desc, icon) {
       title: title || '📱 WhatsApp Test',
       message: desc || 'Testing 10-digit mobile number enter karein:',
       icon: icon || '📱',
-      defaultValue: '7696639192',
+      defaultValue: '',
       placeholder: '9876543210',
       phone: true,
       confirmText: 'Dispatch Test'
@@ -24835,7 +24928,7 @@ async function quickSendCurrentPreviewPrompt() {
     subtitle: tmpl.name,
     message: 'Customer ka 10-digit mobile number enter karein:',
     icon: '💬',
-    defaultValue: typeof getDefaultTestPhone === 'function' ? getDefaultTestPhone() : '7696639192',
+    defaultValue: typeof getDefaultTestPhone === 'function' ? getDefaultTestPhone() : '',
     placeholder: '9876543210',
     phone: true,
     confirmText: 'Send WhatsApp'
@@ -25118,7 +25211,7 @@ function getDefaultTestPhone() {
   if (globalTest && globalTest.replace(/\D/g, '').length >= 10) return globalTest.replace(/\D/g, '').slice(-10);
   const chef = document.getElementById('wa-set-chef-phone')?.value?.trim();
   const conn = document.getElementById('wa-gw-connected-phone')?.textContent?.replace(/\D/g, '')?.slice(-10);
-  return chef || conn || '7696639192';
+  return chef || conn || '';
 }
 window.getDefaultTestPhone = getDefaultTestPhone;
 
@@ -25635,11 +25728,11 @@ async function loadMasterPortal() {
     const gwEl = document.getElementById('master-stat-gateway');
     const badgeEl = document.getElementById('master-cafe-count-badge');
 
-    if (totEl) totEl.textContent = 'Townside Cafe';
-    if (actEl) actEl.innerHTML = '🟢 Operational';
+    if (totEl) totEl.textContent = String((data.stats && data.stats.total_cafes) || masterCafesList.length);
+    if (actEl) actEl.textContent = String((data.stats && data.stats.active_cafes) || 0);
     if (volEl) volEl.textContent = `₹${Number(data.stats.total_platform_volume || 0).toFixed(2)}`;
     if (gwEl) gwEl.innerHTML = data.stats.gateway_connected ? '🟢 Connected' : '🔴 Offline';
-    if (badgeEl) badgeEl.textContent = '1';
+    if (badgeEl) badgeEl.textContent = String((data.stats && data.stats.active_cafes) || 0);
 
     updateFleetCityFilters(masterCafesList);
     renderMasterCafesGrid(masterCafesList);
@@ -25798,9 +25891,9 @@ function renderMasterCafesGrid(cafes) {
               <span style="color:var(--text-muted)">🔑 Manager Passcode (PIN):</span>
               <div style="display:inline-flex; align-items:center; gap:6px">
                 <span style="background:rgba(245,200,66,0.15); color:var(--gold-light); font-weight:900; padding:2px 8px; border-radius:6px; font-family:monospace; border:1px solid rgba(245,200,66,0.35)">
-                  ${escapeHtml(c.manager_passcode || '9988')}
+                  ${c.passcode_configured ? '••••••' : 'Not set'}
                 </span>
-                <button type="button" onclick="copyMasterCredential('${escapeHtml(c.manager_passcode || '9988')}', 'Manager PIN')" style="background:transparent; border:none; color:var(--gold); cursor:pointer; font-size:0.75rem; padding:2px 4px" title="Copy PIN">
+                <button type="button" onclick="copyMasterCredential('${c.passcode_configured ? '••••••' : 'Not set'}', 'Manager PIN')" style="background:transparent; border:none; color:var(--gold); cursor:pointer; font-size:0.75rem; padding:2px 4px" title="Copy PIN">
                   📋
                 </button>
               </div>
@@ -25933,7 +26026,7 @@ function updateSuperadminTenantBanner() {
   if (!banner) return;
 
   const isSuper = Boolean(
-    (currentUser && (currentUser.is_super_admin || currentUser.role === 'superadmin' || currentUser.phone === '7696639192')) ||
+    (currentUser && (currentUser.is_super_admin || currentUser.role === 'superadmin')) ||
     currentRole === 'superadmin'
   );
 
@@ -25949,8 +26042,8 @@ function updateSuperadminTenantBanner() {
   const cfg = (typeof window.currentSettings === 'object' && window.currentSettings) ? window.currentSettings : {};
   const cafeName = cfg.cafe_name || 'Townside Cafe';
   const cafeCity = (cfg.cafe_address ? cfg.cafe_address.split(',').pop().trim() : 'Pathankot');
-  const cafePhone = cfg.cafe_phone || '7696639192';
-  const cafePin = cfg.manager_passcode || '9988';
+  const cafePhone = cfg.cafe_phone || '';
+  const cafePin = cfg.passcode_configured ? '••••••' : 'not set';
 
   const nameEl = document.getElementById('tenant-banner-name');
   const cityEl = document.getElementById('tenant-banner-city');
@@ -26064,7 +26157,7 @@ async function submitMasterEditCafe(e) {
       body: JSON.stringify({
         name,
         phone: cleanPhone,
-        manager_passcode: passcode || '9988',
+        manager_passcode: passcode || undefined,
         food_type,
         city,
         tagline,
@@ -26215,7 +26308,7 @@ function exportMasterFleetCSV() {
   const encodedUri = encodeURI(csvContent);
   const link = document.createElement('a');
   link.setAttribute('href', encodedUri);
-  link.setAttribute('download', `Townside_Cafe_Directory_${new Date().toISOString().slice(0, 10)}.csv`);
+  link.setAttribute('download', `${((window.currentSettings && window.currentSettings.cafe_name) || 'Cafe').replace(/[^A-Za-z0-9]+/g, '_')}_Directory_${new Date().toISOString().slice(0, 10)}.csv`);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
@@ -26278,7 +26371,7 @@ async function submitMasterCreateCafe(e) {
       body: JSON.stringify({
         name,
         phone: cleanPhone,
-        manager_passcode: passcode || '2026',
+        manager_passcode: passcode || undefined,
         food_type: food_type || '100% Pure Vegetarian',
         city: city || 'Pathankot',
         tagline: tagline || 'Taste the Authentic Vibe',
@@ -26351,7 +26444,7 @@ function onPasscodeFormatChange() {
   const inp = document.getElementById('reset-input-new-passcode');
   if (!inp) return;
   if (sel === 'num4') {
-    inp.placeholder = 'Enter 4-digit PIN (e.g. 9988)';
+    inp.placeholder = 'Enter your PIN';
     inp.maxLength = 4;
   } else if (sel === 'num6') {
     inp.placeholder = 'Enter 6-digit PIN (e.g. 240988)';
@@ -26542,16 +26635,16 @@ async function loadUPISettings() {
     const modeSelect = document.getElementById('upi-input-mode');
     const destText = document.getElementById('upi-active-destination-text');
 
-    if (idInput) idInput.value = data.upi_id || '7696639192@upi';
+    if (idInput) idInput.value = data.upi_id || '';
     if (merchantInput) merchantInput.value = data.upi_merchant_name || 'Townside Cafe';
     if (modeSelect) modeSelect.value = data.upi_gateway_mode || 'direct_upi';
 
     if (destText) {
-      destText.innerHTML = `${data.upi_id || '7696639192@upi'} <span style="color:#4ade80; font-weight:700; font-size:0.88rem">(${data.upi_merchant_name || 'Townside Cafe'})</span>`;
+      destText.innerHTML = `${data.upi_id || ''} <span style="color:#4ade80; font-weight:700; font-size:0.88rem">(${data.upi_merchant_name || 'Townside Cafe'})</span>`;
     }
     const vpaPill = document.getElementById('upi-preview-vpa-pill');
     if (vpaPill) {
-      vpaPill.textContent = `${data.upi_id || '7696639192@upi'} (${data.upi_merchant_name || 'Townside Cafe'})`;
+      vpaPill.textContent = `${data.upi_id || ''} (${data.upi_merchant_name || 'Townside Cafe'})`;
     }
 
     toggleUPIGatewayModeFields();
@@ -26638,8 +26731,8 @@ function onUPICustomAmountInput(val) {
 window.onUPICustomAmountInput = onUPICustomAmountInput;
 
 async function refreshUPILivePreview() {
-  const upiId = (document.getElementById('upi-input-id')?.value || '7696639192@upi').trim();
-  const merchant = (document.getElementById('upi-input-merchant')?.value || 'Townside Cafe').trim();
+  const upiId = (document.getElementById('upi-input-id')?.value || '').trim();
+  const merchant = (document.getElementById('upi-input-merchant')?.value || (window.currentSettings && window.currentSettings.cafe_name) || '').trim();
   const customInput = document.getElementById('upi-test-custom-amount');
   const amt = currentUPITestAmount !== undefined ? currentUPITestAmount : (parseFloat(customInput?.value) || 10);
   const qrImg = document.getElementById('upi-preview-qr-img');
@@ -26700,7 +26793,7 @@ let currentUPITestURI = '';
 function handleUPITestClick(e) {
   if (e && e.preventDefault) e.preventDefault();
   const upiId = (document.getElementById('upi-input-id')?.value || 'bluestone.amitthakur-6@okhdfcbank').trim();
-  const merchant = (document.getElementById('upi-input-merchant')?.value || 'Townside Cafe').trim();
+  const merchant = (document.getElementById('upi-input-merchant')?.value || (window.currentSettings && window.currentSettings.cafe_name) || '').trim();
   const customInput = document.getElementById('upi-test-custom-amount');
   const amt = currentUPITestAmount !== undefined ? currentUPITestAmount : (parseFloat(customInput?.value) || 10);
   const linkEl = document.getElementById('upi-preview-direct-link');
@@ -26780,7 +26873,7 @@ window.sendUPITestQRWhatsApp = sendUPITestQRWhatsApp;
 async function saveUPISettings(e) {
   if (e && e.preventDefault) e.preventDefault();
   const upi_id = (document.getElementById('upi-input-id')?.value || '').trim();
-  const upi_merchant_name = (document.getElementById('upi-input-merchant')?.value || 'Townside Cafe').trim();
+  const upi_merchant_name = (document.getElementById('upi-input-merchant')?.value || (window.currentSettings && window.currentSettings.cafe_name) || '').trim();
   const upi_gateway_mode = document.getElementById('upi-input-mode')?.value || 'direct_upi';
   const upi_gateway_url = (document.getElementById('upi-input-gateway-url')?.value || '').trim();
   const upi_gateway_api_key = (document.getElementById('upi-input-api-key')?.value || '').trim();
@@ -26864,8 +26957,8 @@ async function saveUPISettings(e) {
 window.saveUPISettings = saveUPISettings;
 
 function printCounterQRStandee() {
-  const upiId = (document.getElementById('upi-input-id')?.value || '7696639192@upi').trim();
-  const merchant = (document.getElementById('upi-input-merchant')?.value || 'Townside Cafe').trim();
+  const upiId = (document.getElementById('upi-input-id')?.value || '').trim();
+  const merchant = (document.getElementById('upi-input-merchant')?.value || (window.currentSettings && window.currentSettings.cafe_name) || '').trim();
   const qrSrc = document.getElementById('upi-preview-qr-img')?.src || '';
 
   const w = window.open('', '_blank', 'width=520,height=680');
@@ -26915,7 +27008,7 @@ async function loadSettingsWhatsAppGatewayStatus() {
   const phoneEl = document.getElementById('set-wa-device-phone');
   const chefInput = document.getElementById('set-wa-chef-phone');
 
-  const savedChef = localStorage.getItem('townside_chef_phone') || '7696639192';
+  const savedChef = localStorage.getItem('townside_chef_phone') || '';
   if (chefInput) chefInput.value = savedChef;
 
   try {
@@ -26935,7 +27028,7 @@ async function loadSettingsWhatsAppGatewayStatus() {
         badge.style.borderColor = '#22c55e';
       }
       if (phoneEl) {
-        const ph = data.phone ? data.phone.slice(-10) : '7696639192';
+        const ph = data.phone ? data.phone.slice(-10) : '';
         phoneEl.innerHTML = `+91 ${ph} <span style="font-size:0.85rem; color:#4ade80; font-weight:700">(Active &amp; Ready for Automated Slips)</span>`;
       }
     } else {

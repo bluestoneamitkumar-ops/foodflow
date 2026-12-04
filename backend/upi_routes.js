@@ -1,6 +1,7 @@
 const QRCode = require('qrcode');
 const http = require('http');
 const https = require('https');
+const security = require('./security');
 
 /**
  * ⚡ Antigravity Multi-Cafe SaaS — UPI Payment Gateway Engine
@@ -8,10 +9,11 @@ const https = require('https');
  */
 function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
 
+  const { getCafeSettings, updateCafeSettings, getActiveCafeId } = require('./database');
   const recentUPIAlerts = [];
 
   function recordUPIAlert(alert) {
-    recentUPIAlerts.unshift({ ...alert, detectedAt: Date.now() });
+    recentUPIAlerts.unshift({ ...alert, cafe_id: alert.cafe_id || getActiveCafeId('townside'), detectedAt: Date.now() });
     const cutoff = Date.now() - 20 * 60 * 1000;
     while (recentUPIAlerts.length > 50 || (recentUPIAlerts.length && recentUPIAlerts[recentUPIAlerts.length - 1].detectedAt < cutoff)) {
       recentUPIAlerts.pop();
@@ -38,18 +40,21 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
     `).run(nextStatus, paidAmt, cleanUTR, order.id);
 
     try {
+      const orderCafeId = order.cafe_id || getActiveCafeId('townside');
       const existingPay = db.prepare("SELECT id FROM payments WHERE order_id = ? AND method = 'upi' AND amount >= ?").get(order.id, paidAmt);
       if (!existingPay && paidAmt > 0) {
-        db.prepare('INSERT INTO payments (order_id, amount, method, reference, notes, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
-          .run(order.id, paidAmt, 'upi', cleanUTR, sourceLabel);
+        db.prepare('INSERT INTO payments (cafe_id, order_id, amount, method, reference, notes, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
+          .run(orderCafeId, order.id, paidAmt, 'upi', cleanUTR, sourceLabel);
       }
     } catch (_) {}
 
     const updatedOrder = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id);
+    const updatedCafeId = updatedOrder?.cafe_id || order.cafe_id || getActiveCafeId('townside');
     const timeStr = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
 
     if (typeof broadcast === 'function') {
       const evtPayload = {
+        cafe_id: updatedCafeId,
         payment_method: 'upi',
         order_id: updatedOrder.id,
         order_number: updatedOrder.order_number,
@@ -59,7 +64,7 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
         time: timeStr
       };
       broadcast('PAYMENT_RECEIVED', evtPayload);
-      broadcast('payment_recorded', { order_id: updatedOrder.id, order_number: updatedOrder.order_number, amount: paidAmt, method: 'upi', new_amount_paid: paidAmt, payment_status: 'paid', utr: cleanUTR });
+      broadcast('payment_recorded', { cafe_id: updatedCafeId, order_id: updatedOrder.id, order_number: updatedOrder.order_number, amount: paidAmt, method: 'upi', new_amount_paid: paidAmt, payment_status: 'paid', utr: cleanUTR });
     }
 
     if (typeof auditLog === 'function') {
@@ -76,10 +81,11 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
     return updatedOrder;
   }
 
-  function parseAndMatchUPIAlert(input = {}) {
+  function parseAndMatchUPIAlert(input = {}, fallbackCafeId = null) {
     const rawText = String(input.text || input.message || '').trim();
     const explicitAmount = Number(input.amount || 0);
     const explicitOrderIdent = input.order_id || input.order_number || null;
+    const cafeId = input.cafe_id || fallbackCafeId || getActiveCafeId('townside');
 
     const lower = rawText.toLowerCase();
     const isPaymentKeywords = /(credited|received|paid|upi|utr|rrn|gpay|phonepe|paytm|bhim|cred|vpa)/i.test(lower);
@@ -109,20 +115,22 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
 
     let matchedOrder = null;
     if (explicitOrderIdent) {
-      matchedOrder = db.prepare("SELECT * FROM orders WHERE (id = ? OR order_number = ?) AND status != 'voided'").get(explicitOrderIdent, explicitOrderIdent);
+      matchedOrder = db.prepare("SELECT * FROM orders WHERE (id = ? OR order_number = ?) AND cafe_id = ? AND status != 'voided'").get(explicitOrderIdent, explicitOrderIdent, cafeId);
     }
     if (!matchedOrder && amount > 0) {
       const candidates = db.prepare(`
         SELECT * FROM orders
-        WHERE payment_status != 'paid'
+        WHERE cafe_id = ?
+          AND payment_status != 'paid'
           AND status != 'voided'
           AND datetime(created_at) >= datetime('now', '-60 minutes')
         ORDER BY id DESC LIMIT 15
-      `).all();
+      `).all(cafeId);
       matchedOrder = candidates.find(o => Math.abs(Number(o.total || 0) - amount) <= 1.0) || null;
     }
 
     const alertObj = {
+      cafe_id: cafeId,
       amount,
       utr: utr || `UPI-AUTO-${Date.now().toString().slice(-6)}`,
       app: input.app || (/phonepe/i.test(lower) ? 'PhonePe' : (/gpay|google pay/i.test(lower) ? 'GPay' : (/paytm/i.test(lower) ? 'Paytm' : 'UPI'))),
@@ -162,8 +170,6 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
     app.locals.processUPIAlert = parseAndMatchUPIAlert;
   }
 
-  const { getCafeSettings, updateCafeSettings, getActiveCafeId } = require('./database');
-
   // Helper: Get active cafe UPI configuration
   function getUPIConfig(cafeId = null) {
     const targetCafeId = cafeId || getActiveCafeId('townside');
@@ -177,7 +183,7 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
       setting = getCafeSettings(targetCafeId);
     } catch (_) { }
 
-    const upiId = (setting && setting.upi_id) || (row && row.upi_id) || (targetCafeId === 'townside' ? '7696639192@upi' : '');
+    const upiId = (setting && setting.upi_id) || (row && row.upi_id) || '';
     const merchantName = (setting && setting.upi_merchant_name) || (row && row.upi_merchant_name) || (setting && setting.cafe_name) || (row && row.name) || 'Cafe POS';
     const gatewayUrl = (setting && setting.upi_gateway_url) || 'https://appnk.site';
     const apiKey = (setting && setting.upi_gateway_api_key) || '';
@@ -232,7 +238,7 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
       const cleanMode = (upi_gateway_mode || 'direct_upi').trim();
 
       if (!cleanUpiId) {
-        return res.status(400).json({ success: false, error: 'Merchant UPI ID is required (e.g. 7696639192@upi)' });
+        return res.status(400).json({ success: false, error: 'Merchant UPI ID is required (e.g. yourbusiness@okaxis)' });
       }
 
       const targetCafeId = cafe_id || req.cafeId || getActiveCafeId('townside');
@@ -272,9 +278,15 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
 
       const numAmount = parseFloat(amount || 0);
 
-      const cfg = getUPIConfig(cafe_id);
-      const activeVpa = (upi_id || cfg.upi_id || '7696639192@upi').trim();
-      const activeMerchant = (upi_merchant_name || cfg.upi_merchant_name || 'Townside Cafe').trim();
+      // Tenant comes from the verified request context, never from the body. Only signed-in staff with
+      // UPI permission may preview a different VPA (settings screen); the public always gets the configured one.
+      const canOverride = !!(req.authUser && security.hasPermission(req.authUser.role, 'upi', req.authUser.is_super_admin));
+      const cfg = getUPIConfig(req.cafeId || cafe_id);
+      const activeVpa = String((canOverride && upi_id) || cfg.upi_id || '').trim();
+      const activeMerchant = String((canOverride && upi_merchant_name) || cfg.upi_merchant_name || 'Cafe').trim();
+      if (!activeVpa) {
+        return res.status(400).json({ success: false, error: 'UPI payments are not configured for this business yet.' });
+      }
       const displayOrderNo = order_number || order_id || ('ORD-' + Date.now());
       const txNote = note || `Order #${displayOrderNo} - ${activeMerchant}`;
 
@@ -363,9 +375,13 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
     try {
       const amount = parseFloat(req.query.amount || 0);
       const orderId = req.query.order_id || ('ORD-' + Date.now());
-      const cfg = getUPIConfig(req.query.cafe_id);
-      const activeVpa = (req.query.vpa || req.query.upi_id || cfg.upi_id || '7696639192@upi').trim();
-      const activeMerchant = (req.query.pn || req.query.merchant_name || cfg.upi_merchant_name || 'Townside Cafe').trim();
+      const canOverride = !!(req.authUser && security.hasPermission(req.authUser.role, 'upi', req.authUser.is_super_admin));
+      const cfg = getUPIConfig(req.cafeId || req.query.cafe_id);
+      const activeVpa = String((canOverride && (req.query.vpa || req.query.upi_id)) || cfg.upi_id || '').trim();
+      const activeMerchant = String((canOverride && (req.query.pn || req.query.merchant_name)) || cfg.upi_merchant_name || 'Cafe').trim();
+      if (!activeVpa) {
+        return res.status(404).json({ success: false, error: 'UPI payments are not configured for this business yet.' });
+      }
 
       const cleanNote = (req.query.note || `Bill - ${activeMerchant}`).replace(/[^\w\s]/g, '').trim().slice(0, 30);
       let upiQuery = `pa=${activeVpa}&pn=${encodeURIComponent(activeMerchant)}&cu=INR`;
@@ -390,6 +406,7 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
   // Verifies UPI payment (via UTR reference or Gateway hook) and marks order settled
   app.post('/api/upi/verify-payment', async (req, res) => {
     try {
+      const cafeId = req.cafeId || getActiveCafeId('townside');
       const {
         order_id,
         order_number,
@@ -403,42 +420,24 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
         return res.status(400).json({ success: false, error: 'Order reference is required.' });
       }
 
-      // Check if order exists in database
+      // Check if order exists in database for this cafe tenant
       let existingOrder = null;
       try {
-        existingOrder = db.prepare("SELECT * FROM orders WHERE id = ? OR order_number = ?").get(targetId, targetId);
+        existingOrder = db.prepare("SELECT * FROM orders WHERE (id = ? OR order_number = ?) AND cafe_id = ?").get(targetId, targetId, cafeId);
       } catch (_) { }
 
+      if (!existingOrder) {
+        return res.status(404).json({ success: false, error: 'Order not found for this cafe' });
+      }
+
       const cleanUTR = (utr_ref || '').trim();
-
-      if (existingOrder) {
-        const updated = settleOrderAsUPIPaid(existingOrder, cleanUTR || 'UPI-APP-CONFIRMED', cashier_name || 'POS Cashier');
-        return res.json({
-          success: true,
-          order_id: updated.id,
-          order_number: updated.order_number,
-          payment_method: 'upi',
-          utr: cleanUTR || 'UPI-APP-CONFIRMED',
-          message: '🎉 Payment successfully verified & order settled via UPI!'
-        });
-      }
-
-      if (typeof broadcast === 'function') {
-        broadcast('PAYMENT_RECEIVED', {
-          payment_method: 'upi',
-          order_id: targetId,
-          order_number: targetId,
-          amount: amount || 0,
-          utr: cleanUTR,
-          time: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
-        });
-      }
-
-      res.json({
+      const updated = settleOrderAsUPIPaid(existingOrder, cleanUTR || 'UPI-APP-CONFIRMED', cashier_name || req.authUser?.name || 'POS Cashier');
+      return res.json({
         success: true,
-        order_id: targetId,
+        order_id: updated.id,
+        order_number: updated.order_number,
         payment_method: 'upi',
-        utr: cleanUTR,
+        utr: cleanUTR || 'UPI-APP-CONFIRMED',
         message: '🎉 Payment successfully verified & order settled via UPI!'
       });
     } catch (err) {
@@ -451,12 +450,13 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
   app.get('/api/upi/payment-status/:orderIdentifier', async (req, res) => {
     try {
       const ident = req.params.orderIdentifier;
+      const cafeId = req.cafeId || req.query.cafe_id || getActiveCafeId('townside');
       const expectedAmt = parseFloat(req.query.amount || 0);
-      const cfg = getUPIConfig(req.query.cafe_id);
+      const cfg = getUPIConfig(cafeId);
 
       let order = null;
       if (ident && ident !== 'LIVE' && ident !== 'NEW') {
-        order = db.prepare('SELECT * FROM orders WHERE id = ? OR order_number = ?').get(ident, ident);
+        order = db.prepare('SELECT * FROM orders WHERE (id = ? OR order_number = ?) AND cafe_id = ?').get(ident, ident, cafeId);
       }
 
       // 1. Check if order is already settled via webhook or payment alert
@@ -475,13 +475,17 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
         });
       }
 
-      // 2. Check recent unconsumed UPI credit alerts matching this order or exact amount (within 15 mins)
+      // 2. Check recent unconsumed UPI credit alerts matching THIS cafe + order or exact amount (within 15 mins)
       const targetAmt = expectedAmt > 0 ? expectedAmt : (order ? Number(order.total || 0) : 0);
       const cutoff = Date.now() - 15 * 60 * 1000;
-      const matchingAlert = recentUPIAlerts.find(a => !a.consumed && a.detectedAt >= cutoff && (
-        (ident && a.order_number && String(a.order_number) === String(ident)) ||
-        (targetAmt > 0 && a.amount > 0 && Math.abs(a.amount - targetAmt) <= 1.0)
-      ));
+      const matchingAlert = recentUPIAlerts.find(a =>
+        !a.consumed &&
+        a.detectedAt >= cutoff &&
+        String(a.cafe_id || cafeId) === String(cafeId) && (
+          (ident && a.order_number && String(a.order_number) === String(ident)) ||
+          (targetAmt > 0 && a.amount > 0 && Math.abs(a.amount - targetAmt) <= 1.0)
+        )
+      );
 
       if (matchingAlert) {
         matchingAlert.consumed = true;
@@ -541,7 +545,11 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
   // Receives bank SMS / PhonePe / GPay / Paytm notification alerts (Tasker/Webhook/Forwarder)
   app.post('/api/upi/auto-detect-alert', (req, res) => {
     try {
-      const result = parseAndMatchUPIAlert(req.body || {});
+      if (!req.isVerifiedUpiWebhook && !req.authUser) {
+        return res.status(401).json({ success: false, error: 'Authentication or valid webhook secret required' });
+      }
+      const cafeId = req.cafeId || req.body?.cafe_id || getActiveCafeId('townside');
+      const result = parseAndMatchUPIAlert(req.body || {}, cafeId);
       res.json({ success: true, ...result });
     } catch (err) {
       res.status(500).json({ success: false, error: err.message });
@@ -552,8 +560,11 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
   // Webhook receiver for mynkdev-21/upi-gateway (appnk.site) automated notifications
   app.post('/api/upi/webhook', (req, res) => {
     try {
+      if (!req.isVerifiedUpiWebhook && !req.authUser) {
+        return res.status(401).json({ success: false, error: 'Authentication or valid webhook secret required' });
+      }
       const payload = req.body || {};
-      console.log('🔔 [UPI Gateway Webhook Received]:', JSON.stringify(payload));
+      const cafeId = req.cafeId || payload.cafe_id || getActiveCafeId('townside');
 
       const orderNo = payload.order_id || payload.order_number || payload.merchant_order_id;
       const status = (payload.status || '').toLowerCase();
@@ -561,22 +572,22 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
       const amount = Number(payload.amount || 0);
 
       if (status === 'success' || status === 'completed' || status === 'paid') {
-        let matched = orderNo ? db.prepare("SELECT * FROM orders WHERE order_number = ? OR id = ?").get(orderNo, orderNo) : null;
+        let matched = orderNo ? db.prepare("SELECT * FROM orders WHERE (order_number = ? OR id = ?) AND cafe_id = ?").get(orderNo, orderNo, cafeId) : null;
         if (!matched && amount > 0) {
-          const candidates = db.prepare("SELECT * FROM orders WHERE payment_status != 'paid' AND status != 'voided' ORDER BY id DESC LIMIT 10").all();
+          const candidates = db.prepare("SELECT * FROM orders WHERE cafe_id = ? AND payment_status != 'paid' AND status != 'voided' ORDER BY id DESC LIMIT 10").all(cafeId);
           matched = candidates.find(o => Math.abs(Number(o.total || 0) - amount) <= 1.0) || null;
         }
         if (matched) {
           settleOrderAsUPIPaid(matched, utr || 'WEBHOOK-CONFIRMED', 'Gateway Webhook');
         } else if (amount > 0) {
-          parseAndMatchUPIAlert({ amount, utr: utr || 'WEBHOOK-CONFIRMED', order_number: orderNo, text: `UPI paid ₹${amount}` });
+          parseAndMatchUPIAlert({ cafe_id: cafeId, amount, utr: utr || 'WEBHOOK-CONFIRMED', order_number: orderNo, text: `UPI paid ₹${amount}` }, cafeId);
         }
       }
 
       res.status(200).json({ status: 'ok', received: true });
     } catch (err) {
       console.error('[UPI Webhook Error]:', err);
-      res.status(200).json({ status: 'error', message: err.message });
+      res.status(500).json({ status: 'error', message: err.message });
     }
   });
 }

@@ -88,17 +88,17 @@ function isAuthorizedPhoneForScope(rawPhone, scopeKey, extraAllowedSet) {
 
   if (extraAllowedSet && extraAllowedSet.has(clean)) return true;
 
-  // Platform Creator master number always authorized for system & primary townside
-  if (clean === '7696639192' && (scopeKey === 'system' || scopeKey === 'cafe:townside')) {
-    return true;
-  }
 
   try {
     const dbModule = require('./database');
     const db = dbModule.db || dbModule;
 
     if (scopeKey === 'system') {
-      return clean === '7696639192';
+      // Platform OTP sender number: PLATFORM_WHATSAPP_NUMBER, else the first tenant's registered phone.
+      const configured = String(process.env.PLATFORM_WHATSAPP_NUMBER || '').replace(/\D/g, '').slice(-10);
+      if (configured) return clean === configured;
+      const primary = db.prepare("SELECT phone FROM cafes WHERE id = 'townside'").get();
+      return !!(primary && String(primary.phone || '').replace(/\D/g, '').slice(-10) === clean);
     }
 
     const cafeId = scopeKey.startsWith('cafe:') ? scopeKey.slice(5) : 'townside';

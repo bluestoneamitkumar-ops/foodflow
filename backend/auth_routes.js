@@ -4,56 +4,23 @@
 // =====================================================
 
 const path = require('path');
+const crypto = require('crypto');
+const security = require('./security');
+const lockout = require('./lockout');
 
 function setupAuthRoutes(app, db, waGateway, broadcast, auditLog) {
   let dbModuleHelpers = {};
   try { dbModuleHelpers = require('./database'); } catch (_) {}
-  // In-memory OTP store: phone -> { otp, sentAt, expiresAt, attempts }
-  const waOtpStore = new Map();
-
-  // In-memory Session store: token -> { user, cafe, createdAt, expiresAt }
-  const activeSessions = new Map();
-
-  // In-memory Passcode Reset store: phone -> { otp, cafeId, cafeName, expiresAt }
-  const passcodeResetStore = new Map();
-
-  // Ensure persistent session & OTP storage survives server restarts
-  try {
-    db.exec(`
-      CREATE TABLE IF NOT EXISTS auth_sessions (
-        token TEXT PRIMARY KEY,
-        user_json TEXT NOT NULL,
-        cafe_json TEXT,
-        created_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL
-      );
-      CREATE TABLE IF NOT EXISTS wa_otp_codes (
-        phone TEXT PRIMARY KEY,
-        otp TEXT NOT NULL,
-        cafe_id TEXT,
-        cafe_name TEXT,
-        is_super_admin INTEGER DEFAULT 0,
-        staff_id INTEGER,
-        role TEXT,
-        sent_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL,
-        attempts INTEGER DEFAULT 0
-      );
-    `);
-  } catch (e) {
-    console.warn('[Auth] Failed to initialize auth_sessions/wa_otp_codes table:', e.message);
-  }
 
   function saveOtpRecord(phone, rec) {
-    waOtpStore.set(phone, rec);
     try {
       db.prepare(`
         INSERT OR REPLACE INTO wa_otp_codes
-        (phone, otp, cafe_id, cafe_name, is_super_admin, staff_id, role, sent_at, expires_at, attempts)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (phone, otp, otp_hash, cafe_id, cafe_name, is_super_admin, staff_id, role, sent_at, expires_at, attempts)
+        VALUES (?, '[HASHED]', ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         phone,
-        rec.otp,
+        rec.otpHash,
         rec.cafeId || 'townside',
         rec.cafeName || 'Townside Cafe',
         rec.isSuperAdmin ? 1 : 0,
@@ -67,13 +34,11 @@ function setupAuthRoutes(app, db, waGateway, broadcast, auditLog) {
   }
 
   function getOtpRecord(phone) {
-    const mem = waOtpStore.get(phone);
-    if (mem) return mem;
     try {
       const row = db.prepare('SELECT * FROM wa_otp_codes WHERE phone = ?').get(phone);
-      if (row) {
-        const rec = {
-          otp: row.otp,
+      if (row && row.otp_hash) {
+        return {
+          otpHash: row.otp_hash,
           cafeId: row.cafe_id,
           cafeName: row.cafe_name,
           isSuperAdmin: !!row.is_super_admin,
@@ -83,30 +48,17 @@ function setupAuthRoutes(app, db, waGateway, broadcast, auditLog) {
           expiresAt: row.expires_at,
           attempts: row.attempts || 0
         };
-        waOtpStore.set(phone, rec);
-        return rec;
       }
     } catch (_) { }
     return null;
   }
 
   function deleteOtpRecord(phone) {
-    waOtpStore.delete(phone);
     try { db.prepare('DELETE FROM wa_otp_codes WHERE phone = ?').run(phone); } catch (_) { }
   }
 
-  function saveAuthSession(token, user, cafe, ttlMs = 7 * 24 * 60 * 60 * 1000) {
-    const createdAt = Date.now();
-    const expiresAt = createdAt + ttlMs;
-    activeSessions.set(token, { user, cafe, createdAt, expiresAt });
-    try {
-      db.prepare(`
-        INSERT OR REPLACE INTO auth_sessions (token, user_json, cafe_json, created_at, expires_at)
-        VALUES (?, ?, ?, ?, ?)
-      `).run(token, JSON.stringify(user), cafe ? JSON.stringify(cafe) : null, createdAt, expiresAt);
-    } catch (e) {
-      console.warn('[Auth] Failed to persist session:', e.message);
-    }
+  function saveAuthSession(user, cafe, req, ttlMs = security.SESSION_TTL_MS) {
+    return security.createSessionRecord(db, { user, cafe, ttlMs, req });
   }
 
   // Helper: Dispatch instant WhatsApp security notification on new login
@@ -134,29 +86,28 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
     }
   }
 
-  // Clean expired OTPs & sessions every 60s
+  // Clean expired OTPs & reset codes every 60s
   setInterval(() => {
     const now = Date.now();
-    for (const [phone, record] of waOtpStore.entries()) {
-      if (now > record.expiresAt) waOtpStore.delete(phone);
-    }
-    for (const [token, session] of activeSessions.entries()) {
-      if (now > session.expiresAt) activeSessions.delete(token);
-    }
+    try { db.prepare('DELETE FROM wa_otp_codes WHERE expires_at < ?').run(now); } catch (_) { }
+    try { db.prepare('DELETE FROM passcode_reset_codes WHERE expires_at < ?').run(now); } catch (_) { }
   }, 60 * 1000);
 
   // 1. Gateway Status for Login Screen
   app.get('/api/auth/gateway-status', (req, res) => {
     try {
       const gw = waGateway.getWhatsAppStatus();
+      const isSuper = !!(req.authUser && req.authUser.is_super_admin);
+      // Linking QR / pairing codes are only ever shown to a signed-in Super Admin.
+      const allowBootstrapPairing = false;
       res.json({
         connected: !!gw.connected,
         status: gw.status || 'disconnected',
-        phone: gw.phone || null,
-        name: gw.name || null,
-        qr: gw.qr || null,
-        pairingCode: gw.pairingCode || null,
-        pairingPhone: gw.pairingPhone || null,
+        phone: (req.authUser || !gw.phone) ? (gw.phone || null) : `******${String(gw.phone).slice(-4)}`,
+        name: req.authUser ? (gw.name || null) : null,
+        qr: (isSuper || allowBootstrapPairing) ? (gw.qr || null) : null,
+        pairingCode: (isSuper || allowBootstrapPairing) ? (gw.pairingCode || null) : null,
+        pairingPhone: isSuper ? (gw.pairingPhone || null) : null,
         pairing: !!gw.pairing,
         hasAuth: !!gw.hasAuth
       });
@@ -168,56 +119,71 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
   // 1b. Verify Active Session Token (Used on admin load / welcome-to-admin redirect)
   app.get('/api/auth/session', (req, res) => {
     try {
-      const authHeader = req.headers.authorization || '';
-      const token = authHeader.replace(/^Bearer\s+/i, '').trim() || (req.query.token || '').trim();
-
+      const token = security.extractBearerToken(req);
       if (!token) {
         return res.status(401).json({ valid: false, error: 'No token provided' });
       }
-
-      const session = activeSessions.get(token);
-      if (session && Date.now() <= session.expiresAt) {
-        return res.json({
-          valid: true,
-          user: session.user,
-          cafe: session.cafe
-        });
+      const sess = security.verifySessionToken(db, token);
+      if (!sess) {
+        return res.status(401).json({ valid: false, error: 'Session expired or invalid' });
       }
-
-      // Check SQLite persisted sessions across server reloads
-      try {
-        const persisted = db.prepare('SELECT user_json, cafe_json, created_at, expires_at FROM auth_sessions WHERE token = ?').get(token);
-        if (persisted) {
-          if (Date.now() <= persisted.expires_at) {
-            const user = JSON.parse(persisted.user_json);
-            const cafe = persisted.cafe_json ? JSON.parse(persisted.cafe_json) : null;
-            activeSessions.set(token, {
-              user,
-              cafe,
-              createdAt: persisted.created_at,
-              expiresAt: persisted.expires_at
-            });
-            return res.json({ valid: true, user, cafe });
-          }
-          db.prepare('DELETE FROM auth_sessions WHERE token = ?').run(token);
-        }
-      } catch (e) {
-        console.warn('[Auth Session DB Lookup Error]:', e.message);
-      }
-
-      return res.status(401).json({ valid: false, error: 'Session expired or invalid' });
+      return res.json({
+        valid: true,
+        session_id: sess.sessionId,
+        user: sess.user,
+        cafe: sess.cafe
+      });
     } catch (err) {
       console.error('[Auth Session Error]:', err);
       res.status(500).json({ valid: false, error: err.message });
     }
   });
 
+  // 1c. Logout & Device Session Management
+  app.post('/api/auth/logout', security.requireAuth, (req, res) => {
+    const token = security.extractBearerToken(req);
+    security.revokeSessionByToken(db, token);
+    res.json({ success: true, message: 'Logged out successfully' });
+  });
+
+  app.post('/api/auth/logout-all', security.requireAuth, (req, res) => {
+    try {
+      db.prepare('UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND cafe_id = ? AND revoked_at IS NULL')
+        .run(Date.now(), req.authUser.id, req.authUser.cafe_id);
+      res.json({ success: true, message: 'All sessions revoked' });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.get('/api/auth/sessions', security.requireAuth, (req, res) => {
+    try {
+      const now = Date.now();
+      const rows = req.authUser.is_super_admin
+        ? db.prepare('SELECT id, user_id, cafe_id, role, user_agent, ip, created_at, expires_at, last_seen_at FROM auth_sessions WHERE revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC LIMIT 50').all(now)
+        : db.prepare('SELECT id, user_id, cafe_id, role, user_agent, ip, created_at, expires_at, last_seen_at FROM auth_sessions WHERE user_id = ? AND cafe_id = ? AND revoked_at IS NULL AND expires_at > ? ORDER BY last_seen_at DESC LIMIT 30').all(req.authUser.id, req.authUser.cafe_id, now);
+      res.json({ success: true, current_session_id: req.authSession?.sessionId || null, sessions: rows });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  app.delete('/api/auth/sessions/:id', security.requireAuth, (req, res) => {
+    const ok = security.revokeSessionById(db, req.params.id, req.authUser);
+    if (!ok) return res.status(404).json({ error: 'Session not found' });
+    res.json({ success: true });
+  });
+
   // 2. Request QR Code / Trigger Pairing
-  app.post('/api/auth/request-qr', async (req, res) => {
+  app.post('/api/auth/request-qr', security.requireSuperAdmin, async (req, res) => {
     try {
       const gw = waGateway.getWhatsAppStatus();
       if (gw.connected) {
-        return res.json({ success: true, connected: true, phone: gw.phone, name: gw.name });
+        return res.json({ success: true, connected: true, status: gw.status });
+      }
+      const isSuper = !!(req.authUser && req.authUser.is_super_admin);
+      if (gw.hasAuth && !isSuper) {
+        return res.status(403).json({ success: false, error: 'SuperAdmin auth required to re-pair linked gateway.' });
       }
       // Do NOT destroy an active pairing session or live QR socket!
       if (gw.pairingCode || gw.pairing || gw.status === 'qr_ready' || gw.status === 'connecting') {
@@ -253,7 +219,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
       if (!cleanPhone || cleanPhone.length !== 10) {
         return res.status(400).json({
           success: false,
-          error: 'Kripya 10-digit mobile number enter karein (e.g. 7696639192).'
+          error: 'Kripya 10-digit mobile number enter karein (e.g. 98XXXXXXXX).'
         });
       }
 
@@ -267,11 +233,15 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         });
       }
 
-      // Rate limit check: cooldown 15s between OTP requests
+      // Rate limit check: IP + phone sliding window + 15s cooldown between OTP requests
+      const ipRl = security.consumeRateLimit(`otp_send_ip:${security.getClientIp(req)}`, 12, 10 * 60 * 1000);
+      if (!ipRl.allowed) {
+        return res.status(429).json({ success: false, error: `Bahut zyada OTP requests. ${ipRl.retryAfterSec}s baad try karein.` });
+      }
       const existing = getOtpRecord(cleanPhone);
       const now = Date.now();
-      if (existing && existing.sentAt && (now - existing.sentAt < 15000)) {
-        const remaining = Math.ceil((15000 - (now - existing.sentAt)) / 1000);
+      if (existing && existing.sentAt && (now - existing.sentAt < security.OTP_COOLDOWN_MS)) {
+        const remaining = Math.ceil((security.OTP_COOLDOWN_MS - (now - existing.sentAt)) / 1000);
         return res.status(429).json({
           success: false,
           error: `Kripya naye OTP ke liye ${ remaining } second intezar karein.`
@@ -300,14 +270,11 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         } catch (_) { }
       }
 
-      // 3. Platform Creator / Super Admin master number (Amit Kumar)
-      const isSuperAdminPhone = cleanPhone === '7696639192';
-      if (!matchedCafe && isSuperAdminPhone) {
-        matchedCafe = db.prepare("SELECT * FROM cafes WHERE id = 'townside'").get() || db.prepare("SELECT * FROM cafes LIMIT 1").get();
-      }
+      // FoodFlow: a phone number never grants Super Admin. Platform admins sign in at
+      // /api/platform/auth/login with email + password + MFA.
 
       // STRICT SECURITY REJECTION: If number does NOT belong to any cafe or staff, block and flag as unregistered!
-      if (!matchedCafe && !staffMember && !isSuperAdminPhone) {
+      if (!matchedCafe) {
         let pendingCafe = null;
         try {
           pendingCafe = db.prepare("SELECT * FROM cafes WHERE phone LIKE ? AND (status = 'pending' OR status = 'pending_approval')").get('%' + cleanPhone);
@@ -327,25 +294,25 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
           success: false,
           not_registered: true,
           phone: cleanPhone,
-          error: `🔒 Access Restricted: Mobile number +91 ${cleanPhone} hamare portal par registered nahi hai. Kripya Townside Cafe Admin (+91 7696639192) se sampark karein.`
+          error: `🔒 Access Restricted: Mobile number +91 ${cleanPhone} hamare portal par registered nahi hai. Kripya apne business owner ya FoodFlow support se sampark karein.`
         });
       }
 
-      const targetCafe = matchedCafe || { id: 'townside', name: 'Townside Cafe', address: 'Pathankot' };
+      const targetCafe = matchedCafe;
 
-      // Generate 6-digit OTP
-      const otp = Math.floor(100000 + Math.random() * 900000).toString();
+      // Generate cryptographically random 6-digit OTP and store SHA-256 salted hash only
+      const otp = String(crypto.randomInt(100000, 1000000));
+      const { hash: otpHash } = security.hashOtp(otp);
 
-      // Store in memory + SQLite with cafe binding (valid 5 mins)
       saveOtpRecord(cleanPhone, {
-        otp,
+        otpHash,
         cafeId: targetCafe.id,
         cafeName: targetCafe.name,
-        isSuperAdmin: isSuperAdminPhone,
+        isSuperAdmin: false,
         staffId: staffMember ? staffMember.id : null,
-        role: isSuperAdminPhone ? 'superadmin' : (staffMember ? staffMember.role : 'owner'),
+        role: staffMember ? staffMember.role : 'owner',
         sentAt: now,
-        expiresAt: now + 5 * 60 * 1000,
+        expiresAt: now + security.OTP_TTL_MS,
         attempts: 0
       });
 
@@ -364,7 +331,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         auditLog(1, 'System', 'AUTH_OTP_SENT', 'security', null, null, null, `WhatsApp OTP dispatched to + 91 ${ cleanPhone } `, 'WhatsApp Gateway');
       }
 
-      console.log(`[Auth] WhatsApp OTP ${ otp } dispatched to + 91 ${ cleanPhone } `);
+      console.log(`[Auth] WhatsApp OTP dispatched to +91 ${ cleanPhone }`);
 
       const gwClean = String(gw.phone || '').replace(/\D/g, '').slice(-10);
       const selfChatNotice = !!(gwClean && gwClean === cleanPhone);
@@ -397,6 +364,17 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         return res.status(400).json({ success: false, error: 'Mobile number aur OTP dono enter karein.' });
       }
 
+      const verifyRl = security.consumeRateLimit(`otp_verify:${security.getClientIp(req)}:${cleanPhone}`, 10, 10 * 60 * 1000);
+      if (!verifyRl.allowed) {
+        return res.status(429).json({ success: false, error: `Too many verification attempts. Retry in ${verifyRl.retryAfterSec}s.` });
+      }
+
+      const otpLockKey = `otp:${cleanPhone}`;
+      const otpLock = lockout.getLockStatus(db, otpLockKey);
+      if (otpLock.locked) {
+        return res.status(423).json({ success: false, locked: true, error: `Account temporarily locked after repeated failures. Retry in ${otpLock.retryAfterSec}s.` });
+      }
+
       const record = getOtpRecord(cleanPhone);
       if (!record) {
         return res.status(400).json({
@@ -413,9 +391,10 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         });
       }
 
-      if (record.otp !== userOtp) {
+      if (!security.verifyOtpHash(userOtp, record.otpHash)) {
+        lockout.recordFailure(db, otpLockKey);
         record.attempts = (record.attempts || 0) + 1;
-        if (record.attempts >= 4) {
+        if (record.attempts >= security.OTP_MAX_ATTEMPTS) {
           deleteOtpRecord(cleanPhone);
           return res.status(403).json({
             success: false,
@@ -425,12 +404,13 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         saveOtpRecord(cleanPhone, record);
         return res.status(400).json({
           success: false,
-          error: `Galat OTP enter kiya hai! WhatsApp par aaya 6 - digit code dhyan se check karein. (${ 4 - record.attempts } attempts bache hain)`
+          error: `Galat OTP enter kiya hai! WhatsApp par aaya 6-digit code check karein. (${ security.OTP_MAX_ATTEMPTS - record.attempts } attempts bache hain)`
         });
       }
 
       // Valid OTP! Remove OTP from store
       deleteOtpRecord(cleanPhone);
+      lockout.clearFailures(db, otpLockKey);
 
       // Multi-Tenant Cafe Activation from Verified OTP:
       const cafeId = record.cafeId || 'townside';
@@ -438,12 +418,11 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
       try {
         targetCafe = db.prepare("SELECT * FROM cafes WHERE id = ?").get(cafeId);
       } catch (_) { }
-      if (!targetCafe) {
-        targetCafe = db.prepare("SELECT * FROM cafes WHERE phone LIKE ?").get('%' + cleanPhone) || db.prepare("SELECT * FROM cafes LIMIT 1").get();
+      if (!targetCafe || targetCafe.status !== 'active') {
+        return res.status(403).json({ success: false, error: 'This business account is not active.' });
       }
 
-      const safeCafe = targetCafe || { id: 'townside', name: 'Townside Cafe', food_type: '100% Pure Vegetarian' };
-      const isSuperAdmin = record.isSuperAdmin || cleanPhone === '7696639192';
+      const safeCafe = targetCafe;
       let user = null;
 
       if (record.staffId) {
@@ -454,18 +433,6 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
           email: sMember?.email || 'staff@cafe.in',
           role: record.role || 'staff',
           is_super_admin: false,
-          phone: cleanPhone,
-          cafe_id: safeCafe.id,
-          cafe_name: safeCafe.name,
-          food_type: safeCafe.food_type
-        };
-      } else if (isSuperAdmin) {
-        user = {
-          id: 1,
-          name: 'Amit Kumar (Platform Creator)',
-          email: 'admin@townsidecafe.in',
-          role: 'superadmin',
-          is_super_admin: true,
           phone: cleanPhone,
           cafe_id: safeCafe.id,
           cafe_name: safeCafe.name,
@@ -486,9 +453,9 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         };
       }
 
-      // Generate Session Token
-      const token = 'cafe-wa-session-' + user.id + '-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9);
-      saveAuthSession(token, user, safeCafe);
+      // Generate Cryptographically Random Opaque Session Token (hashed at rest)
+      const createdSess = saveAuthSession(user, safeCafe, req);
+      const safePublicCafe = security.sanitizeCafePublic(safeCafe);
 
       if (typeof auditLog === 'function') {
         auditLog(user.id, user.name, 'AUTH_LOGIN_SUCCESS', 'security', user.id, null, null, `${ user.name } logged into ${ safeCafe.name } via WhatsApp OTP(+91 ${ cleanPhone })`, 'WhatsApp Auth');
@@ -496,9 +463,10 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
 
       res.json({
         success: true,
-        token,
-        user,
-        cafe: safeCafe,
+        token: createdSess.token,
+        session_id: createdSess.sessionId,
+        user: createdSess.user,
+        cafe: safePublicCafe,
         message: `Identity verified! Welcome to ${ safeCafe.name }.`
       });
     } catch (err) {
@@ -527,8 +495,22 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         });
       }
 
-      // Check if phone belongs to a registered cafe or superadmin or staff
-      const isSuperAdmin = cleanPhone === '7696639192';
+      const pinRl = security.consumeRateLimit(`master_pin_ip:${security.getClientIp(req)}`, 30, 10 * 60 * 1000);
+      if (!pinRl.allowed) {
+        return res.status(429).json({
+          success: false,
+          error: `Bahut zyada passcode attempts! ${pinRl.retryAfterSec} seconds baad try karein.`
+        });
+      }
+
+      // Account-level lockout (persists across restarts and IPs)
+      const pinLockKey = `pin:${cleanPhone}`;
+      const pinLock = lockout.getLockStatus(db, pinLockKey);
+      if (pinLock.locked) {
+        return res.status(423).json({ success: false, locked: true, error: `Account temporarily locked after repeated wrong passcodes. Retry in ${pinLock.retryAfterSec}s or sign in with WhatsApp OTP.` });
+      }
+
+      // Check if phone belongs to a registered cafe or staff (never Super Admin)
       let matchedCafe = null;
       let staffMember = null;
 
@@ -545,12 +527,8 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         } catch (_) { }
       }
 
-      if (!matchedCafe && (isSuperAdmin || staffMember)) {
-        matchedCafe = db.prepare("SELECT * FROM cafes WHERE id = 'townside'").get() || db.prepare("SELECT * FROM cafes WHERE status = 'active' LIMIT 1").get();
-      }
-
       // UNREGISTERED NUMBER: If number does NOT belong to any registered cafe
-      if (!matchedCafe && !staffMember && !isSuperAdmin) {
+      if (!matchedCafe || matchedCafe.status !== 'active') {
         let pendingCafe = null;
         try {
           pendingCafe = db.prepare("SELECT * FROM cafes WHERE phone LIKE ? AND (status = 'pending' OR status = 'pending_approval')").get('%' + cleanPhone);
@@ -570,43 +548,52 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
           success: false,
           not_registered: true,
           phone: cleanPhone,
-          error: `🔒 Access Restricted: Mobile number +91 ${cleanPhone} hamare portal par registered nahi hai. Kripya Townside Cafe Admin (+91 7696639192) se sampark karein.`
+          error: `🔒 Access Restricted: Mobile number +91 ${cleanPhone} hamare portal par registered nahi hai. Kripya apne business owner ya FoodFlow support se sampark karein.`
         });
       }
 
-      const targetCafe = matchedCafe || { id: 'townside', name: 'Townside Cafe', manager_passcode: '9988' };
-      const validPasscode = String(targetCafe.manager_passcode || '9988').trim();
-      const staffPersonalPasscode = staffMember && staffMember.passcode ? String(staffMember.passcode).trim() : null;
+      const targetCafe = matchedCafe;
+      const cafePassRef = targetCafe.manager_passcode_hash || (targetCafe.manager_passcode && targetCafe.manager_passcode !== '[HASHED]' ? targetCafe.manager_passcode : null);
+      const staffPassRef = staffMember ? (staffMember.passcode_hash || (staffMember.passcode && staffMember.passcode !== '[HASHED]' ? staffMember.passcode : null)) : null;
 
-      // Validate staff personal PIN (if set) or cafe's registered Master Passcode
-      const isPasscodeValid = staffPersonalPasscode
-        ? (inputPasscode === staffPersonalPasscode || inputPasscode === validPasscode)
-        : (inputPasscode === validPasscode);
+      let isPasscodeValid = false;
+      if (staffPassRef) {
+        isPasscodeValid = security.verifySecret(inputPasscode, staffPassRef).valid || (cafePassRef ? security.verifySecret(inputPasscode, cafePassRef).valid : false);
+      } else if (cafePassRef) {
+        isPasscodeValid = security.verifySecret(inputPasscode, cafePassRef).valid;
+      }
 
       if (!isPasscodeValid) {
+        const f = lockout.recordFailure(db, pinLockKey);
+        if (typeof auditLog === 'function') {
+          auditLog(null, 'Unknown', 'AUTH_PASSCODE_FAILED', 'security', null, null, null, `Wrong passcode for +91 ${cleanPhone.slice(0, 2)}******${cleanPhone.slice(-2)}`, 'Master Passcode');
+        }
+        if (f.locked) {
+          return res.status(423).json({ success: false, locked: true, error: `Account temporarily locked after repeated wrong passcodes. Retry in ${f.retryAfterSec}s.` });
+        }
         return res.status(401).json({
           success: false,
           error: `Galat Master Passcode! Cafe "${targetCafe.name}" ke liye sahi passcode enter karein.`
         });
       }
 
-      // Sync active cafe into settings
-      const userRole = isSuperAdmin ? 'superadmin' : (staffMember ? staffMember.role : 'owner');
-      const userName = isSuperAdmin ? 'Amit Kumar (Platform Creator)' : (staffMember ? staffMember.name : `${ targetCafe.name } (Owner)`);
+      lockout.clearFailures(db, pinLockKey);
+      const userRole = staffMember ? String(staffMember.role || 'staff').toLowerCase() : 'owner';
+      const userName = staffMember ? staffMember.name : `${ targetCafe.name } (Owner)`;
 
       const user = {
-        id: staffMember ? staffMember.id : (isSuperAdmin ? 1 : 2),
+        id: staffMember ? staffMember.id : 2,
         name: userName,
         phone: cleanPhone,
         role: userRole,
-        is_super_admin: isSuperAdmin,
+        is_super_admin: false,
         cafe_id: targetCafe.id,
         cafe_name: targetCafe.name,
         food_type: targetCafe.food_type
       };
 
-      const token = 'cafe-passcode-session-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9);
-      saveAuthSession(token, user, targetCafe);
+      const createdSess = saveAuthSession(user, targetCafe, req);
+      const safePublicCafe = security.sanitizeCafePublic(targetCafe);
 
       if (typeof auditLog === 'function') {
         auditLog(user.id, userName, 'AUTH_MASTER_PASSCODE_LOGIN', 'security', user.id, null, null, `Owner logged in to ${ targetCafe.name } via Master Passcode`, 'Master Passcode');
@@ -617,9 +604,10 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
 
       return res.json({
         success: true,
-        token,
-        user,
-        cafe: targetCafe,
+        token: createdSess.token,
+        session_id: createdSess.sessionId,
+        user: createdSess.user,
+        cafe: safePublicCafe,
         message: `Passcode verified! Welcome to ${ targetCafe.name }.`
       });
     } catch (err) {
@@ -631,7 +619,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
   app.post('/api/auth/submit-lead', async (req, res) => {
     return res.status(403).json({
       success: false,
-      error: 'Public demo registration is disabled. Please contact Townside Cafe Admin (+91 7696639192).'
+      error: 'Public demo registration is disabled. Please use the business registration page.'
     });
   });
 
@@ -661,12 +649,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         matchedCafe = db.prepare("SELECT * FROM cafes WHERE phone LIKE ? AND status = 'active'").get('%' + cleanPhone);
       } catch (_) { }
 
-      const isSuperAdmin = cleanPhone === '7696639192';
-      if (!matchedCafe && isSuperAdmin) {
-        matchedCafe = db.prepare("SELECT * FROM cafes WHERE id = 'townside'").get() || db.prepare("SELECT * FROM cafes LIMIT 1").get();
-      }
-
-      if (!matchedCafe && !isSuperAdmin) {
+      if (!matchedCafe) {
         return res.status(403).json({
           success: false,
           not_registered: true,
@@ -675,16 +658,19 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         });
       }
 
-      const targetCafe = matchedCafe || { id: 'townside', name: 'Townside Cafe' };
-      const otp = Math.floor(100000 + Math.random() * 900000).toString();
+      const targetCafe = matchedCafe;
+      const resetRl = security.consumeRateLimit(`reset_send:${security.getClientIp(req)}:${cleanPhone}`, 5, 15 * 60 * 1000);
+      if (!resetRl.allowed) {
+        return res.status(429).json({ success: false, error: `Bahut zyada reset requests. ${resetRl.retryAfterSec}s baad try karein.` });
+      }
+      const otp = String(crypto.randomInt(100000, 1000000));
+      const { hash: otpHash } = security.hashOtp(otp);
+      const now = Date.now();
 
-      // Store reset token (valid 5 mins)
-      passcodeResetStore.set(cleanPhone, {
-        otp,
-        cafeId: targetCafe.id,
-        cafeName: targetCafe.name,
-        expiresAt: Date.now() + 5 * 60 * 1000
-      });
+      db.prepare(`
+        INSERT OR REPLACE INTO passcode_reset_codes (phone, otp_hash, cafe_id, cafe_name, sent_at, expires_at, attempts)
+        VALUES (?, ?, ?, ?, ?, ?, 0)
+      `).run(cleanPhone, otpHash, targetCafe.id, targetCafe.name, now, now + security.OTP_TTL_MS);
 
       // Dispatch WhatsApp Reset OTP
   const msg =
@@ -699,7 +685,7 @@ Namaste! Cafe *"${targetCafe.name}"* ka Secret Master Passcode reset karne ka ve
 Agar yeh request aapne nahi ki, toh is message ko turant ignore karein.`;
 
   await waGateway.sendTextMessage(cleanPhone, msg);
-  console.log(`[Passcode Reset] Reset OTP ${otp} dispatched to +91 ${cleanPhone}`);
+  console.log(`[Passcode Reset] Reset OTP dispatched to +91 ${cleanPhone}`);
 
   res.json({
     success: true,
@@ -725,42 +711,58 @@ app.post('/api/auth/confirm-passcode-reset', async (req, res) => {
       return res.status(400).json({ success: false, error: 'Mobile number, OTP, aur Naya Passcode teeno anivarya hain.' });
     }
 
-    if (newPasscode.length < 4) {
-      return res.status(400).json({ success: false, error: 'Passcode kam se kam 4 characters lamba hona chahiye (4-digit, 6-digit, alphanumeric ya special characters).' });
+    const pinProblem = security.validatePasscode(newPasscode);
+    if (pinProblem) {
+      return res.status(400).json({ success: false, error: pinProblem });
     }
 
-    const record = passcodeResetStore.get(cleanPhone);
+    const verifyResetRl = security.consumeRateLimit(`reset_confirm:${security.getClientIp(req)}:${cleanPhone}`, 8, 15 * 60 * 1000);
+    if (!verifyResetRl.allowed) {
+      return res.status(429).json({ success: false, error: `Too many reset attempts. Retry in ${verifyResetRl.retryAfterSec}s.` });
+    }
+
+    const record = db.prepare('SELECT * FROM passcode_reset_codes WHERE phone = ?').get(cleanPhone);
     if (!record) {
       return res.status(400).json({ success: false, error: 'Reset request expire ho chuki hai ya nahi mili. Kripya naya reset code mangwayein.' });
     }
 
-    if (Date.now() > record.expiresAt) {
-      passcodeResetStore.delete(cleanPhone);
+    if (Date.now() > record.expires_at) {
+      db.prepare('DELETE FROM passcode_reset_codes WHERE phone = ?').run(cleanPhone);
       return res.status(400).json({ success: false, error: 'Reset code expire ho chuka hai (5 minutes samapt). Kripya dobara code mangwayein.' });
     }
 
-    if (record.otp !== userOtp) {
+    if (!security.verifyOtpHash(userOtp, record.otp_hash)) {
+      const nextAttempts = (record.attempts || 0) + 1;
+      if (nextAttempts >= security.OTP_MAX_ATTEMPTS) {
+        db.prepare('DELETE FROM passcode_reset_codes WHERE phone = ?').run(cleanPhone);
+        return res.status(403).json({ success: false, error: 'Zyada galat attempts! Naya reset code mangwayein.' });
+      }
+      db.prepare('UPDATE passcode_reset_codes SET attempts = ? WHERE phone = ?').run(nextAttempts, cleanPhone);
       return res.status(400).json({ success: false, error: 'Galat verification code enter kiya hai! WhatsApp par aaya 6-digit code check karein.' });
     }
 
-    // Valid OTP! Update passcode in isolated cafe_settings & cafes table
-    const cafeId = record.cafeId;
-    db.prepare("UPDATE cafes SET manager_passcode = ? WHERE id = ?").run(newPasscode, cafeId);
+    // Valid OTP! Hash new passcode & scrub plaintext from DB
+    const cafeId = record.cafe_id;
+    const cafeName = record.cafe_name || cafeId;
+    const hashedPin = security.hashSecret(newPasscode);
+    db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]', passcode_reset_required = 0 WHERE id = ?").run(hashedPin, cafeId);
+    // Passcode changed: sign out every existing owner/staff session of this cafe
+    try { security.revokeCafeSessions(db, cafeId); } catch (_) { }
     if (typeof dbModuleHelpers.updateCafeSettings === 'function') {
-      dbModuleHelpers.updateCafeSettings(cafeId, { manager_passcode: newPasscode });
+      dbModuleHelpers.updateCafeSettings(cafeId, { manager_passcode_hash: hashedPin, manager_passcode: '[HASHED]' });
     } else if (cafeId === 'townside') {
-      db.prepare("UPDATE settings SET manager_passcode = ? WHERE id = 1").run(newPasscode);
+      db.prepare("UPDATE settings SET manager_passcode_hash = ?, manager_passcode = '[HASHED]' WHERE id = 1").run(hashedPin);
     }
 
-    // Clear from reset store
-    passcodeResetStore.delete(cleanPhone);
+    // Clear reset code
+    db.prepare('DELETE FROM passcode_reset_codes WHERE phone = ?').run(cleanPhone);
 
     // Dispatch WhatsApp Confirmation Alert to Owner
     const timeStr = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
       const confirmMsg =
         `🛡️ * SECURITY ALERT — Passcode Successfully Updated * ☕
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-🏢 * Cafe:* ${ record.cafeName }
+🏢 * Cafe:* ${ cafeName }
 🔑 * Status:* Secret Master Passcode has been changed.
 ⏰ * Time:* ${ timeStr }
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -774,13 +776,13 @@ _Antigravity Multi - Cafe SaaS Platform_`;
       }
 
       if (typeof auditLog === 'function') {
-        auditLog(1, 'Owner', 'AUTH_PASSCODE_RESET', 'security', 1, null, null, `Passcode reset for cafe ${ record.cafeName }`, 'WhatsApp Reset');
+        auditLog(1, 'Owner', 'AUTH_PASSCODE_RESET', 'security', 1, null, null, `Passcode reset for cafe ${ cafeName }`, 'WhatsApp Reset');
       }
 
       res.json({
         success: true,
-        cafe_name: record.cafeName,
-        message: `🎉 Cafe "${record.cafeName}" ka naya Secret Passcode successfully update ho gaya hai!`
+        cafe_name: cafeName,
+        message: `🎉 Cafe "${cafeName}" ka naya Secret Passcode successfully update ho gaya hai!`
       });
     } catch (err) {
       console.error('Confirm passcode reset error:', err);
@@ -793,7 +795,7 @@ _Antigravity Multi - Cafe SaaS Platform_`;
   // (Exclusively for Platform Creator Amit Kumar)
   // ==========================================
 
-  app.get('/api/master/overview', (req, res) => {
+  app.get('/api/master/overview', security.requireSuperAdmin, (req, res) => {
     try {
       const allCafes = db.prepare("SELECT * FROM cafes ORDER BY created_at DESC").all();
       const todayStr = new Date().toISOString().slice(0, 10);
@@ -806,7 +808,7 @@ _Antigravity Multi - Cafe SaaS Platform_`;
       const gw = waGateway.getWhatsAppStatus();
       const enrichedCafes = allCafes.map(c => {
         const ops = typeof waGateway.getCafeOpsStatus === 'function' ? waGateway.getCafeOpsStatus(c.id) : { connected: false };
-        return Object.assign({}, c, {
+        return Object.assign({}, security.sanitizeCafeAdmin(c), {
           cafe_whatsapp_connected: !!ops.connected,
           cafe_whatsapp_phone: ops.phone || null,
           cafe_whatsapp_fallback: !!ops.usingFallback,
@@ -818,8 +820,7 @@ _Antigravity Multi - Cafe SaaS Platform_`;
 
       res.json({
         success: true,
-        creator: 'Amit Kumar',
-        platform_name: 'Antigravity Multi-Cafe SaaS Engine',
+        platform_name: 'FoodFlow',
         stats: {
           total_cafes: allCafes.length,
           active_cafes: allCafes.filter(c => c.status === 'active').length,
@@ -835,7 +836,7 @@ _Antigravity Multi - Cafe SaaS Platform_`;
     }
   });
 
-  app.post('/api/master/cafes', (req, res) => {
+  app.post('/api/master/cafes', security.requireSuperAdmin, (req, res) => {
     try {
       const { name, tagline, food_type, phone, email, address, city, manager_passcode, theme_color, logo } = req.body;
       if (!name || !name.trim()) return res.status(400).json({ error: 'Cafe name is required' });
@@ -854,10 +855,14 @@ _Antigravity Multi - Cafe SaaS Platform_`;
 
       const baseSlug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'cafe';
       const id = baseSlug + '-' + Math.floor(1000 + Math.random() * 9000);
+      const rawPin = manager_passcode && manager_passcode.trim() ? manager_passcode.trim() : String(crypto.randomInt(100000, 1000000));
+      const pinProblem = manager_passcode && manager_passcode.trim() ? security.validatePasscode(rawPin) : null;
+      if (pinProblem) return res.status(400).json({ error: pinProblem });
+      const hashedPin = security.hashSecret(rawPin);
 
       db.prepare(`
-        INSERT INTO cafes(id, slug, name, tagline, food_type, logo, currency, phone, email, address, city, manager_passcode, theme_color, status)
-    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+        INSERT INTO cafes(id, slug, name, tagline, food_type, logo, currency, phone, email, address, city, manager_passcode, manager_passcode_hash, theme_color, status)
+    VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[HASHED]', ?, ?, 'active')
       `).run(
         id,
         id,
@@ -870,7 +875,7 @@ _Antigravity Multi - Cafe SaaS Platform_`;
         email ? email.trim() : '',
         address ? address.trim() : '',
         city ? city.trim() : '',
-        manager_passcode ? manager_passcode.trim() : '2026',
+        hashedPin,
         theme_color || '#10b981'
       );
 
@@ -878,52 +883,66 @@ _Antigravity Multi - Cafe SaaS Platform_`;
       if (typeof dbModuleHelpers.provisionNewCafeData === 'function') {
         dbModuleHelpers.provisionNewCafeData(created);
       }
-      res.json({ success: true, cafe: created, message: `Cafe "${created.name}" successfully registered with Owner Mobile + 91 ${ cleanPhone } !` });
+      res.json({ success: true, cafe: security.sanitizeCafeAdmin(created), message: `Cafe "${created.name}" successfully registered with Owner Mobile +91 ${ cleanPhone }!` });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
   });
 
-  app.put('/api/master/cafes/:id', (req, res) => {
+  app.put('/api/master/cafes/:id', security.requireSuperAdmin, (req, res) => {
     try {
       const { name, tagline, food_type, phone, email, address, city, manager_passcode, theme_color, status, logo } = req.body;
       const cafeId = req.params.id;
+      if (manager_passcode && String(manager_passcode).trim()) {
+        const pinProblem = security.validatePasscode(String(manager_passcode).trim());
+        if (pinProblem) return res.status(400).json({ error: pinProblem });
+      }
+      const hashedPin = manager_passcode && String(manager_passcode).trim() ? security.hashSecret(String(manager_passcode).trim()) : null;
 
       db.prepare(`
         UPDATE cafes SET
-    name = COALESCE(?, name),
+      name = COALESCE(?, name),
       tagline = COALESCE(?, tagline),
       food_type = COALESCE(?, food_type),
       phone = COALESCE(?, phone),
       email = COALESCE(?, email),
       address = COALESCE(?, address),
       city = COALESCE(?, city),
-      manager_passcode = COALESCE(?, manager_passcode),
+      manager_passcode = CASE WHEN ? IS NOT NULL THEN '[HASHED]' ELSE manager_passcode END,
+      manager_passcode_hash = COALESCE(?, manager_passcode_hash),
       theme_color = COALESCE(?, theme_color),
       logo = COALESCE(?, logo),
       status = COALESCE(?, status)
         WHERE id = ?
-      `).run(name, tagline, food_type, phone, email, address, city, manager_passcode, theme_color, logo, status, cafeId);
+      `).run(name, tagline, food_type, phone, email, address, city, hashedPin, hashedPin, theme_color, logo, status, cafeId);
 
+      if (hashedPin) {
+        try { db.prepare('UPDATE cafes SET passcode_reset_required = 0 WHERE id = ?').run(cafeId); } catch (_) { }
+        if (typeof dbModuleHelpers.updateCafeSettings === 'function') {
+          try { dbModuleHelpers.updateCafeSettings(cafeId, { manager_passcode_hash: hashedPin, manager_passcode: '[HASHED]' }); } catch (_) { }
+        }
+        security.revokeCafeSessions(db, cafeId);
+      }
+      if (status && status !== 'active') security.revokeCafeSessions(db, cafeId);
       const updated = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId);
-      res.json({ success: true, cafe: updated });
+      res.json({ success: true, cafe: security.sanitizeCafeAdmin(updated) });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
   });
 
-  app.post('/api/master/switch-cafe/:id', (req, res) => {
+  app.post('/api/master/switch-cafe/:id', security.requireSuperAdmin, (req, res) => {
     try {
       const cafe = db.prepare('SELECT * FROM cafes WHERE id = ? OR slug = ?').get(req.params.id, req.params.id);
       if (!cafe) return res.status(404).json({ error: 'Cafe not found' });
 
-      res.json({ success: true, cafe, message: `Switched active cafe to ${ cafe.name } !` });
+      res.json({ success: true, cafe: security.sanitizeCafeAdmin(cafe), message: `Switched active cafe to ${ cafe.name } !` });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
   });
 
-  app.delete('/api/master/cafes/:id', (req, res) => {
+  app.delete('/api/master/cafes/:id', security.requireSuperAdmin, (req, res) => {
     try {
       const cafeId = req.params.id;
       if (cafeId === 'townside') {
@@ -932,14 +951,17 @@ _Antigravity Multi - Cafe SaaS Platform_`;
       const targetCafe = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId);
       if (!targetCafe) return res.status(404).json({ error: 'Cafe not found' });
 
-      db.prepare('DELETE FROM cafes WHERE id = ?').run(cafeId);
-      res.json({ success: true, message: `Cafe "${targetCafe.name}" successfully deleted from fleet.` });
+      // Never hard-delete a business: its orders, customers and accounts stay intact and can be restored.
+      db.prepare("UPDATE cafes SET status = 'archived' WHERE id = ?").run(cafeId);
+      security.revokeCafeSessions(db, cafeId);
+      require('./platform_console').platformAudit(db, req, 'BUSINESS_ARCHIVED', cafeId, { via: 'DELETE /api/master/cafes', name: targetCafe.name });
+      res.json({ success: true, archived: true, message: `Business "${targetCafe.name}" archived. Its data is kept and it can be reactivated.` });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
   });
 
-  app.post('/api/master/broadcast', async (req, res) => {
+  app.post('/api/master/broadcast', security.requireSuperAdmin, async (req, res) => {
     try {
       const { message } = req.body;
       if (!message || !message.trim()) return res.status(400).json({ error: 'Broadcast message text is required' });
@@ -949,7 +971,13 @@ _Antigravity Multi - Cafe SaaS Platform_`;
       for (const cafe of allCafes) {
         if (cafe.phone && typeof waGateway.sendTextMessage === 'function') {
           try {
-            await waGateway.sendTextMessage(cafe.phone, `👑 * ANTIGRAVITY SAAS FLEET BROADCAST *\n\nDear Owner of * ${ cafe.name }*, \n\n${ message.trim() } \n\n— Platform Creator Amit Kumar`);
+            await waGateway.sendTextMessage(cafe.phone, `*FoodFlow update*
+
+Dear owner of *${cafe.name}*,
+
+${message.trim()}
+
+— FoodFlow team`);
             sentCount++;
           } catch (e) {
             console.warn(`Broadcast failed for ${ cafe.name }: `, e.message);

@@ -6,6 +6,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const security = require('./security');
 
 const SESSION_DAYS = 30;
 const MAX_PIN_ATTEMPTS = 5;
@@ -85,31 +86,34 @@ function setupCustomerAuthRoutes(app, db, auditLog) {
   function clearAttempts(phone) { attempts.delete(attemptKey(phone)); }
 
   function createSession(customer, cafeId) {
-    const token = crypto.randomBytes(24).toString('hex');
+    const token = security.generateOpaqueToken(32);
+    const tokenHash = security.hashToken(token);
+    const storageKey = `h:${tokenHash.slice(0, 32)}`;
     const expiresAt = Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000;
-    db.prepare('INSERT INTO customer_sessions (token, customer_id, cafe_id, expires_at) VALUES (?,?,?,?)')
-      .run(token, customer.id, cafeId || customer.cafe_id || null, expiresAt);
+    db.prepare('INSERT INTO customer_sessions (token, token_hash, customer_id, cafe_id, expires_at) VALUES (?,?,?,?,?)')
+      .run(storageKey, tokenHash, customer.id, cafeId || customer.cafe_id || null, expiresAt);
     try {
-      db.prepare('DELETE FROM customer_sessions WHERE expires_at < ?').run(Date.now());
+      db.prepare('DELETE FROM customer_sessions WHERE expires_at < ? OR token_hash IS NULL').run(Date.now());
     } catch (_) { }
     return token;
   }
 
   function customerFromToken(req) {
-    const header = req.get('authorization') || req.get('x-auth-token') || '';
+    const header = req.get('authorization') || req.get('x-customer-token') || req.get('x-auth-token') || '';
     const token = header.replace(/^Bearer\s+/i, '').trim();
-    if (!token) return null;
-    const sess = db.prepare('SELECT * FROM customer_sessions WHERE token = ?').get(token);
+    if (!token || token.length < 16) return null;
+    const tokenHash = security.hashToken(token);
+    const sess = db.prepare('SELECT * FROM customer_sessions WHERE token_hash = ?').get(tokenHash);
     if (!sess) return null;
     const cafeId = req.cafeId || 'townside';
     if (sess.cafe_id && String(sess.cafe_id) !== String(cafeId)) return null;
     if (Number(sess.expires_at) < Date.now()) {
-      try { db.prepare('DELETE FROM customer_sessions WHERE token = ?').run(token); } catch (_) { }
+      try { db.prepare('DELETE FROM customer_sessions WHERE token_hash = ?').run(tokenHash); } catch (_) { }
       return null;
     }
     const customer = db.prepare('SELECT * FROM customers WHERE id = ?').get(sess.customer_id);
     if (!customer) return null;
-    return { customer, token, session: sess };
+    return { customer, token, tokenHash, session: sess };
   }
 
   function requireCustomer(req, res, next) {
@@ -277,11 +281,15 @@ function setupCustomerAuthRoutes(app, db, auditLog) {
 
   // ── Logout ──
   app.post('/api/customer/logout', requireCustomer, (req, res) => {
-    try { db.prepare('DELETE FROM customer_sessions WHERE token = ?').run(req.customerToken); } catch (_) { }
+    try {
+      const th = security.hashToken(req.customerToken);
+      db.prepare('DELETE FROM customer_sessions WHERE token_hash = ?').run(th);
+    } catch (_) { }
     res.json({ success: true });
   });
 
   console.log('[CustomerAuth] /api/customer routes ready');
+  return { customerFromToken, requireCustomer };
 }
 
 module.exports = { setupCustomerAuthRoutes, cleanPhone, validPin };

@@ -529,17 +529,33 @@ function haversineKm(lat1, lon1, lat2, lon2) {
 async function fetchCafes() {
   try { S.cafes = await api('/cafes'); }
   catch(e) {
-    S.cafes = [{
-      id:'townside', name:'Townside Cafe', tagline:'Sip · Bite · Vibe',
-      address:'Bhanguri Mor, Dalhousie Road, Bhatwan, Nalloh — 145022',
-      city:'Pathankot', upi_id:'7696639192@upi', upi_merchant_name:'Townside Cafe',
-      lat:32.2733, lng:75.6522
-    }];
+    // Offline: never invent a business (or its UPI ID). The app retries when back online.
+    S.cafes = [];
   }
-  if (!S.activeCafe && S.cafes.length) S.activeCafe = S.cafes[0];
+  // A business's own QR code links to /Menu/?cafe=<id or slug>: open that business directly
+  let qrCafe = '';
+  try { qrCafe = (new URLSearchParams(window.location.search).get('cafe') || '').trim().toLowerCase(); } catch (_) { }
+  const fromQr = qrCafe ? S.cafes.find(c => String(c.id).toLowerCase() === qrCafe || String(c.slug || '').toLowerCase() === qrCafe) : null;
+  if (fromQr) {
+    // White-label: a business's own QR shows only that business, never other cafes on the platform
+    S.activeCafe = fromQr;
+    S.cafes = [fromQr];
+  } else if (!S.activeCafe && S.cafes.length) S.activeCafe = S.cafes[0];
   populateRiderCafeDropdown();
   sortAndRenderCafes();
+  applyCafeBranding();
 }
+
+// White-label: every static brand slot shows the active business's own name
+function applyCafeBranding() {
+  const name = (S.activeCafe && S.activeCafe.name) || '';
+  if (!name) return;
+  document.querySelectorAll('.js-cafe-name').forEach(el => { el.textContent = name; });
+  document.querySelectorAll('.js-cafe-name-upper').forEach(el => { el.textContent = name.toUpperCase(); });
+  try { document.title = name; } catch (_) { }
+  try { if (window.ffApplyTheme) window.ffApplyTheme(); } catch (_) { }
+}
+window.applyCafeBranding = applyCafeBranding;
 
 function populateRiderCafeDropdown() {
   const sel = document.getElementById('rr-cafe');
@@ -628,6 +644,7 @@ function selectCafe(id) {
   S.activeCafe = c;
   S.cat = 'all'; S.subcat = 'all';
   updateTopCafeBar();
+  applyCafeBranding();
   sortAndRenderCafes();
   loadCafeConfig(id);
   fetchCats();
@@ -1198,7 +1215,7 @@ function updateHeroBanner() {
   S.heroItem = pick;
   document.getElementById('hero-name').textContent = pick.name;
   document.getElementById('hero-price').textContent = `₹${pick.price}`;
-  document.getElementById('hero-sub').textContent = `${S.activeCafe?.name || 'Townside Cafe'} · ${pick.category_name || 'Special'}`;
+  document.getElementById('hero-sub').textContent = `${S.activeCafe?.name || 'Cafe'} · ${pick.category_name || 'Special'}`;
   const hi = document.getElementById('hero-img');
   hi.src = productImg(pick);
   hi.onerror = () => { hi.src = smartFallback(pick); };
@@ -1286,7 +1303,7 @@ function openDM(encoded) {
   const dmImg = document.getElementById('dm-img');
   dmImg.src = productImg(i);
   dmImg.onerror = () => { dmImg.src = smartFallback(i); };
-  document.getElementById('dm-cafe-lbl').textContent = `${S.activeCafe?.name || 'Townside Cafe'} ✓`;
+  document.getElementById('dm-cafe-lbl').textContent = `${S.activeCafe?.name || 'Cafe'} ✓`;
   document.getElementById('dm-name').textContent = i.name;
   document.getElementById('dm-cat').textContent = i.category_name || 'Fresh Kitchen';
   document.getElementById('dm-desc').textContent = i.description || 'Freshly prepared with quality ingredients.';
@@ -1483,9 +1500,9 @@ function setTip(amt, el) {
 }
 
 function getUpiUri(amount, scheme='upi') {
-  const pa = S.activeCafe?.upi_id || '7696639192@upi';
-  const pn = encodeURIComponent(S.activeCafe?.upi_merchant_name || S.activeCafe?.name || 'Townside Cafe');
-  const tn = encodeURIComponent('Townside Order Payment');
+  const pa = S.activeCafe?.upi_id || '';
+  const pn = encodeURIComponent(S.activeCafe?.upi_merchant_name || S.activeCafe?.name || 'Cafe');
+  const tn = encodeURIComponent((S.activeCafe?.name || 'Cafe') + ' Order Payment');
   const prefix = scheme === 'tez' ? 'tez://upi/pay' : scheme === 'phonepe' ? 'phonepe://pay' : scheme === 'paytmmp' ? 'paytmmp://pay' : 'upi://pay';
   return `${prefix}?pa=${pa}&pn=${pn}&am=${amount}&cu=INR&tn=${tn}`;
 }
@@ -1516,7 +1533,7 @@ function openCheckout() {
   document.getElementById('co-addr-sec').style.display = S.mode === 'delivery' ? 'block' : 'none';
   document.getElementById('co-tbl-sec').style.display = S.mode === 'dine-in' ? 'block' : 'none';
   document.getElementById('upi-amt-lbl').textContent = `₹${tot}`;
-  document.getElementById('upi-id-lbl').textContent = `UPI: ${S.activeCafe?.upi_id || '7696639192@upi'}`;
+  document.getElementById('upi-id-lbl').textContent = `UPI: ${S.activeCafe?.upi_id || ''}`;
   const upiStr = getUpiUri(tot, 'upi');
   document.getElementById('upi-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(upiStr)}`;
   document.getElementById('com').classList.add('open');
@@ -1579,7 +1596,9 @@ async function placeOrder() {
     }
     const placedOrder = {
       dbId: r.id || null, id: oid, cafeId: S.activeCafe?.id || 'townside',
-      cafeName: S.activeCafe?.name || 'Townside Cafe',
+      cafeName: S.activeCafe?.name || 'Cafe',
+      trackToken: r.tracking_token || null,
+      slipToken: r.slip_token || null,
       date: new Date().toISOString(), items: [...S.cart],
       total: r.total || total, mode: S.mode, status: 'active',
       kitchen_status: 'pending', payment_status: isUpiPaid && utr ? 'paid' : 'unpaid',
@@ -1663,12 +1682,13 @@ async function loadOrders(forceSync = false) {
 }
 
 async function syncLiveOrders() {
-  const activeWithId = visibleOrders().filter(o => o.dbId && !['completed','voided','cancelled'].includes(o.status));
+    const activeWithId = visibleOrders().filter(o => o.dbId && !['completed','voided','cancelled'].includes(o.status));
   if (!activeWithId.length) return;
   let changed = false;
   await Promise.all(activeWithId.map(async h => {
     try {
-      const live = await api(`/orders/${h.dbId}`);
+      const tqs = h.trackToken ? `?track=${encodeURIComponent(h.trackToken)}` : '';
+      const live = await api(`/orders/${h.dbId}${tqs}`);
       if (live && live.id) {
         const prevKey = orderStatusKey(h);
         h.status = live.status;
@@ -2000,6 +2020,7 @@ async function verifyPosOTP() {
       isRider,
     };
     save('pos');
+    if (typeof connectWS === 'function') connectWS(true);
     if (isRider) { showRiderDash(); toast(`🛵 Welcome Rider ${S.pos.name}!`, 'ok'); }
     else { showDash(); toast(`👑 POS Unlocked!`, 'ok'); }
   } catch(e) { toast(`❌ ${e.message}`, 'er'); }
@@ -2015,7 +2036,9 @@ async function verifyPasscode() {
     if (r.success === false) return toast(`❌ ${r.error || 'Wrong passcode'}`, 'er');
     S.otpPending = false; try { localStorage.removeItem('ts_otp_pending'); } catch(e) {}
     S.pos = { token: r.token || null, id: r.user?.id || 1, role: r.user?.role || 'Owner', name: r.user?.name || 'Owner / Chef', phone: ph, isRider: false };
-    save('pos'); showDash(); toast(`👑 POS Unlocked!`, 'ok');
+    save('pos');
+    if (typeof connectWS === 'function') connectWS(true);
+    showDash(); toast(`👑 POS Unlocked!`, 'ok');
   } catch(e) { toast(`❌ ${e.message || 'Wrong passcode'}`, 'er'); }
 }
 
@@ -2094,31 +2117,19 @@ async function registerRiderWithCompliance() {
   const emergencyField = `${pccPs}|${vnum}|${upi}`;
 
   try {
-    const existingList = await api(`/staff?cafe=${encodeURIComponent(cafeId)}`);
-    const dup = (existingList || []).find(s => String(s.phone || '').replace(/\D/g,'').slice(-10) === ph);
-    let staffId;
     const sal = (model === 'salary' || model === 'hybrid') ? Number(p.fixedSalary || 0) : 0;
-    if (dup) {
-      await api(`/staff/${dup.id}?cafe=${encodeURIComponent(cafeId)}`, 'PUT', {
-        name, role: 'Delivery Rider', email: `${ph}@rider.townside`, phone: ph,
-        salary: sal,
-        status: 'active', address: addressField, aadhar: aadharField, emergency_contact: emergencyField
-      });
-      staffId = dup.id;
-    } else {
-      const r = await api(`/staff?cafe=${encodeURIComponent(cafeId)}`, 'POST', {
-        name, role: 'Delivery Rider', email: `${ph}@rider.townside`, phone: ph,
-        salary: sal, join_date: new Date().toISOString().slice(0,10),
-        status: 'active', address: addressField, aadhar: aadharField, emergency_contact: emergencyField
-      });
-      staffId = r.id;
-    }
+    const r = await api(`/rider/apply?cafe=${encodeURIComponent(cafeId)}`, 'POST', {
+      name, phone: ph, pin, aadhar, salary: sal, address: addressField, emergency_contact: emergencyField
+    });
+    const staffId = r.staff_id;
 
     S.pos = {
+      token: r.token || null,
       id: staffId, name, phone: ph, role: 'Delivery Rider',
       vehicle: `${vtype} ${vnum}`, cafeId, isRider: true, kyc: kycPayload
     };
     save('pos');
+    if (typeof connectWS === 'function') connectWS(true);
     selectCafe(cafeId);
 
     try {
@@ -2142,25 +2153,19 @@ async function loginRiderPin() {
   if (ph.length !== 10) return toast('⚠️ Enter 10-digit rider mobile', 'er');
   if (!pin) return toast('⚠️ Enter your 4-digit PIN', 'er');
   try {
-    const list = await api('/staff');
-    const rider = (list || []).find(s => String(s.phone || '').replace(/\D/g,'').slice(-10) === ph && ((s.role||'').toLowerCase().includes('rider') || (s.role||'').toLowerCase().includes('delivery')));
-    if (!rider) return toast('❌ Rider registered nahi hai! Hiring form bharein', 'er');
-    if (rider.status === 'inactive') return toast('⛔ Aapka Rider account Owner dwara paused hai', 'er');
-    const pinMatch = (rider.aadhar || '').match(/PIN:([0-9A-Za-z]+)/);
-    const savedPin = pinMatch ? pinMatch[1] : (rider.aadhar || '').replace('PIN:', '').trim();
-    if (savedPin && savedPin !== pin) return toast('❌ Galat Rider PIN!', 'er');
-
-    let kyc = null;
-    if ((rider.address || '').startsWith('KYC:')) {
-      try { kyc = JSON.parse(rider.address.slice(4)); } catch(e) {}
-    }
+    const r = await api('/rider/login', 'POST', { phone: ph, pin });
+    const rider = r.rider || r.user || {};
+    const kyc = rider.kyc || null;
 
     S.pos = {
+      token: r.token || null,
       id: rider.id, name: rider.name, phone: ph, role: rider.role || 'Delivery Rider',
       vehicle: kyc ? `${kyc.vtype} ${kyc.vnum}` : 'Delivery Bike',
       cafeId: rider.cafe_id || S.activeCafe?.id || 'townside', isRider: true, kyc
     };
-    save('pos'); showRiderDash();
+    save('pos');
+    if (typeof connectWS === 'function') connectWS(true);
+    showRiderDash();
     speakVoice(`Welcome back ${rider.name}`);
     toast(`🛵 Welcome back ${rider.name}!`, 'ok');
   } catch(e) { toast(`❌ ${e.message}`, 'er'); }
@@ -2189,7 +2194,7 @@ function openOfferLetterModal(riderId, isCurrentRider=false) {
     } catch(e) {}
   }
 
-  const cafeName = S.activeCafe?.name || 'Townside Cafe';
+  const cafeName = S.activeCafe?.name || 'Cafe';
   const cafeAddr = S.activeCafe?.address || 'Dalhousie Road, Pathankot';
   const p = kyc?.policySnapshot || S.riderPolicy || DEFAULT_RIDER_POLICY;
 
@@ -2261,8 +2266,10 @@ function showRiderDash() {
 }
 
 function posLogout() {
+  try { if (S.pos?.token) api('/auth/logout', 'POST').catch(() => {}); } catch (_) {}
   S.pos = null; del('pos');
   if (S.kdsTimer) clearInterval(S.kdsTimer);
+  if (typeof connectWS === 'function') connectWS(true);
   stopUpiAutoSync();
   if (S.riderWatchId) { navigator.geolocation.clearWatch(S.riderWatchId); S.riderWatchId = null; S.riderActive = false; }
   document.getElementById('pos-login').style.display = 'block';
@@ -2505,7 +2512,7 @@ async function settleOrder(id, amt, method='cash', ticketId=0) {
 }
 
 function openOrderQr(id, amt, ticketId=0) {
-  const vpa = S.activeCafe?.upi_id || '7696639192@upi';
+  const vpa = S.activeCafe?.upi_id || '';
   document.getElementById('pos-qr-amt').textContent = `Order #${id} · ₹${amt}`;
   document.getElementById('pos-qr-vpa').textContent = `UPI ID: ${vpa}`;
   document.getElementById('pos-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getUpiUri(amt,'upi'))}`;
@@ -2568,7 +2575,7 @@ function openPosUpiQr() {
   const sub = S.posCart.reduce((s, i) => s + i.price * i.qty, 0);
   const disc = Math.max(0, Number(document.getElementById('pb-disc')?.value || 0));
   const tot = Math.max(0, sub - disc);
-  const vpa = S.activeCafe?.upi_id || '7696639192@upi';
+  const vpa = S.activeCafe?.upi_id || '';
   document.getElementById('pos-qr-amt').textContent = `₹${tot}`;
   document.getElementById('pos-qr-vpa').textContent = `UPI ID: ${vpa}`;
   document.getElementById('pos-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getUpiUri(tot,'upi'))}`;
@@ -2958,7 +2965,7 @@ async function riderDeliverOrder(orderId, total, alreadyPaid, method='cash') {
 }
 
 function openRiderQr(id, amt) {
-  const vpa = S.activeCafe?.upi_id || '7696639192@upi';
+  const vpa = S.activeCafe?.upi_id || '';
   document.getElementById('pos-qr-amt').textContent = `COD Order #${id} · ₹${amt}`;
   document.getElementById('pos-qr-vpa').textContent = `UPI ID: ${vpa}`;
   document.getElementById('pos-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getUpiUri(amt,'upi'))}`;
@@ -3351,7 +3358,7 @@ function mergeServerOrders(list) {
   list.forEach(o => {
     const mapped = {
       dbId: o.id, id: o.order_number || o.id, cafeId: o.cafe_id,
-      cafeName: o.cafe_name || S.activeCafe?.name || 'Townside Cafe',
+      cafeName: o.cafe_name || S.activeCafe?.name || 'Cafe',
       date: o.created_at, total: o.total, mode: o.type,
       status: o.status, kitchen_status: o.kitchen_status,
       payment_status: o.payment_status, notes: o.notes,
@@ -3418,7 +3425,7 @@ async function initCustomerAuth(deferPrompt) {
 // ══════════════ CUSTOMER ENHANCEMENTS: NOTIFICATIONS / ADDRESSES / OFFERS / ONBOARDING ══════════════
 const NOTIF_KEY = 'ts_n7', ADDR_KEY = 'ts_addr7', ONB_KEY = 'ts_onb7';
 const OFFER_CARDS = [
-  { code:'WELCOME15', icon:'🎁', eyebrow:'First order', title:'15% OFF', sub:'Up to ₹100 off on your first Townside order', tone:'gold', best:'BEST' },
+  { code:'WELCOME15', icon:'🎁', eyebrow:'First order', title:'15% OFF', sub:'Up to ₹100 off on your first order', tone:'gold', best:'BEST' },
   { code:'TEGA10', icon:'🏷️', eyebrow:'Every order', title:'10% OFF', sub:'No minimum order value — applies to all dishes', tone:'green' },
   { code:'FREEDEL', icon:'🛵', eyebrow:'Delivery', title:'FREE DELIVERY', sub:'Delivery fee ₹0 on any order, any distance', tone:'amber' }
 ];
@@ -3726,7 +3733,7 @@ function orderMapData(id) {
   if (!o) return null;
   const meta = parseOrderMeta(o.notes);
   const cafeRaw = S.activeCafe || {};
-  const cafe = { lat: Number(cafeRaw.lat || 32.2733), lng: Number(cafeRaw.lng || 75.6522), name: cafeRaw.name || o.cafeName || 'Townside Cafe' };
+  const cafe = { lat: Number(cafeRaw.lat || 32.2733), lng: Number(cafeRaw.lng || 75.6522), name: cafeRaw.name || o.cafeName || 'Cafe' };
   const custRaw = meta.custGps || o.gps || S.userGps || null;
   const cust = custRaw && isFinite(custRaw.lat) && isFinite(custRaw.lng) ? { lat: Number(custRaw.lat), lng: Number(custRaw.lng), name: 'Delivery address' } : null;
   const riderRaw = meta.riderGps;
@@ -3765,7 +3772,7 @@ function openOrderMap(id) {
   if (!d) return toast('❌ Order not found', 'er');
   S.mapOrderId = String(id);
   const sub = document.getElementById('omap-sub');
-  if (sub) sub.textContent = `#${d.o.id} · ${d.o.cafeName || 'Townside Cafe'} · ${d.o.mode === 'delivery' ? 'Delivery' : d.o.mode}`;
+  if (sub) sub.textContent = `#${d.o.id} · ${d.o.cafeName || 'Cafe'} · ${d.o.mode === 'delivery' ? 'Delivery' : d.o.mode}`;
   document.getElementById('ordmap-m').classList.add('open');
   renderOrderMap(d, true);
   setTimeout(() => { if (S.mapState?.map) S.mapState.map.invalidateSize(); }, 380);
@@ -3926,8 +3933,8 @@ function mapOpenExternal() {
 
 /* ── First-run onboarding ── */
 const ONB_SLIDES = [
-  { emoji:'🌿', title:'Townside Cafe', desc:'Dark emerald luxury, gold accents aur ek forest-fresh food experience — welcome to your new favourite.' },
-  { emoji:'🍕', title:'Recipe-Accurate Menu', desc:'148 dishes ke real photos, exact add-ons aur combo meals — jo dikhta hai wahi milta hai.' },
+  { emoji:'🌿', title:'Welcome', desc:'Fresh food, easy ordering and great offers — welcome to your new favourite.' },
+  { emoji:'🍕', title:'Recipe-Accurate Menu', desc:'Har dish ke real photos, exact add-ons aur combo meals — jo dikhta hai wahi milta hai.' },
   { emoji:'🛵', title:'Live Order Tracking', desc:'Order place karein aur kitchen se doorstep tak har stage live track karein — ETA ke saath.' }
 ];
 let _onbIndex = 0;
@@ -3940,7 +3947,7 @@ function maybeShowOnboarding() {
 function renderOnbSlide() {
   const s = ONB_SLIDES[_onbIndex];
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  set('onb-emoji', s.emoji); set('onb-title', s.title); set('onb-desc', s.desc);
+  set('onb-emoji', s.emoji); set('onb-title', _onbIndex === 0 ? (S.activeCafe?.name || s.title) : s.title); set('onb-desc', s.desc);
   const dots = document.getElementById('onb-dots');
   if (dots) dots.innerHTML = ONB_SLIDES.map((_, i) => `<span class="onb-dot ${i===_onbIndex?'on':''}"></span>`).join('');
   const btn = document.getElementById('onb-next');
@@ -3966,7 +3973,7 @@ function skipOnboarding() {
 function initEnhancements() {
   S.notifs = notifLoad();
   loadUserAddresses();
-  if (!S.notifs.length) notifAdd('offer', '🎁 Welcome to Townside', 'First order par 15% off — code WELCOME15 use karein.', 'welcome-welcome15');
+  if (!S.notifs.length) notifAdd('offer', '🎁 Welcome to ' + (S.activeCafe?.name || 'our cafe'), 'First order par 15% off — code WELCOME15 use karein.', 'welcome-welcome15');
   updateNotifBadge();
   renderOffers();
   renderSavedAddrChips();
@@ -3996,9 +4003,19 @@ function initNetworkWatch() {
   });
 }
 
-function connectWS() {
+function connectWS(forceReconnect = false) {
   try {
-    const ws = new WebSocket(WSU);
+    if (S.ws && forceReconnect) {
+      try { S.ws.onclose = null; S.ws.close(); } catch (_) {}
+      S.ws = null;
+    }
+    const tok = S.pos?.token || '';
+    const cid = S.activeCafe?.slug || S.activeCafe?.id || 'townside';
+    const qs = tok
+      ? `?token=${encodeURIComponent(tok)}`
+      : `?cafe=${encodeURIComponent(cid)}&scope=public`;
+    const ws = new WebSocket(`${WSU}${qs}`);
+    S.ws = ws;
     ws.onmessage = e => {
       try {
         const m = JSON.parse(e.data);
@@ -4123,7 +4140,8 @@ async function openSlipModal(orderOrId, initialMode = 'bill') {
   const lookupId = ord?.dbId || ord?.id || orderOrId;
   if ((!ord || !ord.items?.length) && lookupId) {
     try {
-      const fresh = await api(`/orders/${lookupId}`);
+      const tqs = ord?.trackToken ? `?track=${encodeURIComponent(ord.trackToken)}` : '';
+      const fresh = await api(`/orders/${lookupId}${tqs}`);
       if (fresh && fresh.id) ord = { ...(ord || {}), ...fresh };
     } catch (_) {}
   }
@@ -4147,7 +4165,7 @@ function renderSlipBody() {
   const o = _activeSlipOrder;
   if (!box || !o) return;
   const cafe = S.activeCafe || {};
-  const cafeName = cafe.name || o.cafeName || 'Townside Cafe';
+  const cafeName = cafe.name || o.cafeName || 'Cafe';
   const cafeAddr = cafe.address || 'Bhanguri Mor, Pathankot';
   const orderNo = o.order_number || o.id || 'LIVE';
   const modeType = String(o.type || o.mode || 'takeaway').toUpperCase();
@@ -4254,7 +4272,7 @@ async function sendSlipWhatsApp(type = 'bill') {
   if (!o) return;
   const isKot = type === 'kot';
   const orderIdent = o.dbId || o.id || o.order_number;
-  const cafeName = S.activeCafe?.name || o.cafeName || 'Townside Cafe';
+  const cafeName = S.activeCafe?.name || o.cafeName || 'Cafe';
   const items = (o.items && o.items.length) ? o.items : (o.ticket_items || []);
   const slipLink = `${getSlipBaseOrigin()}/slip/${isKot ? 'kot' : 'bill'}/${encodeURIComponent(o.order_number || orderIdent)}`;
 
@@ -4680,7 +4698,7 @@ function stopAppLoaderAnimation() {
 
 
 function sendReservationWhatsApp(r) {
-  const cafe = (S.activeCafe && S.activeCafe.name) || 'Townside Cafe';
+  const cafe = (S.activeCafe && S.activeCafe.name) || 'Cafe';
   const raw = String((r && r.phone) || '').replace(/\D/g, '');
   const target = raw.length === 10 ? '91' + raw : raw;
   const msg = `🪑 Table Reservation - ${cafe}%0AName: ${r.name || 'Guest'}%0ADate: ${r.reservation_date || ''} ${r.reservation_time || ''}%0AGuests: ${r.guests || 1}%0APreference: ${r.seating_preference || 'any'}${r.notes ? '%0ANote: ' + r.notes : ''}%0AStatus: ${r.status || 'pending'}`;
@@ -4870,9 +4888,11 @@ async function appDownloadDailyLatest() {
   if (!ok) openExternal(`${API}/backup/download-daily-latest`);
 }
 
-function appDownloadMasterZip() {
+async function appDownloadMasterZip() {
   toast('📦 Preparing Full Master ZIP (all code, apps, DB & media)...', 'info');
-  openExternal(`${API}/backup/download-master-zip`);
+  const today = new Date().toISOString().slice(0, 10);
+  const ok = await triggerAppBlobDownload(`${API}/backup/download-master-zip`, `Townside_Cafe_MASTER_FULL_${today}.zip`);
+  if (!ok) toast('❌ Master ZIP download failed — verify login session', 'er');
 }
 
 async function appCopyAiHandoffPrompt() {
@@ -4966,14 +4986,14 @@ async function appCreateLiveBackup() {
   }
 }
 
-function appDownloadLiveBackup() {
+async function appDownloadLiveBackup() {
   const actor = encodeURIComponent(S.pos?.name || 'App Admin');
-  openExternal(`${API}/backup/download-live?source=app_admin&actor=${actor}`);
+  await triggerAppBlobDownload(`${API}/backup/download-live?source=app_admin&actor=${actor}`, `townside_live_${Date.now()}.db`);
   setTimeout(() => loadAppBackups(), 1500);
 }
 
-function appDownloadBackupFile(filename) {
-  openExternal(`${API}/backup/download/${encodeURIComponent(filename)}`);
+async function appDownloadBackupFile(filename) {
+  await triggerAppBlobDownload(`${API}/backup/download/${encodeURIComponent(filename)}`, filename);
 }
 
 async function appVerifyBackup(filename) {

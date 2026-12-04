@@ -14,6 +14,8 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <link rel="stylesheet" href="admin.css?v=143.0" />
+  <link rel="stylesheet" href="saas-modern.css?v=1.0" />
+  <link rel="stylesheet" href="foodflow-ui.css?v=1.0" />
   <style>
     /* ========================================================
        ROCK-SOLID FULL-PAGE SCROLL LAYOUT FOR ALL ADMIN SECTIONS
@@ -1056,6 +1058,10 @@
           style="flex:1; background:transparent; border:none; color:var(--text-muted); font-size:0.82rem; font-weight:700; padding:8px; border-radius:6px; cursor:pointer">
           🔑 Master Passcode
         </button>
+        <button type="button" id="admin-tab-email" onclick="switchAdminAuthTab('email')"
+          style="flex:1; background:transparent; border:none; color:var(--text-muted); font-size:0.82rem; font-weight:700; padding:8px; border-radius:6px; cursor:pointer">
+          ✉️ Email
+        </button>
       </div>
 
       <!-- PANEL 1: WHATSAPP OTP & QR PAIRING -->
@@ -1129,7 +1135,7 @@
             <span class="pulse-dot"
               style="width:7px; height:7px; background:#22c55e; border-radius:50%; box-shadow:0 0 8px #22c55e"></span>
             <div style="font-size:0.74rem; color:#4ade80; font-weight:700">
-              WhatsApp Security Gateway Active <span id="admin-gw-phone" style="color:#fff">(+91 7696639192)</span>
+              WhatsApp Security Gateway Active <span id="admin-gw-phone" style="color:#fff"></span>
             </div>
           </div>
 
@@ -1140,11 +1146,11 @@
               <div style="display:flex; align-items:center; gap:8px; margin-top:4px">
                 <span
                   style="background:rgba(0,0,0,0.45); border:1px solid var(--gold); padding:10px 12px; border-radius:6px; font-weight:800; color:var(--gold); font-size:0.9rem">+91</span>
-                <input type="tel" id="admin-input-phone" placeholder="7696639192" maxlength="10" required
+                <input type="tel" id="admin-input-phone" placeholder="98XXXXXXXX" maxlength="10" required
                   style="width:100%; font-size:0.95rem; font-weight:700" />
               </div>
               <div style="font-size:0.7rem; color:var(--text-muted); margin-top:4px">
-                Owner number (7696639192) ya authorized staff number enter karein
+                Owner number ya authorized staff number enter karein
               </div>
             </div>
 
@@ -1161,7 +1167,7 @@
             OTP Sent to WhatsApp! 📩
           </div>
           <p style="font-size:0.74rem; color:var(--text-muted); margin:0 0 12px 0">
-            Aapke WhatsApp <b id="admin-otp-target" style="color:#fff">+91 7696639192</b> par 6-digit OTP code deliver
+            Aapke WhatsApp <b id="admin-otp-target" style="color:#fff">+91 —</b> par 6-digit OTP code deliver
             kiya gaya hai:
           </p>
 
@@ -1214,6 +1220,21 @@
       </div>
 
       <!-- PANEL 2: MASTER PASSCODE BACKUP -->
+      <div id="admin-panel-email" style="display:none">
+        <form id="admin-email-form" onsubmit="handleAdminEmailLogin(event)">
+          <div class="form-group" style="text-align:left">
+            <label>Email address</label>
+            <input type="email" id="admin-input-email" placeholder="you@yourbusiness.com" autocomplete="username" required style="width:100%; margin-top:4px" />
+          </div>
+          <div class="form-group" style="text-align:left; margin-top:10px">
+            <label>Password</label>
+            <input type="password" id="admin-input-password" placeholder="Your password" autocomplete="current-password" required style="width:100%; margin-top:4px" />
+          </div>
+          <button type="submit" id="btn-admin-email-login" class="btn-primary btn-block" style="padding:11px; margin-top:12px">Sign in</button>
+          <p style="font-size:0.72rem; color:var(--text-muted); text-align:center; margin:10px 0 0">New business? <a href="/foodflow/">Start your free trial</a></p>
+        </form>
+      </div>
+
       <div id="admin-panel-pin" style="display:none">
         <div
           style="background:rgba(245,200,66,0.1); border:1px solid rgba(245,200,66,0.25); border-radius:8px; padding:10px; margin-bottom:12px; text-align:center">
@@ -1230,7 +1251,7 @@
             <div style="display:flex; align-items:center; gap:8px; margin-top:4px">
               <span
                 style="background:rgba(0,0,0,0.45); border:1px solid var(--gold); padding:10px 12px; border-radius:6px; font-weight:800; color:var(--gold); font-size:0.9rem">+91</span>
-              <input type="tel" id="admin-input-phone-pin" placeholder="7696639192" maxlength="10" required
+              <input type="tel" id="admin-input-phone-pin" placeholder="98XXXXXXXX" maxlength="10" required
                 style="width:100%; font-size:0.95rem; font-weight:700" />
             </div>
           </div>
@@ -1242,7 +1263,7 @@
                 style="background:none; border:none; color:var(--gold); font-size:0.72rem; cursor:pointer">👁️
                 Show</button>
             </div>
-            <input type="password" id="admin-input-passcode" placeholder="Enter Master Passcode (e.g. 9988)"
+            <input type="password" id="admin-input-passcode" placeholder="Enter your Master Passcode"
               maxlength="32" required
               style="width:100%; font-size:1.05rem; text-align:center; letter-spacing:2px; margin-top:4px" />
           </div>
@@ -1426,8 +1447,8 @@
           <span class="tenant-tag">SUPERADMIN LIVE VIEW</span>
           <span class="tenant-name" id="tenant-banner-name">Townside Cafe</span>
           <span class="tenant-pill loc" id="tenant-banner-city">📍 Pathankot</span>
-          <span class="tenant-pill phone" id="tenant-banner-phone">📱 +91 7696639192</span>
-          <span class="tenant-pill pin" id="tenant-banner-pin">🔑 PIN: 9988</span>
+          <span class="tenant-pill phone" id="tenant-banner-phone">📱 —</span>
+          <span class="tenant-pill pin" id="tenant-banner-pin">🔑 PIN: set</span>
         </div>
         <div class="tenant-banner-right">
           <a href="/" target="_blank" class="btn-tenant-action qr" style="text-decoration:none">🌐 Customer QR Menu ↗</a>
@@ -5565,7 +5586,7 @@
                   Active!</h4>
                 <p style="margin:0 0 10px 0; color:var(--text-muted); font-size:0.83rem">
                   Connected Number: <b id="wa-gw-connected-phone" style="color:var(--cream); font-size:0.92rem">+91
-                    7696639192</b> (<span id="wa-gw-connected-name">Townside Cafe</span>)
+                    —</b> (<span id="wa-gw-connected-name">Townside Cafe</span>)
                 </p>
 
                 <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap; margin-bottom:16px">
@@ -6957,23 +6978,23 @@
           <div class="stats-grid">
             <div class="stat-card green">
               <div class="stat-value" id="pnl-gross-revenue">0</div>
-              <div class="stat-label">Total Sales Revenue (+)</div>
+              <div class="stat-label">Total sales revenue</div>
             </div>
             <div class="stat-card gold">
               <div class="stat-value" id="pnl-food-cost">0</div>
-              <div class="stat-label">Food Cost / COGS ()</div>
+              <div class="stat-label">Food cost (est. 35% of sales)</div>
             </div>
             <div class="stat-card blue">
               <div class="stat-value" id="pnl-salaries">0</div>
-              <div class="stat-label">Staff Salaries ()</div>
+              <div class="stat-label">Staff salaries (monthly)</div>
             </div>
             <div class="stat-card purple">
               <div class="stat-value" id="pnl-overhead-expenses">0</div>
-              <div class="stat-label">Operating Expenses ()</div>
+              <div class="stat-label">Operating expenses</div>
             </div>
             <div class="stat-card teal">
               <div class="stat-value" id="pnl-net-profit">0</div>
-              <div class="stat-label">NET PROFIT / (LOSS)</div>
+              <div class="stat-label">Net profit / (loss)</div>
             </div>
           </div>
 
@@ -7081,7 +7102,7 @@
           <div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-top:10px">
             <div class="stat-card gold">
               <div class="stat-value" id="fin-cogs"></div>
-              <div class="stat-label">Est. COGS ()</div>
+              <div class="stat-label">Est. COGS (from recipes)</div>
             </div>
             <div class="stat-card" style="border-top-color:#e85d4a">
               <div class="stat-value" id="fin-wastage"></div>
@@ -7089,7 +7110,7 @@
             </div>
             <div class="stat-card" style="border-top-color:#8b6914">
               <div class="stat-value" id="fin-expenses"></div>
-              <div class="stat-label">Operating Expenses ()</div>
+              <div class="stat-label">Operating expenses</div>
             </div>
             <div class="stat-card green">
               <div class="stat-value" id="fin-gross-profit"></div>
@@ -7607,7 +7628,7 @@
           </div>
 
           <!-- SETTINGS SUB-TABS -->
-          <div
+          <div class="ff-tabstrip"
             style="display:flex; gap:8px; border-bottom:1.5px solid rgba(245,200,66,0.25); padding-bottom:12px; margin-bottom:22px; overflow-x:auto; scrollbar-width:thin">
             <button type="button" class="btn-outline set-tab-btn active" id="set-tab-btn-profile"
               onclick="switchSettingsTab('profile')"
@@ -7769,7 +7790,7 @@
                       Active Money Receiving Destination:</div>
                     <div id="upi-active-destination-text"
                       style="font-size:1.15rem; font-weight:900; color:#fff; font-family:monospace; margin-top:2px">
-                      7696639192@upi <span style="color:#4ade80; font-weight:700; font-size:0.88rem">(Townside
+                      — <span style="color:#4ade80; font-weight:700; font-size:0.88rem">(Townside
                         Cafe)</span>
                     </div>
                   </div>
@@ -7794,7 +7815,7 @@
                         <span style="font-size:0.72rem; color:#4ade80">💰 Yahan paise jama honge</span>
                       </label>
                       <input type="text" id="upi-input-id" name="upi_id"
-                        placeholder="e.g. 7696639192@upi, townside@okaxis" required oninput="refreshUPILivePreview()"
+                        placeholder="e.g. yourbusiness@okaxis" required oninput="refreshUPILivePreview()"
                         style="font-family:monospace; font-size:1rem; font-weight:700; padding:11px 14px; background:rgba(0,0,0,0.5); border:1.5px solid rgba(245,200,66,0.35); border-radius:8px; color:#fff; width:100%" />
                       <small style="color:var(--text-muted); font-size:0.74rem; display:block; margin-top:4px">
                         Aapka PhonePe, Google Pay, Paytm, BHIM ya Bank UPI ID (e.g. <code>9876543210@ybl</code>,
@@ -7914,7 +7935,7 @@
                   <div id="upi-preview-vpa-pill"
                     style="font-size:0.72rem; font-weight:800; color:#4ade80; background:rgba(34,197,94,0.15); border:1px solid rgba(34,197,94,0.35); border-radius:20px; padding:3px 12px; margin-bottom:12px; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap"
                     title="Active VPA">
-                    7696639192@upi (Townside Cafe)
+                    —
                   </div>
 
                   <div id="upi-preview-qr-wrap"
@@ -8017,7 +8038,7 @@
                       Connected WhatsApp Device:</div>
                     <div id="set-wa-device-phone"
                       style="font-size:1.15rem; font-weight:900; color:#fff; font-family:monospace">
-                      +91 7696639192 <span style="font-size:0.85rem; color:#4ade80; font-weight:700">(Radha Krishna /
+                      +91 — <span style="font-size:0.85rem; color:#4ade80; font-weight:700">(Radha Krishna /
                         Townside Bot)</span>
                     </div>
                   </div>
@@ -8096,7 +8117,7 @@
                 <div style="display:flex; gap:8px">
                   <span
                     style="background:rgba(245,200,66,0.15); border:1px solid var(--border-gold); padding:10px 12px; border-radius:var(--radius-sm); font-weight:700; color:var(--gold)">+91</span>
-                  <input type="tel" id="set-wa-chef-phone" placeholder="Enter 10-digit Chef phone (e.g. 7696639192)"
+                  <input type="tel" id="set-wa-chef-phone" placeholder="Enter 10-digit Chef phone (e.g. 98XXXXXXXX)"
                     maxlength="10" style="flex:1" />
                 </div>
                 <small style="color:var(--text-muted); font-size:0.74rem; margin-top:4px; display:block">
@@ -8288,8 +8309,7 @@
                         style="position:absolute; right:10px; top:8px; background:none; border:none; color:var(--gold-light); cursor:pointer; font-size:1rem"
                         title="Show / Hide PIN">👁️</button>
                     </div>
-                    <small style="color:var(--text-muted); font-size:0.72rem">Owner master PIN for authorizing edits
-                      (Default: 7788)</small>
+                    <small style="color:var(--text-muted); font-size:0.72rem">Owner master PIN for authorizing edits (6+ characters)</small>
                   </div>
                   <div class="form-group" style="flex:1">
                     <label>Passcode Enforcement</label>
@@ -8430,13 +8450,13 @@
           <div class="card-header" style="flex-wrap:wrap; gap:12px; margin-bottom:18px">
             <div>
               <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap">
-                <h2 style="margin:0; color:var(--gold-light)">👑 Townside Cafe — Master Enterprise Hub</h2>
+                <h2 style="margin:0; color:var(--gold-light)">👑 FoodFlow — Super Admin Console</h2>
                 <span class="badge" style="background:rgba(34,197,94,0.18); color:#4ade80; border:1px solid rgba(34,197,94,0.4); font-weight:800">
-                  <span id="master-cafe-count-badge">1</span> OUTLET ACTIVE (Townside Cafe)
+                  <span id="master-cafe-count-badge">0</span> ACTIVE BUSINESSES
                 </span>
               </div>
               <p style="font-size:0.82rem; color:var(--text-muted); margin:4px 0 0 0">
-                Core enterprise control for Townside Cafe: Real-time sales, live POS counter, kitchen KDS, WhatsApp automation &amp; system settings.
+                Every business on FoodFlow: plans, free trials, sales, suspensions, locked accounts and the platform audit trail.
               </p>
             </div>
             <div style="display:flex; gap:8px; flex-wrap:wrap">
@@ -8449,15 +8469,15 @@
           <!-- KPI Strip -->
           <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); gap:14px; margin-bottom:18px">
             <div class="stat-card" style="padding:16px">
-              <div class="stat-label">Store Outlet</div>
+              <div class="stat-label">Businesses</div>
               <div class="stat-value" id="master-stat-total-cafes" style="color:var(--gold-light); font-size:1.15rem">Townside Cafe</div>
             </div>
             <div class="stat-card" style="padding:16px">
-              <div class="stat-label">Outlet Status</div>
+              <div class="stat-label">Active</div>
               <div class="stat-value" id="master-stat-active-cafes" style="color:#4ade80; font-size:1.15rem">🟢 Operational</div>
             </div>
             <div class="stat-card" style="padding:16px">
-              <div class="stat-label">Total Platform Volume</div>
+              <div class="stat-label">Platform sales (30 days)</div>
               <div class="stat-value" id="master-stat-total-volume" style="color:#38bdf8">₹0.00</div>
             </div>
             <div class="stat-card" style="padding:16px">
@@ -9961,15 +9981,15 @@
           </div>
 
           <div class="form-group">
-            <label>New Passcode for Delegated Person (4-6 digits)</label>
-            <input type="password" id="delegation-new-passcode" maxlength="8" placeholder="e.g. 8899" required
+            <label>New Passcode for Delegated Person (6+ characters)</label>
+            <input type="password" id="delegation-new-passcode" maxlength="8" placeholder="6+ characters" required
               style="letter-spacing:3px; font-weight:700" />
             <small style="color:var(--text-muted); font-size:0.72rem">They will use this PIN to authorize edits.</small>
           </div>
 
           <div class="form-group">
             <label>Current Master PIN (to authorize transfer)</label>
-            <input type="password" id="delegation-master-auth" maxlength="8" placeholder="Current PIN (Default: 7788)"
+            <input type="password" id="delegation-master-auth" maxlength="8" placeholder="Current master PIN"
               required />
           </div>
 
@@ -12279,7 +12299,12 @@
         </div>
       </div>
 
-      <script src="admin.js?v=148.0"></script>
+      <script src="admin.js?v=149.0"></script>
+      <script src="offline-pos.js?v=1.0"></script>
+      <script src="saas-ui.js?v=1.0"></script>
+      <script src="platform-console.js?v=1.0"></script>
+      <script src="foodflow-ui.js?v=1.0"></script>
+      <script src="menu-look.js?v=1.0"></script>
 </body>
 
 </html>

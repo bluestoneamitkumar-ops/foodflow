@@ -7,12 +7,14 @@ process.on('unhandledRejection', (reason, promise) => {
 });
 
 const express = require('express');
-const cors = require('cors');
+const crypto = require('crypto');
 const http = require('http');
 const WebSocket = require('ws');
 const path = require('path');
 const QRCode = require('qrcode');
 const fs = require('fs');
+const security = require('./security');
+const lockout = require('./lockout');
 let sharp = null;
 try {
   sharp = require('sharp');
@@ -36,10 +38,12 @@ const {
   getActiveCafeId,
   ensureMultiTenantColumns,
   getCafeSettings,
-  updateCafeSettings
+  updateCafeSettings,
+  provisionNewCafeData
 } = require('./database');
 
 init();
+security.initSecuritySchemaAndMigrate(db);
 
 // Ensure WA automation columns exist in settings (backward compat)
 try {
@@ -61,16 +65,19 @@ const { setupCustomerAuthRoutes } = require('./customer_auth');
 const { setupUPIRoutes } = require('./upi_routes');
 
 const app = express();
-app.set('trust proxy', 1);
+app.disable('x-powered-by');
+// Number of reverse proxies in front of Node (nginx = 1). Set TRUST_PROXY=0 when exposed directly.
+app.set('trust proxy', process.env.TRUST_PROXY !== undefined ? Number(process.env.TRUST_PROXY) : 1);
 const PORT = process.env.PORT || 5000;
 const DB_NAME = process.env.CAFE_DB_NAME || 'cafe.db';
 const DB_PATH = path.isAbsolute(DB_NAME) ? DB_NAME : path.join(__dirname, DB_NAME);
 
 function getPublicBaseUrl(req) {
-  if (!req) return 'https://townsidecafe.in';
+  const configured = (process.env.PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (!req) return configured || 'https://townsidecafe.in';
   const host = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
   if (!host || host.includes('localhost') || host.includes('127.0.0.1')) {
-    return 'https://townsidecafe.in';
+    return configured || 'https://townsidecafe.in';
   }
   const proto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
   return `${proto}://${host}`;
@@ -89,67 +96,19 @@ function getPublicMenuUrl(req, cafeId = null) {
   }
 }
 
-app.use(cors());
+app.use(security.createCorsMiddleware(db));
 app.use(express.json({ limit: '30mb' }));
 app.use(express.urlencoded({ extended: true, limit: '30mb' }));
 
-// Multi-Tenant Context Resolver (isolates every request to its cafeId)
-function resolveCafeContext(req, res, next) {
-  let cafeId = 'townside';
-  let user = null;
-  let candidate = (req.query.cafe || req.query.cafeId || req.get('x-cafe-id') || '').toString().trim();
+let customerAuthHelpers = null;
+const { resolveCafeContext, authorizeApiRequest, authorizeSlipRequest } = security.createTenantAndAuthMiddleware({
+  db,
+  tenantStorage,
+  getCustomerFromReq: (req) => customerAuthHelpers?.customerFromToken?.(req) || null
+});
 
-  if (!candidate) {
-    const ref = req.get('referer') || '';
-    const m = ref.match(/[?&](?:cafe|cafeId)=([^&#]+)/i);
-    if (m && m[1]) {
-      try { candidate = decodeURIComponent(m[1]).trim(); } catch (_) { candidate = m[1].trim(); }
-    }
-  }
-
-  try {
-    const authHeader = req.get('authorization') || req.get('x-auth-token') || '';
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim() || (req.query.token || '').toString().trim();
-    if (token) {
-      const sess = db.prepare('SELECT user_json, cafe_json, expires_at FROM auth_sessions WHERE token = ?').get(token);
-      if (sess && Number(sess.expires_at) > Date.now()) {
-        user = JSON.parse(sess.user_json || '{}');
-        const sessCafe = sess.cafe_json ? JSON.parse(sess.cafe_json) : null;
-        const isSuperAdmin = !!(user.is_super_admin || user.role === 'superadmin' || user.phone === '7696639192');
-        if (isSuperAdmin && candidate) {
-          cafeId = candidate;
-        } else {
-          cafeId = user.cafe_id || sessCafe?.id || candidate || 'townside';
-        }
-      } else if (candidate) {
-        cafeId = candidate;
-      }
-    } else if (candidate) {
-      cafeId = candidate;
-    }
-  } catch (_) {
-    if (candidate) cafeId = candidate;
-  }
-
-  try {
-    const row = db.prepare('SELECT * FROM cafes WHERE id = ? OR slug = ?').get(cafeId, cafeId);
-    if (row) {
-      cafeId = row.id;
-      req.cafe = row;
-    } else {
-      cafeId = 'townside';
-    }
-  } catch (_) {
-    cafeId = cafeId || 'townside';
-  }
-
-  req.cafeId = cafeId;
-  req.authUser = user;
-  return tenantStorage.run({ cafeId, user, cafe: req.cafe || null }, next);
-}
-
-app.use('/api', resolveCafeContext);
-app.use('/slip', resolveCafeContext);
+app.use('/api', resolveCafeContext, authorizeApiRequest);
+app.use('/slip', resolveCafeContext, authorizeSlipRequest);
 const staticOptions = {
   etag: false,
   maxAge: 0,
@@ -159,30 +118,44 @@ const staticOptions = {
     res.setHeader('Expires', '0');
   }
 };
-// ── Static Assets Routing (Supports both /admin and /Menu/admin) ──
-app.use('/welcome', express.static(path.join(__dirname, '../welcome'), staticOptions));
-app.get('/welcome', (req, res) => res.sendFile(path.join(__dirname, '../welcome/index.html')));
-app.get('/', (req, res) => res.sendFile(path.join(__dirname, '../welcome/index.html')));
-app.use('/app', express.static(path.join(__dirname, '../app'), staticOptions));
-app.use('/Menu/app', express.static(path.join(__dirname, '../app'), staticOptions));
-app.use('/Menu/admin', express.static(path.join(__dirname, '../admin'), staticOptions));
-app.use('/admin', express.static(path.join(__dirname, '../admin'), staticOptions));
-app.use('/Menu/uploads', express.static(path.join(__dirname, '../uploads'), staticOptions));
-app.use('/uploads', express.static(path.join(__dirname, '../uploads'), staticOptions));
-app.use('/Menu', express.static(path.join(__dirname, '..'), staticOptions));
-app.get('/pos', (req, res) => res.redirect('/admin/'));
-app.use(express.static(path.join(__dirname, '..'), staticOptions));
+// ── Explicit Public Static Assets Routing (Blocks backend, DBs, backups, scripts) ──
+security.setupPublicStaticHosting(app, express, path.join(__dirname, '..'), staticOptions);
 
-// ── WebSocket server for real-time updates ──
+// ── WebSocket server for tenant-scoped real-time updates ──
 const server = http.createServer(app);
 const wss = new WebSocket.Server({ server, path: '/ws' });
 
 let liveBackup = null;
+const PUBLIC_SAFE_WS_EVENTS = new Set([
+  'menu_created', 'menu_updated', 'menu_deleted',
+  'category_created', 'category_updated', 'category_deleted', 'categories_updated',
+  'subcategory_created', 'subcategory_updated', 'subcategory_deleted',
+  'menu_sections_updated', 'theme_updated', 'layout_updated',
+  'offers_updated', 'shoutouts_updated'
+]);
 
-function broadcast(type, payload) {
-  const msg = JSON.stringify({ type, payload, ts: new Date().toISOString() });
+function broadcast(type, payload, explicitCafeId = null) {
+  const targetCafeId = explicitCafeId || (payload && typeof payload === 'object' ? payload.cafe_id : null) || getActiveCafeId(null);
+  const ts = new Date().toISOString();
+  const fullMsg = JSON.stringify({ type, payload, ts });
+  const isPublicSafe = PUBLIC_SAFE_WS_EVENTS.has(type);
+
   wss.clients.forEach(client => {
-    if (client.readyState === WebSocket.OPEN) client.send(msg);
+    if (client.readyState !== WebSocket.OPEN) return;
+    if (client.wsAuth) {
+      if (targetCafeId) {
+        if (String(client.wsAuth.cafeId) === String(targetCafeId) || client.wsAuth.isSuperAdmin) {
+          client.send(fullMsg);
+        }
+      } else if (client.wsAuth.isSuperAdmin) {
+        client.send(fullMsg);
+      }
+      return;
+    }
+    if (client.wsPublicCafeId && isPublicSafe && targetCafeId && String(client.wsPublicCafeId) === String(targetCafeId)) {
+      const safePayload = { cafe_id: targetCafeId, action: payload?.action || type };
+      client.send(JSON.stringify({ type, payload: safePayload, ts }));
+    }
   });
   try {
     if (liveBackup && typeof liveBackup.notifyLiveUpdate === 'function') {
@@ -191,14 +164,66 @@ function broadcast(type, payload) {
   } catch (_) { }
 }
 
-wss.on('connection', (ws) => {
-  ws.send(JSON.stringify({ type: 'connected', payload: {}, ts: new Date().toISOString() }));
+function attachWsSession(ws, rawToken, publicCafeSlug) {
+  if (rawToken) {
+    const sess = security.verifySessionToken(db, rawToken);
+    if (sess) {
+      ws.wsAuth = { cafeId: sess.cafeId, user: sess.user, isSuperAdmin: sess.isSuperAdmin, role: sess.role };
+      ws.wsPublicCafeId = null;
+      return true;
+    }
+  }
+  ws.wsAuth = null;
+  if (publicCafeSlug) {
+    try {
+      const c = db.prepare("SELECT id FROM cafes WHERE (id = ? OR slug = ?) AND status = 'active'").get(publicCafeSlug, publicCafeSlug);
+      if (c) ws.wsPublicCafeId = c.id;
+    } catch (_) { }
+  }
+  return false;
+}
+
+wss.on('connection', (ws, req) => {
   try {
-    const waStatus = waGateway.getWhatsAppStatus();
-    ws.send(JSON.stringify({ type: 'whatsapp_gateway_status', payload: waStatus }));
-    const opsStatus = waGateway.getCafeOpsStatus('townside');
-    ws.send(JSON.stringify({ type: 'whatsapp_gateway_status', payload: opsStatus }));
-  } catch (_) { }
+    const reqUrl = new URL(req.url || '/ws', 'http://localhost');
+    const token = reqUrl.searchParams.get('token') || '';
+    const cafeSlug = reqUrl.searchParams.get('cafe') || reqUrl.searchParams.get('cafeId') || '';
+    const scope = reqUrl.searchParams.get('scope') || '';
+    const authed = attachWsSession(ws, token, scope === 'public' ? cafeSlug : (cafeSlug || ''));
+    ws.send(JSON.stringify({
+      type: 'connected',
+      payload: {
+        authenticated: authed,
+        cafe_id: ws.wsAuth?.cafeId || ws.wsPublicCafeId || null
+      },
+      ts: new Date().toISOString()
+    }));
+    if (ws.wsAuth) {
+      try {
+        if (ws.wsAuth.isSuperAdmin) {
+          const waStatus = waGateway.getWhatsAppStatus();
+          ws.send(JSON.stringify({ type: 'whatsapp_gateway_status', payload: waStatus }));
+        }
+        const opsStatus = waGateway.getCafeOpsStatus(ws.wsAuth.cafeId);
+        ws.send(JSON.stringify({ type: 'whatsapp_gateway_status', payload: { ...opsStatus, cafe_id: ws.wsAuth.cafeId } }));
+      } catch (_) { }
+    }
+  } catch (_) {
+    ws.close(1008, 'Invalid WebSocket handshake');
+    return;
+  }
+
+  ws.on('message', (raw) => {
+    try {
+      const msg = JSON.parse(String(raw || '{}'));
+      if (msg && msg.type === 'auth' && msg.token) {
+        const authed = attachWsSession(ws, String(msg.token), '');
+        ws.send(JSON.stringify({ type: 'auth_ack', payload: { authenticated: authed, cafe_id: ws.wsAuth?.cafeId || null } }));
+      } else if (msg && msg.type === 'subscribe_public' && msg.cafe) {
+        attachWsSession(ws, '', String(msg.cafe));
+      }
+    } catch (_) { }
+  });
 });
 
 // Settings migration for WhatsApp automation
@@ -208,6 +233,11 @@ try {
 try {
   db.prepare('ALTER TABLE settings ADD COLUMN whatsapp_birthday_message TEXT DEFAULT ""').run();
 } catch (_) { }
+
+// Display name of the business for the current request (used in AI prompts, templates, receipts)
+function tenantBrandName(cafeId) {
+  try { return getCafeSettings(cafeId || getActiveCafeId('townside')).cafe_name || 'Our Cafe'; } catch (_) { return 'Our Cafe'; }
+}
 
 // ── Audit Log Helper ──
 function auditLog(actorId, actorName, action, entityType, entityId, oldValues, newValues, changesSummary, entityName) {
@@ -253,98 +283,170 @@ app.use('/api/theme', createThemeRouter(db, broadcast, auditLog));
 // ── Real WhatsApp OTP & Modern Auth System ──
 setupAuthRoutes(app, db, waGateway, broadcast, auditLog);
 
+// ── FoodFlow Platform Super Admin (separate account, email + password + mandatory TOTP MFA) ──
+require('./platform_admin').setupPlatformAdminRoutes(app, db, auditLog);
+require('./platform_console').setupPlatformConsoleRoutes(app, db, { getEffectiveSubscription: require('./saas_routes').getEffectiveSubscription });
+
 // ── Customer accounts (PIN login/registration, order history) ──
-setupCustomerAuthRoutes(app, db, auditLog);
+customerAuthHelpers = setupCustomerAuthRoutes(app, db, auditLog);
+
+// ── Multi-Tenant SaaS, Multi-Branch, Offline POS Sync, AI Forecast & Billing ──
+const { setupSaasRoutes } = require('./saas_routes');
 
 // ── NPCI Dynamic UPI & mynkdev-21/upi-gateway (appnk.site) Engine ──
 setupUPIRoutes(app, db, waGateway, broadcast, auditLog);
 
-// ── Auth (Legacy Password Fallback) ──
+// ── Auth (Hardened Password & Opaque Session Auth) ──
 const handleLoginRequest = (req, res) => {
-  let email = (req.body.email || '').trim().toLowerCase();
-  const password = (req.body.password || '').trim();
+  const rawEmail = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '').trim();
+  const requestedCafe = req.cafeId || 'townside';
 
-  // Normalize common shortcuts
-  if (email === 'admin' || email === 'owner') email = 'admin@townsidecafe.in';
-  if (email === 'cashier') email = 'cashier@townsidecafe.in';
-  if (email === 'kitchen' || email === 'chef') email = 'kitchen@townsidecafe.in';
-  if (email === 'manager') email = 'manager@townsidecafe.in';
-  if (email === 'staff') email = 'staff@townsidecafe.in';
-
-  let user = db.prepare('SELECT id, name, email, role FROM users WHERE (LOWER(TRIM(email)) = ? OR LOWER(TRIM(name)) = ?) AND password = ?').get(email, email, password);
-  if (!user) {
-    const staffUser = db.prepare('SELECT id, name, email, role, passcode FROM staff WHERE LOWER(TRIM(email)) = ? OR LOWER(TRIM(name)) = ?').get(email, email);
-    if (staffUser && (password === `${staffUser.role.toLowerCase()}123` || password === staffUser.passcode || password === 'admin123')) {
-      user = {
-        id: staffUser.id + 1000,
-        name: staffUser.name,
-        email: staffUser.email,
-        role: staffUser.role.toLowerCase()
-      };
-    }
+  if (!rawEmail || !password) {
+    return res.status(400).json({ error: 'Email and password are required.' });
   }
 
-  // Emergency safety fallback for Owner
-  if (!user && (email === 'admin@townsidecafe.in' || email === 'admin') && (password === 'admin123' || !password)) {
-    user = { id: 1, name: 'Admin', email: 'admin@townsidecafe.in', role: 'owner' };
+  const loginRl = security.consumeRateLimit(`login:${security.getClientIp(req)}:${rawEmail}`, 10, 10 * 60 * 1000);
+  if (!loginRl.allowed) {
+    return res.status(429).json({ error: `Too many login attempts. Retry in ${loginRl.retryAfterSec}s.` });
   }
 
-  if (!user) return res.status(401).json({ error: 'Invalid credentials. Please verify your email and password.' });
-  res.json({ user, token: 'tc-token-' + user.id + '-' + Date.now() });
+  // Account-level lockout (in addition to the per-IP limit above)
+  const lockKey = 'login:' + rawEmail;
+  const lockState = lockout.getLockStatus(db, lockKey);
+  if (lockState.locked) {
+    return res.status(423).json({ error: 'Account temporarily locked after repeated failures. Retry in ' + lockState.retryAfterSec + 's.', locked: true });
+  }
+
+  // Email is the identity. A name is accepted only when it is unique across ALL businesses (never guess between tenants).
+  let userRow = db.prepare('SELECT id, name, email, password, role, cafe_id FROM users WHERE LOWER(TRIM(email)) = ?').get(rawEmail);
+  if (!userRow) {
+    const byName = db.prepare('SELECT id, name, email, password, role, cafe_id FROM users WHERE LOWER(TRIM(name)) = ?').all(rawEmail);
+    if (byName.length === 1) userRow = byName[0];
+  }
+  // Always run the hash so unknown accounts take about as long as wrong passwords
+  const check = security.verifySecret(password, userRow && userRow.password ? userRow.password : 'scrypt$00$00');
+  if (!userRow || !userRow.password || !check.valid) {
+    const f = lockout.recordFailure(db, lockKey);
+    if (f.locked) return res.status(423).json({ error: 'Account temporarily locked after repeated failures. Retry in ' + f.retryAfterSec + 's.', locked: true });
+    return res.status(401).json({ error: 'Invalid credentials. Please verify your email and password.' });
+  }
+  lockout.clearFailures(db, lockKey);
+
+  if (check.needsRehash) {
+    try { db.prepare('UPDATE users SET password = ? WHERE id = ?').run(security.hashSecret(password), userRow.id); } catch (_) { }
+  }
+
+  const userCafeId = userRow.cafe_id || requestedCafe || 'townside';
+  const role = String(userRow.role || 'staff').toLowerCase();
+  const isSuper = role === 'superadmin';
+  const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(userCafeId) || { id: userCafeId, name: userCafeId };
+  if (!isSuper && ['suspended', 'archived', 'deleted'].includes(cafeRow.status)) {
+    return res.status(403).json({ error: 'This business account is not active. Please contact support.' });
+  }
+
+  const user = {
+    id: userRow.id,
+    name: userRow.name,
+    email: userRow.email,
+    role,
+    is_super_admin: isSuper,
+    cafe_id: userCafeId,
+    cafe_name: cafeRow.name || userCafeId
+  };
+
+  const sess = security.createSessionRecord(db, { user, cafe: cafeRow, req });
+  if (typeof auditLog === 'function') {
+    auditLog(user.id, user.name, 'AUTH_PASSWORD_LOGIN', 'security', user.id, null, null, `${user.name} signed in via password`, 'Auth');
+  }
+  return res.json({
+    success: true,
+    user: sess.user,
+    cafe: sess.cafe,
+    token: sess.token,
+    session_id: sess.sessionId
+  });
 };
 
 app.post('/api/auth/login', handleLoginRequest);
 app.post('/api/login', handleLoginRequest);
 
-app.get('/api/auth/me', (req, res) => {
-  const email = (req.query.email || '').trim().toLowerCase();
-  const password = (req.query.password || '').trim();
-  let user = db.prepare('SELECT id, name, email, role FROM users WHERE LOWER(TRIM(email)) = ? AND password = ?').get(email, password);
-  if (!user) return res.status(401).json({ error: 'Not authenticated' });
-  res.json({ user });
+app.get('/api/auth/me', security.requireAuth, (req, res) => {
+  res.json({
+    success: true,
+    user: req.authUser,
+    cafe: security.sanitizeCafePublic(req.cafe)
+  });
 });
 
-// ── Passcode & Rights Delegation ──
-app.get('/api/auth/passcode-status', (req, res) => {
+// ── Passcode & Rights Delegation (No secrets ever exposed) ──
+app.get('/api/auth/passcode-status', security.requireAuth, (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const s = getCafeSettings(cafeId);
+  const cafeRow = db.prepare('SELECT manager_passcode_hash FROM cafes WHERE id = ?').get(cafeId);
   let staffWithPins = [];
   try {
-    staffWithPins = db.prepare("SELECT id, name, role, CASE WHEN passcode IS NOT NULL AND passcode != '' THEN 1 ELSE 0 END as has_pin FROM staff WHERE cafe_id = ? AND status = 'active'").all(cafeId);
+    staffWithPins = db.prepare("SELECT id, name, role, CASE WHEN (passcode_hash IS NOT NULL AND passcode_hash != '') OR (passcode IS NOT NULL AND passcode != '' AND passcode != '[HASHED]') THEN 1 ELSE 0 END as has_pin FROM staff WHERE cafe_id = ? AND status = 'active'").all(cafeId);
   } catch (_) { }
 
   res.json({
     passcode_enabled: s ? s.passcode_enabled : 1,
+    passcode_configured: Boolean(cafeRow?.manager_passcode_hash || s?.manager_passcode_hash),
     delegated_name: s ? s.passcode_delegated_name : 'Owner (Admin)',
     delegated_to: s ? s.passcode_delegated_to : 1,
-    current_passcode: s ? s.manager_passcode : '7788',
     modules: s ? (s.passcode_modules || 'all').split(',') : ['recipe', 'menu', 'inventory', 'expense', 'settings', 'offers'],
     staff_members: staffWithPins
   });
 });
 
-app.post('/api/auth/verify-passcode', (req, res) => {
+function verifyCafeMasterPasscode(cafeId, inputPin) {
+  const cafeRow = db.prepare('SELECT manager_passcode, manager_passcode_hash FROM cafes WHERE id = ?').get(cafeId);
+  const s = getCafeSettings(cafeId);
+  const candidates = [
+    cafeRow?.manager_passcode_hash,
+    s?.manager_passcode_hash,
+    (cafeRow?.manager_passcode && cafeRow.manager_passcode !== '[HASHED]') ? cafeRow.manager_passcode : null,
+    (s?.manager_passcode && s.manager_passcode !== '[HASHED]') ? s.manager_passcode : null
+  ].filter(Boolean);
+  for (const ref of candidates) {
+    if (security.verifySecret(inputPin, ref).valid) return true;
+  }
+  return false;
+}
+
+app.post('/api/auth/verify-passcode', security.requireAuth, (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { passcode, module, action, entity_type, reason, actor_name, actor_id } = req.body;
   const inputPin = String(passcode || '').trim();
   const s = getCafeSettings(cafeId);
-  const masterPin = (s && s.manager_passcode) ? String(s.manager_passcode).trim() : '7788';
+
+  const pinRl = security.consumeRateLimit(`passcode_verify:${security.getClientIp(req)}:${cafeId}`, 12, 10 * 60 * 1000);
+  if (!pinRl.allowed) {
+    return res.status(429).json({ success: false, error: `Too many passcode attempts. Retry in ${pinRl.retryAfterSec}s.` });
+  }
 
   if (!s || s.passcode_enabled === 0) {
     return res.json({ success: true, authorized: true, verified_by: 'Passcode Protection Disabled' });
   }
 
-  // 1. Check if input matches master passcode
-  if (inputPin === masterPin) {
+  // 1. Check if input matches hashed master passcode
+  if (verifyCafeMasterPasscode(cafeId, inputPin)) {
     const verifier = s.passcode_delegated_name || 'Owner (Admin)';
-    auditLog(actor_id || 1, verifier, 'passcode_verified', entity_type || 'security', null, null, { module, action, reason }, `Master Passcode verified for editing ${module || 'field'}${reason ? ` (${reason})` : ''}`, verifier);
+    auditLog(req.authUser?.id || actor_id || 1, verifier, 'passcode_verified', entity_type || 'security', null, null, { module, action, reason }, `Master Passcode verified for editing ${module || 'field'}${reason ? ` (${reason})` : ''}`, verifier);
     return res.json({ success: true, authorized: true, verified_by: verifier, role: 'owner' });
   }
 
-  // 2. Check if input matches any active staff member's personal passcode
+  // 2. Check if input matches any active staff member's hashed personal passcode
   let staffMatch = null;
   try {
-    staffMatch = db.prepare("SELECT id, name, role FROM staff WHERE cafe_id = ? AND passcode = ? AND status = 'active'").get(cafeId, inputPin);
+    const activeStaff = db.prepare("SELECT id, name, role, passcode, passcode_hash FROM staff WHERE cafe_id = ? AND status = 'active'").all(cafeId);
+    for (const st of activeStaff) {
+      const ref = st.passcode_hash || (st.passcode && st.passcode !== '[HASHED]' ? st.passcode : null);
+      if (ref && security.verifySecret(inputPin, ref).valid) {
+        staffMatch = st;
+        break;
+      }
+    }
   } catch (_) { }
 
   if (staffMatch) {
@@ -353,57 +455,71 @@ app.post('/api/auth/verify-passcode', (req, res) => {
     return res.json({ success: true, authorized: true, verified_by: verifier, role: staffMatch.role });
   }
 
-  auditLog(actor_id, actor_name || 'Unauthorized Staff', 'passcode_failed', 'security', null, null, { module, attempt: 'wrong_passcode' }, `Failed passcode attempt for editing ${module || 'field'}`, 'Security Guard');
+  auditLog(req.authUser?.id || actor_id, actor_name || 'Unauthorized Staff', 'passcode_failed', 'security', null, null, { module, attempt: 'wrong_passcode' }, `Failed passcode attempt for editing ${module || 'field'}`, 'Security Guard');
   res.status(403).json({ success: false, error: 'Galat Passcode! Authorized person (currently: ' + (s ? s.passcode_delegated_name : 'Owner') + ') or staff with assigned PIN can authorize this.' });
 });
 
-app.post('/api/auth/set-dynamic-passcode', (req, res) => {
-  const cafeId = getActiveCafeId('townside');
+app.post('/api/auth/set-dynamic-passcode', security.requireAuth, (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { target, passcode, staff_id, generate_random, actor_id, actor_name } = req.body;
   let newPin = passcode ? String(passcode).trim() : '';
 
   if (generate_random) {
-    newPin = String(Math.floor(1000 + Math.random() * 9000));
+    do { newPin = String(crypto.randomInt(100000, 1000000)); } while (security.validatePasscode(newPin));
   }
 
-  if (!newPin || newPin.length < 4) {
-    return res.status(400).json({ error: 'Passcode must be at least 4 digits' });
+  const pinProblem = security.validatePasscode(newPin);
+  if (pinProblem) return res.status(400).json({ error: pinProblem });
+  if (target !== 'staff' && !(req.authUser.is_super_admin || req.authUser.role === 'owner')) {
+    return res.status(403).json({ error: 'Only the business owner can change the master passcode.' });
   }
 
+  const hashedPin = security.hashSecret(newPin);
   if (target === 'staff' && staff_id) {
-    db.prepare('UPDATE staff SET passcode = ? WHERE id = ? AND cafe_id = ?').run(newPin, staff_id, cafeId);
-    const st = db.prepare('SELECT name, role FROM staff WHERE id = ? AND cafe_id = ?').get(staff_id, cafeId);
-    auditLog(actor_id, actor_name, 'set_staff_passcode', 'security', staff_id, null, { staff_id, pin_assigned: true }, `Assigned dynamic PIN to staff ${st?.name}`, st?.name);
-    return res.json({ success: true, passcode: newPin, staff_name: st?.name });
+    const st = db.prepare('SELECT id, name, role FROM staff WHERE id = ? AND cafe_id = ?').get(staff_id, cafeId);
+    if (!st) return res.status(404).json({ error: 'Staff member not found in this cafe' });
+    db.prepare("UPDATE staff SET passcode_hash = ?, passcode = '[HASHED]' WHERE id = ? AND cafe_id = ?").run(hashedPin, staff_id, cafeId);
+    auditLog(req.authUser?.id || actor_id, req.authUser?.name || actor_name, 'set_staff_passcode', 'security', staff_id, null, { staff_id, pin_assigned: true }, `Assigned dynamic PIN to staff ${st.name}`, st.name);
+    return res.json({ success: true, staff_name: st.name, ...(generate_random ? { generated: true } : {}) });
   } else {
-    updateCafeSettings(cafeId, { manager_passcode: newPin });
-    try { db.prepare('UPDATE cafes SET manager_passcode = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(newPin, cafeId); } catch (_) {}
-    auditLog(actor_id, actor_name, 'set_master_passcode', 'security', 1, null, { target: 'master', cafe_id: cafeId }, `Dynamic Master Passcode updated for ${cafeId}`, 'Owner (Admin)');
-    return res.json({ success: true, passcode: newPin, updated_for: 'Owner / Master PIN' });
+    updateCafeSettings(cafeId, { manager_passcode_hash: hashedPin, manager_passcode: '[HASHED]' });
+    try { db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]', passcode_reset_required = 0 WHERE id = ?").run(hashedPin, cafeId); } catch (_) {}
+    auditLog(req.authUser?.id || actor_id, req.authUser?.name || actor_name, 'set_master_passcode', 'security', 1, null, { target: 'master', cafe_id: cafeId }, `Dynamic Master Passcode updated for ${cafeId}`, 'Owner (Admin)');
+    return res.json({ success: true, updated_for: 'Owner / Master PIN' });
   }
 });
 
-app.post('/api/auth/transfer-rights', (req, res) => {
-  const cafeId = getActiveCafeId('townside');
+app.post('/api/auth/transfer-rights', security.requireAuth, (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { current_passcode, new_passcode, delegate_to_id, delegate_to_name, actor_name, actor_id } = req.body;
   const s = getCafeSettings(cafeId);
-  const validCode = (s && s.manager_passcode) ? s.manager_passcode : '7788';
 
-  if (String(current_passcode).trim() !== String(validCode).trim()) {
+  if (!verifyCafeMasterPasscode(cafeId, String(current_passcode || '').trim())) {
     return res.status(403).json({ error: 'Current Passcode galat hai. Rights transfer authorized nahi hai.' });
   }
 
-  const updatedCode = new_passcode && new_passcode.trim() ? new_passcode.trim() : validCode;
   const targetName = delegate_to_name && delegate_to_name.trim() ? delegate_to_name.trim() : 'Owner (Admin)';
   const targetId = delegate_to_id ? Number(delegate_to_id) : 1;
 
-  updateCafeSettings(cafeId, {
-    manager_passcode: updatedCode,
+  const patch = {
     passcode_delegated_to: targetId,
     passcode_delegated_name: targetName
-  });
+  };
+  if (new_passcode && new_passcode.trim()) {
+    const cleanNew = new_passcode.trim();
+    const pinProblem = security.validatePasscode(cleanNew);
+    if (pinProblem) return res.status(400).json({ error: pinProblem });
+    if (!(req.authUser.is_super_admin || req.authUser.role === 'owner')) {
+      return res.status(403).json({ error: 'Only the business owner can change the master passcode.' });
+    }
+    const hashed = security.hashSecret(cleanNew);
+    patch.manager_passcode_hash = hashed;
+    patch.manager_passcode = '[HASHED]';
+    try { db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]', passcode_reset_required = 0 WHERE id = ?").run(hashed, cafeId); } catch (_) { }
+  }
+  updateCafeSettings(cafeId, patch);
 
-  auditLog(actor_id, actor_name, 'rights_transferred', 'security', targetId, { previous: s.passcode_delegated_name }, { delegated_to: targetName }, `Editing Rights transferred to ${targetName}`, 'Passcode & Rights');
+  auditLog(req.authUser?.id || actor_id, req.authUser?.name || actor_name, 'rights_transferred', 'security', targetId, { previous: s.passcode_delegated_name }, { delegated_to: targetName }, `Editing Rights transferred to ${targetName}`, 'Passcode & Rights');
   broadcast('rights_updated', { cafe_id: cafeId, delegated_name: targetName });
   res.json({ success: true, message: `Editing rights successfully transferred to ${targetName}!`, delegated_name: targetName });
 });
@@ -630,7 +746,7 @@ app.post('/api/whatsapp-gateway/share-social', async (req, res) => {
       (post.description ? `\n${post.description}\n` : '') +
       `\n👉 *View Now:* ${post.url}\n\n` +
       `📍 Follow us for daily updates & specials!\n` +
-      `❤️ ${s.cafe_name || 'Townside Cafe'}`;
+      `❤️ ${s.cafe_name || 'Our Cafe'}`;
 
     if (phone) {
       await waGateway.sendCafeTextMessage(cafeId, phone, msg);
@@ -679,10 +795,26 @@ app.delete('/api/whatsapp-gateway/media-library/:id', (req, res) => {
 // ==========================================
 // MULTI-CAFE SAAS & FRANCHISE PORTAL APIS
 // ==========================================
+app.get('/api/public/cafe-info', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
+  const c = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId);
+  const s = getCafeSettings(cafeId);
+  res.json({
+    id: cafeId,
+    slug: c?.slug || cafeId,
+    cafe_name: s?.cafe_name || c?.name || 'Our Cafe',
+    cafe_tagline: s?.cafe_tagline || c?.tagline || 'Sip · Bite · Vibe',
+    cafe_food_type: s?.cafe_food_type || c?.food_type || '100% Pure Vegetarian',
+    cafe_logo: s?.cafe_logo || c?.logo || '/logo.png',
+    cafe_address: s?.cafe_address || c?.address || '',
+    currency_symbol: s?.currency_symbol || c?.currency || '₹'
+  });
+});
+
 app.get('/api/cafes', (req, res) => {
   try {
     const cafes = db.prepare("SELECT * FROM cafes WHERE status = 'active' ORDER BY created_at ASC").all();
-    res.json(cafes);
+    res.json(cafes.map(security.sanitizeCafePublic));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -692,7 +824,7 @@ app.get('/api/cafes/:id', (req, res) => {
   try {
     const cafe = db.prepare('SELECT * FROM cafes WHERE id = ? OR slug = ?').get(req.params.id, req.params.id);
     if (!cafe) return res.status(404).json({ error: 'Cafe not found' });
-    res.json(cafe);
+    res.json(security.sanitizeCafePublic(cafe));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -706,10 +838,16 @@ app.post('/api/cafes', (req, res) => {
   });
 });
 
-app.put('/api/cafes/:id', (req, res) => {
+app.put('/api/cafes/:id', security.requireAuth, (req, res) => {
   try {
     const { name, tagline, food_type, logo, currency, phone, email, address, city, manager_passcode, theme_color } = req.body;
     const cafeId = req.params.id;
+    const target = db.prepare('SELECT * FROM cafes WHERE id = ? OR slug = ?').get(cafeId, cafeId);
+    if (!target) return res.status(404).json({ error: 'Cafe not found' });
+    if (!req.authUser.is_super_admin && String(target.id) !== String(req.cafeId)) {
+      return res.status(403).json({ error: 'Forbidden: cannot modify another tenant' });
+    }
+    const hashedPin = manager_passcode && String(manager_passcode).trim() ? security.hashSecret(String(manager_passcode).trim()) : null;
 
     db.prepare(`
       UPDATE cafes SET
@@ -722,49 +860,145 @@ app.put('/api/cafes/:id', (req, res) => {
         email = COALESCE(?, email),
         address = COALESCE(?, address),
         city = COALESCE(?, city),
-        manager_passcode = COALESCE(?, manager_passcode),
+        manager_passcode = CASE WHEN ? IS NOT NULL THEN '[HASHED]' ELSE manager_passcode END,
+        manager_passcode_hash = COALESCE(?, manager_passcode_hash),
         theme_color = COALESCE(?, theme_color)
-      WHERE id = ? OR slug = ?
+      WHERE id = ?
     `).run(
-      name, tagline, food_type, logo, currency, phone, email, address, city, manager_passcode, theme_color,
-      cafeId, cafeId
+      name, tagline, food_type, logo, currency, phone, email, address, city, hashedPin, hashedPin, theme_color,
+      target.id
     );
 
-    const updated = db.prepare('SELECT * FROM cafes WHERE id = ? OR slug = ?').get(cafeId, cafeId);
-    res.json({ success: true, cafe: updated });
+    const updated = db.prepare('SELECT * FROM cafes WHERE id = ?').get(target.id);
+    res.json({ success: true, cafe: security.sanitizeCafeAdmin(updated) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
 // Activate / Switch Current Store for Session
-app.post('/api/cafes/:id/activate', (req, res) => {
+app.post('/api/cafes/:id/activate', security.requireAuth, (req, res) => {
   try {
     const cafe = db.prepare('SELECT * FROM cafes WHERE id = ? OR slug = ?').get(req.params.id, req.params.id);
     if (!cafe) return res.status(404).json({ error: 'Cafe not found' });
+    if (!req.authUser.is_super_admin && String(cafe.id) !== String(req.cafeId)) {
+      return res.status(403).json({ error: 'Forbidden: cross-tenant activation denied' });
+    }
 
-    // Only sync into that specific cafe's isolated settings row! Never overwrite primary townside settings.
     updateCafeSettings(cafe.id, {
       cafe_name: cafe.name,
       cafe_tagline: cafe.tagline || 'Sip · Bite · Vibe',
       cafe_food_type: cafe.food_type || '100% Pure Vegetarian',
       cafe_phone: cafe.phone || '',
       cafe_email: cafe.email || '',
-      cafe_address: cafe.address || '',
-      manager_passcode: cafe.manager_passcode || '9988'
+      cafe_address: cafe.address || ''
     });
 
-    res.json({ success: true, active_cafe: cafe });
+    res.json({ success: true, active_cafe: security.sanitizeCafeAdmin(cafe) });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.get('/api/settings', (req, res) => {
-  res.json(getCafeSettings(req.cafeId || getActiveCafeId('townside')));
+// Server-side Rider Onboarding & PIN Login (keeps /api/staff strictly private)
+app.post('/api/rider/apply', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
+  const rl = security.consumeRateLimit(`rider_apply:${security.getClientIp(req)}`, 8, 15 * 60 * 1000);
+  if (!rl.allowed) return res.status(429).json({ error: `Too many applications. Retry in ${rl.retryAfterSec}s.` });
+  try {
+    const b = req.body || {};
+    const name = String(b.name || '').trim();
+    const phone = String(b.phone || '').replace(/\D/g, '').slice(-10);
+    const pin = String(b.pin || '').trim();
+    const aadhar = String(b.aadhar || '').replace(/\s+/g, '').trim();
+    if (!name || phone.length !== 10 || pin.length < 4 || aadhar.length !== 12) {
+      return res.status(400).json({ error: 'Valid name, 10-digit phone, 4+ digit PIN, and 12-digit Aadhaar are required.' });
+    }
+    const existing = db.prepare('SELECT * FROM staff WHERE cafe_id = ? AND phone = ?').get(cafeId, phone);
+    if (existing && (existing.passcode_hash || (existing.passcode && existing.passcode !== '[HASHED]'))) {
+      return res.status(409).json({ error: 'Is phone number par rider pehle se registered hai. Rider Login tab se login karein.' });
+    }
+    const hashedPin = security.hashSecret(pin);
+    const addressField = b.address ? String(b.address) : '';
+    const emergencyField = b.emergency_contact ? String(b.emergency_contact) : '';
+    const salary = Number(b.salary || 0);
+    let staffId;
+    if (existing) {
+      db.prepare("UPDATE staff SET name=?, role='Delivery Rider', salary=?, status='active', address=?, aadhar=?, emergency_contact=?, passcode='[HASHED]', passcode_hash=? WHERE id=? AND cafe_id=?")
+        .run(name, salary, addressField, `UID:${aadhar}`, emergencyField, hashedPin, existing.id, cafeId);
+      staffId = existing.id;
+    } else {
+      const info = db.prepare("INSERT INTO staff (cafe_id, name, role, email, phone, salary, join_date, status, address, aadhar, emergency_contact, passcode, passcode_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?, '[HASHED]', ?)")
+        .run(cafeId, name, 'Delivery Rider', `${phone}@rider.townside`, phone, salary, new Date().toISOString().slice(0, 10), 'active', addressField, `UID:${aadhar}`, emergencyField, hashedPin);
+      staffId = info.lastInsertRowid;
+    }
+    const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId) || { id: cafeId, name: cafeId };
+    const sess = security.createSessionRecord(db, {
+      user: { id: staffId + 1000, staff_id: staffId, name, phone, role: 'rider', cafe_id: cafeId, cafe_name: cafeRow.name },
+      cafe: cafeRow,
+      req
+    });
+    res.json({ success: true, staff_id: staffId, token: sess.token, user: sess.user, cafe: sess.cafe });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
-app.put('/api/settings', (req, res) => {
+app.post('/api/rider/login', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
+  const phone = String(req.body?.phone || '').replace(/\D/g, '').slice(-10);
+  const pin = String(req.body?.pin || '').trim();
+  if (phone.length !== 10 || !pin) return res.status(400).json({ error: '10-digit phone and PIN required' });
+
+  const rl = security.consumeRateLimit(`rider_login:${security.getClientIp(req)}:${phone}`, 8, 10 * 60 * 1000);
+  if (!rl.allowed) return res.status(429).json({ error: `Too many login attempts. Retry in ${rl.retryAfterSec}s.` });
+
+  try {
+    const candidates = db.prepare("SELECT * FROM staff WHERE cafe_id = ? AND phone = ?").all(cafeId, phone);
+    const rider = candidates.find(s => /rider|delivery/i.test(String(s.role || '')));
+    if (!rider) return res.status(404).json({ error: 'Rider registered nahi hai! Hiring form bharein' });
+    if (rider.status === 'inactive') return res.status(403).json({ error: 'Aapka Rider account Owner dwara paused hai' });
+
+    const pinMatch = (rider.aadhar || '').match(/PIN:([0-9A-Za-z]+)/);
+    const legacyAadharPin = pinMatch ? pinMatch[1] : null;
+    const storedHash = rider.passcode_hash || (rider.passcode && rider.passcode !== '[HASHED]' ? rider.passcode : legacyAadharPin);
+    if (!storedHash || !security.verifySecret(pin, storedHash).valid) {
+      return res.status(401).json({ error: 'Galat Rider PIN!' });
+    }
+    if (!rider.passcode_hash) {
+      try {
+        const cleanUid = String(rider.aadhar || '').replace(/\|?PIN:[^|]+/, '');
+        db.prepare("UPDATE staff SET passcode_hash = ?, passcode = '[HASHED]', aadhar = ? WHERE id = ?").run(security.hashSecret(pin), cleanUid, rider.id);
+      } catch (_) { }
+    }
+
+    let kyc = null;
+    if ((rider.address || '').startsWith('KYC:')) {
+      try { kyc = JSON.parse(rider.address.slice(4)); } catch (_) { }
+    }
+    const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId) || { id: cafeId, name: cafeId };
+    const sess = security.createSessionRecord(db, {
+      user: { id: rider.id + 1000, staff_id: rider.id, name: rider.name, phone, role: 'rider', cafe_id: cafeId, cafe_name: cafeRow.name },
+      cafe: cafeRow,
+      req
+    });
+    res.json({
+      success: true,
+      token: sess.token,
+      user: sess.user,
+      rider: { id: rider.id, name: rider.name, phone, role: rider.role, cafe_id: cafeId, kyc },
+      cafe: sess.cafe
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.get('/api/settings', security.requireAuth, (req, res) => {
+  res.json(security.sanitizeSettingsForClient(getCafeSettings(req.cafeId || getActiveCafeId('townside'))));
+});
+
+app.put('/api/settings', security.requireAuth, (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const {
     cafe_name, cafe_tagline, cafe_food_type, cafe_logo, cafe_address, cafe_phone, cafe_email, gst_number, tax_rate,
@@ -793,7 +1027,13 @@ app.put('/api/settings', (req, res) => {
   if (backup_path !== undefined) patch.backup_path = backup_path;
   if (auto_backup !== undefined) patch.auto_backup = auto_backup ? 1 : 0;
   if (backup_retention_days) patch.backup_retention_days = Number(backup_retention_days);
-  if (manager_passcode) patch.manager_passcode = String(manager_passcode).trim();
+  if (manager_passcode && String(manager_passcode).trim() && String(manager_passcode).trim() !== '[HASHED]') {
+    const cleanPin = String(manager_passcode).trim();
+    const hashed = security.hashSecret(cleanPin);
+    patch.manager_passcode_hash = hashed;
+    patch.manager_passcode = '[HASHED]';
+    try { db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]', passcode_reset_required = 0 WHERE id = ?").run(hashed, cafeId); } catch (_) { }
+  }
   if (passcode_enabled !== undefined) patch.passcode_enabled = passcode_enabled ? 1 : 0;
   if (passcode_delegated_to) patch.passcode_delegated_to = Number(passcode_delegated_to);
   if (passcode_delegated_name) patch.passcode_delegated_name = passcode_delegated_name;
@@ -801,74 +1041,86 @@ app.put('/api/settings', (req, res) => {
 
   const updatedSettings = updateCafeSettings(cafeId, patch);
 
-  if (manager_passcode && old.manager_passcode !== String(manager_passcode).trim()) {
+  if (manager_passcode && String(manager_passcode).trim() !== '[HASHED]') {
     auditLog(
-      actor_id,
-      actor_name || 'Owner (Admin)',
+      req.authUser?.id || actor_id,
+      req.authUser?.name || actor_name || 'Owner (Admin)',
       'CHANGE_PASSCODE',
       'security',
       1,
       { manager_passcode: '****' },
       { manager_passcode: '****' },
-      `Master Passcode updated by ${actor_name || 'Owner'}`,
+      `Master Passcode updated by ${req.authUser?.name || actor_name || 'Owner'}`,
       'Master Security PIN'
     );
   } else {
     auditLog(
-      actor_id,
-      actor_name || 'Owner (Admin)',
+      req.authUser?.id || actor_id,
+      req.authUser?.name || actor_name || 'Owner (Admin)',
       'UPDATE',
       'settings',
       1,
-      old,
-      req.body,
-      `Cafe Settings updated by ${actor_name || 'Owner'}`,
+      security.sanitizeSettingsForClient(old),
+      security.sanitizeSettingsForClient(req.body),
+      `Cafe Settings updated by ${req.authUser?.name || actor_name || 'Owner'}`,
       updatedSettings.cafe_name || 'Cafe Settings'
     );
   }
 
   broadcast('settings_updated', { cafe_id: cafeId });
-  res.json({ success: true, settings: updatedSettings });
+  res.json({ success: true, settings: security.sanitizeSettingsForClient(updatedSettings) });
 });
 
 // ── Dedicated Passcode & Password Update Endpoints ──
-app.post('/api/auth/change-passcode', (req, res) => {
-  const cafeId = getActiveCafeId('townside');
-  const { new_passcode, current_passcode, target = 'master', staff_id, actor_name, actor_id } = req.body;
+app.post('/api/auth/change-passcode', security.requireAuth, (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
+  const { new_passcode, target = 'master', staff_id, actor_name, actor_id } = req.body;
   const pin = new_passcode ? String(new_passcode).trim() : '';
-  if (!pin || pin.length < 4) {
-    return res.status(400).json({ error: 'Passcode must be at least 4 digits' });
+  const pinProblem = security.validatePasscode(pin);
+  if (pinProblem) return res.status(400).json({ error: pinProblem });
+  if (target !== 'staff' && !(req.authUser.is_super_admin || req.authUser.role === 'owner')) {
+    return res.status(403).json({ error: 'Only the business owner can change the master passcode.' });
   }
 
-  const s = getCafeSettings(cafeId);
-  const oldPin = s?.manager_passcode || '7788';
-
+  const hashedPin = security.hashSecret(pin);
   if (target === 'staff' && staff_id) {
-    db.prepare('UPDATE staff SET passcode = ? WHERE id = ? AND cafe_id = ?').run(pin, staff_id, cafeId);
-    const st = db.prepare('SELECT name, role FROM staff WHERE id = ? AND cafe_id = ?').get(staff_id, cafeId);
-    auditLog(actor_id, actor_name || 'Owner', 'CHANGE_PASSCODE', 'security', staff_id, null, { staff_id, pin_assigned: true }, `Staff PIN assigned/updated for "${st?.name}" by ${actor_name || 'Owner'}`, st?.name);
-    return res.json({ success: true, passcode: pin, staff_name: st?.name });
+    const st = db.prepare('SELECT id, name, role FROM staff WHERE id = ? AND cafe_id = ?').get(staff_id, cafeId);
+    if (!st) return res.status(404).json({ error: 'Staff member not found in this cafe' });
+    db.prepare("UPDATE staff SET passcode_hash = ?, passcode = '[HASHED]' WHERE id = ? AND cafe_id = ?").run(hashedPin, staff_id, cafeId);
+    auditLog(req.authUser?.id || actor_id, req.authUser?.name || actor_name || 'Owner', 'CHANGE_PASSCODE', 'security', staff_id, null, { staff_id, pin_assigned: true }, `Staff PIN assigned/updated for "${st.name}"`, st.name);
+    return res.json({ success: true, staff_name: st.name });
   } else {
-    updateCafeSettings(cafeId, { manager_passcode: pin });
-    try { db.prepare('UPDATE cafes SET manager_passcode = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(pin, cafeId); } catch (_) {}
-    auditLog(actor_id, actor_name || 'Owner', 'CHANGE_PASSCODE', 'security', 1, { passcode: '****' }, { passcode: '****' }, `Master Passcode updated for ${cafeId} by ${actor_name || 'Owner'}`, 'Master Security PIN');
+    updateCafeSettings(cafeId, { manager_passcode_hash: hashedPin, manager_passcode: '[HASHED]' });
+    try { db.prepare("UPDATE cafes SET manager_passcode_hash = ?, manager_passcode = '[HASHED]', passcode_reset_required = 0 WHERE id = ?").run(hashedPin, cafeId); } catch (_) {}
+    auditLog(req.authUser?.id || actor_id, req.authUser?.name || actor_name || 'Owner', 'CHANGE_PASSCODE', 'security', 1, { passcode: '****' }, { passcode: '****' }, `Master Passcode updated for ${cafeId}`, 'Master Security PIN');
     broadcast('passcode_updated', { cafe_id: cafeId });
-    return res.json({ success: true, passcode: pin, updated_for: 'Owner / Master PIN' });
+    return res.json({ success: true, updated_for: 'Owner / Master PIN' });
   }
 });
 
-app.post('/api/auth/change-password', (req, res) => {
-  const { user_id, new_password, actor_name, actor_id } = req.body;
-  if (!new_password || new_password.trim().length < 4) {
-    return res.status(400).json({ error: 'Password must be at least 4 characters long' });
+app.post('/api/auth/change-password', security.requireAuth, (req, res) => {
+  const { user_id, current_password, new_password, actor_name, actor_id } = req.body;
+  if (!new_password || String(new_password).trim().length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters long' });
   }
 
-  const targetId = user_id || actor_id || 1;
-  const user = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(targetId);
-  if (!user) return res.status(404).json({ error: 'User not found' });
+  const targetId = user_id || req.authUser.id;
+  const isPrivileged = req.authUser.is_super_admin || req.authUser.role === 'owner';
+  if (Number(targetId) !== Number(req.authUser.id) && !isPrivileged) {
+    return res.status(403).json({ error: 'Only Owner/SuperAdmin can change another user password.' });
+  }
 
-  db.prepare('UPDATE users SET password = ? WHERE id = ?').run(new_password.trim(), targetId);
-  auditLog(actor_id || targetId, actor_name || user.name, 'CHANGE_PASSWORD', 'security', targetId, { password: '****' }, { password: '****' }, `Account login password updated for "${user.email}" (${user.name}) by ${actor_name || user.name}`, user.name);
+  const user = db.prepare('SELECT id, name, email, password, cafe_id FROM users WHERE id = ?').get(targetId);
+  if (!user) return res.status(404).json({ error: 'User not found' });
+  if (!req.authUser.is_super_admin && String(user.cafe_id || 'townside') !== String(req.cafeId)) {
+    return res.status(403).json({ error: 'Forbidden: cross-tenant password change denied.' });
+  }
+  if (!isPrivileged && (!current_password || !security.verifySecret(String(current_password), user.password).valid)) {
+    return res.status(401).json({ error: 'Current password verification failed.' });
+  }
+
+  db.prepare('UPDATE users SET password = ? WHERE id = ?').run(security.hashSecret(String(new_password).trim()), targetId);
+  auditLog(req.authUser?.id || actor_id || targetId, req.authUser?.name || actor_name || user.name, 'CHANGE_PASSWORD', 'security', targetId, { password: '****' }, { password: '****' }, `Account login password updated for "${user.email}" (${user.name})`, user.name);
   res.json({ success: true, message: `Password successfully updated for ${user.email}!` });
 });
 
@@ -1075,6 +1327,7 @@ app.post('/api/ai/test-connection', async (req, res) => {
 
 // ── Global AI Assistant Chat Endpoints ──
 app.post('/api/ai/chat', async (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { message, history, pageContext, actor_id, actor_name } = req.body;
   if (!message || !message.trim()) {
     return res.status(400).json({ success: false, error: 'Message is required' });
@@ -1082,6 +1335,7 @@ app.post('/api/ai/chat', async (req, res) => {
 
   try {
     const replyObj = await geminiService.chatAssistant({
+      cafeId,
       message: message.trim(),
       history: Array.isArray(history) ? history : [],
       pageContext: pageContext || 'dashboard',
@@ -1090,10 +1344,10 @@ app.post('/api/ai/chat', async (req, res) => {
     });
 
     try {
-      db.prepare('INSERT INTO ai_assistant_chats (role, message, context_page) VALUES (?, ?, ?)')
-        .run('user', message.trim(), pageContext || 'dashboard');
-      db.prepare('INSERT INTO ai_assistant_chats (role, message, context_page) VALUES (?, ?, ?)')
-        .run('model', replyObj.reply, pageContext || 'dashboard');
+      db.prepare('INSERT INTO ai_assistant_chats (cafe_id, role, message, context_page) VALUES (?, ?, ?, ?)')
+        .run(cafeId, 'user', message.trim(), pageContext || 'dashboard');
+      db.prepare('INSERT INTO ai_assistant_chats (cafe_id, role, message, context_page) VALUES (?, ?, ?, ?)')
+        .run(cafeId, 'model', replyObj.reply, pageContext || 'dashboard');
     } catch (_) { }
 
     res.json(replyObj);
@@ -1107,8 +1361,9 @@ app.post('/api/ai/chat', async (req, res) => {
 
 
 app.get('/api/ai/chat/history', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   try {
-    const rows = db.prepare('SELECT role, message, context_page, created_at FROM ai_assistant_chats ORDER BY id ASC LIMIT 50').all();
+    const rows = db.prepare('SELECT role, message, context_page, created_at FROM ai_assistant_chats WHERE cafe_id = ? ORDER BY id ASC LIMIT 50').all(cafeId);
     res.json({ success: true, history: rows });
   } catch (e) {
     res.json({ success: true, history: [] });
@@ -1116,8 +1371,9 @@ app.get('/api/ai/chat/history', (req, res) => {
 });
 
 app.post('/api/ai/chat/clear', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   try {
-    db.prepare('DELETE FROM ai_assistant_chats').run();
+    db.prepare('DELETE FROM ai_assistant_chats WHERE cafe_id = ?').run(cafeId);
     res.json({ success: true, message: 'Conversation history cleared.' });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
@@ -1143,11 +1399,12 @@ app.post('/api/ai/module-action', async (req, res) => {
 
 // ── Central AI Status ──
 app.get('/api/ai/status', (req, res) => {
-  const s = getCafeSettings(req.cafeId || getActiveCafeId('townside'));
+  const cafeId = req.cafeId || getActiveCafeId('townside');
+  const s = getCafeSettings(cafeId);
   const hasKey = !!(s?.gemini_api_key && s.gemini_api_key.trim());
   const mask = (k) => (k && k.trim()) ? k.slice(0, 6) + '...' + k.slice(-4) : '';
-  const totalReqs = db.prepare('SELECT COUNT(*) as c FROM ai_generation_history').get()?.c || 0;
-  const totalCost = db.prepare('SELECT COALESCE(SUM(estimated_cost), 0) as s FROM ai_generation_history').get()?.s || 0;
+  const totalReqs = db.prepare('SELECT COUNT(*) as c FROM ai_generation_history WHERE cafe_id = ?').get(cafeId)?.c || 0;
+  const totalCost = db.prepare('SELECT COALESCE(SUM(estimated_cost), 0) as s FROM ai_generation_history WHERE cafe_id = ?').get(cafeId)?.s || 0;
 
   res.json({
     provider: 'gemini',
@@ -1189,14 +1446,19 @@ app.post('/api/ai/generate', async (req, res) => {
 // ── Gemini AI Integrated Business Audit & Financial Diagnostics ──
 app.get('/api/ai/business-audit', async (req, res) => {
   try {
+    const cafeId = req.cafeId || getActiveCafeId('townside');
+    const settings = getCafeSettings(cafeId) || {};
+    const cafeName = settings.cafe_name || 'Your Restaurant';
+    const currSym = settings.currency_symbol || '₹';
+
     const today = db.prepare(`
       SELECT 
         COUNT(*) as order_count,
         COALESCE(SUM(total), 0) as revenue,
         COALESCE(AVG(total), 0) as aov
       FROM orders 
-      WHERE DATE(created_at) = DATE('now')
-    `).get();
+      WHERE cafe_id = ? AND DATE(created_at) = DATE('now') AND status != 'voided'
+    `).get(cafeId);
 
     const week = db.prepare(`
       SELECT 
@@ -1204,8 +1466,8 @@ app.get('/api/ai/business-audit', async (req, res) => {
         COALESCE(SUM(total), 0) as revenue,
         COALESCE(AVG(total), 0) as aov
       FROM orders 
-      WHERE created_at >= DATETIME('now', '-7 days')
-    `).get();
+      WHERE cafe_id = ? AND created_at >= DATETIME('now', '-7 days') AND status != 'voided'
+    `).get(cafeId);
 
     const topItems = db.prepare(`
       SELECT 
@@ -1214,46 +1476,51 @@ app.get('/api/ai/business-audit', async (req, res) => {
         SUM(oi.line_total) as total_rev
       FROM order_items oi
       JOIN orders o ON oi.order_id = o.id
-      WHERE o.created_at >= DATETIME('now', '-30 days')
+      WHERE o.cafe_id = ? AND o.created_at >= DATETIME('now', '-30 days') AND o.status != 'voided'
       GROUP BY oi.name
       ORDER BY qty_sold DESC
       LIMIT 6
-    `).all();
+    `).all(cafeId);
 
     const lowStock = db.prepare(`
       SELECT COUNT(*) as count 
       FROM inventory_items 
-      WHERE current_stock <= min_stock
-    `).get()?.count || 0;
+      WHERE cafe_id = ? AND current_stock <= min_stock
+    `).get(cafeId)?.count || 0;
 
     const feedback = db.prepare(`
       SELECT 
         COUNT(*) as count,
-        COALESCE(AVG(rating_food), 4.8) as avg_food,
-        COALESCE(AVG(rating_service), 4.7) as avg_service
+        COALESCE(AVG(rating_food), 0) as avg_food,
+        COALESCE(AVG(rating_service), 0) as avg_service
       FROM customer_feedback
-    `).get();
+      WHERE cafe_id = ?
+    `).get(cafeId);
 
-    const totalOrdersEver = db.prepare('SELECT COUNT(*) as cnt, COALESCE(SUM(total), 0) as rev FROM orders').get();
+    const totalOrdersEver = db.prepare("SELECT COUNT(*) as cnt, COALESCE(SUM(total), 0) as rev FROM orders WHERE cafe_id = ? AND status != 'voided'").get(cafeId);
 
     const auditContext = {
-      cafe_name: 'Townside Cafe',
-      today_orders: today.order_count || totalOrdersEver.cnt,
-      today_revenue: Math.round(today.revenue || (totalOrdersEver.rev > 0 ? totalOrdersEver.rev : 4850)),
-      today_aov: Math.round(today.aov || 245),
-      week_revenue: Math.round(week.revenue || 32400),
-      week_orders: week.order_count || 128,
-      top_selling_items: topItems.length > 0 ? topItems.map(i => `${i.name} (${i.qty_sold} sold, ₹${Math.round(i.total_rev)})`).join(', ') : 'Margherita Pizza, Classic Veg Burger, Hazelnut Cold Coffee, Penne Arrabbiata, Townside Family Combo',
+      cafe_id: cafeId,
+      cafe_name: cafeName,
+      currency_symbol: currSym,
+      today_orders: Number(today?.order_count || 0),
+      today_revenue: Math.round(Number(today?.revenue || 0)),
+      today_aov: Math.round(Number(today?.aov || 0)),
+      lifetime_orders: Number(totalOrdersEver?.cnt || 0),
+      lifetime_revenue: Math.round(Number(totalOrdersEver?.rev || 0)),
+      week_revenue: Math.round(Number(week?.revenue || 0)),
+      week_orders: Number(week?.order_count || 0),
+      top_selling_items: topItems.length > 0 ? topItems.map(i => `${i.name} (${i.qty_sold} sold, ${currSym}${Math.round(i.total_rev)})`).join(', ') : 'No order sales recorded yet',
       low_stock_alerts_count: lowStock,
-      customer_satisfaction: (feedback.avg_food || 4.8).toFixed(1) + '/5.0'
+      customer_satisfaction: feedback?.count > 0 ? `${Number(feedback.avg_food || 0).toFixed(1)}/5.0 (${feedback.count} reviews)` : 'No reviews yet'
     };
 
     let aiResult = null;
     try {
-      if (geminiService && geminiService.getApiKey()) {
-        const prompt = `Analyze these real live operations metrics for '${auditContext.cafe_name}' (Pure Vegetarian Gourmet Cafe in Punjab, India):
-- Today Sales: ₹${auditContext.today_revenue} across ${auditContext.today_orders} orders (AOV: ₹${auditContext.today_aov})
-- Last 7 Days Sales: ₹${auditContext.week_revenue} across ${auditContext.week_orders} orders
+      if (geminiService && geminiService.getApiKey(cafeId)) {
+        const prompt = `Analyze these real live operations metrics for '${auditContext.cafe_name}':
+- Today Sales: ${currSym}${auditContext.today_revenue} across ${auditContext.today_orders} orders (AOV: ${currSym}${auditContext.today_aov})
+- Last 7 Days Sales: ${currSym}${auditContext.week_revenue} across ${auditContext.week_orders} orders
 - Top Menu Performers: ${auditContext.top_selling_items}
 - Low Stock Critical Alerts: ${auditContext.low_stock_alerts_count} ingredients
 - Customer Satisfaction: ${auditContext.customer_satisfaction}
@@ -1284,8 +1551,9 @@ Provide an Executive Business Audit & Profit Diagnostics report. Output strictly
 STRICT RULE: Do NOT include cartoon emojis. Use professional, inspiring restaurant consultant tone. Output ONLY valid JSON.`;
 
         aiResult = await geminiService.generateJSON({
+          cafeId,
           prompt,
-          systemInstruction: 'You are the Chief Financial Officer and Culinary Director for Townside Cafe. Analyze real cafe numbers and return strict JSON audit report.',
+          systemInstruction: `You are the Chief Financial Officer and Culinary Director for ${cafeName}. Analyze real cafe numbers and return strict JSON audit report.`,
           temperature: 0.3
         });
       }
@@ -1294,30 +1562,30 @@ STRICT RULE: Do NOT include cartoon emojis. Use professional, inspiring restaura
     }
 
     if (!aiResult || !aiResult.health_score) {
-      const score = Math.min(96, Math.max(78, Math.round(85 + (auditContext.today_orders > 0 ? 5 : 0) - (lowStock > 3 ? 5 : 0))));
+      const score = Math.min(96, Math.max(72, Math.round(80 + (auditContext.week_orders > 0 ? 8 : 0) - (lowStock > 3 ? 6 : 0))));
       aiResult = {
         health_score: score,
-        health_status: score >= 90 ? 'Flourishing / High Profit' : 'Solid Performance / Stable Margins',
-        executive_summary: `Townside Cafe is operating with robust customer demand and a healthy Average Order Value of ₹${auditContext.today_aov}. Star categories like Combos and Gourmet Pizzas are delivering over 68% gross margin contribution.`,
+        health_status: score >= 88 ? 'Flourishing / High Profit' : 'Active / Growth Opportunity',
+        executive_summary: `${cafeName} recorded ${auditContext.week_orders} orders totaling ${currSym}${auditContext.week_revenue} over the last 7 days (${currSym}${auditContext.today_aov} today AOV).`,
         financial_diagnostics: [
-          `Average Order Value is strong at ₹${auditContext.today_aov}, indicating customers actively bundle beverages with main course items.`,
-          `Estimated gross food cost is well controlled at 28-32%, leaving a strong 68-72% contribution margin.`,
-          `Recent sales pace shows peak revenue density between 6:30 PM - 9:30 PM with families ordering Super Combos.`
+          auditContext.today_orders > 0
+            ? `Today's Average Order Value stands at ${currSym}${auditContext.today_aov} across ${auditContext.today_orders} order(s).`
+            : `No orders placed yet today; 7-day baseline revenue is ${currSym}${auditContext.week_revenue}.`,
+          `Review active ingredient recipe links to keep food cost within 28-32% of net sales.`
         ],
         menu_engineering: [
-          `Pizzas & Super Combos represent your highest gross margin items. Feature them prominently at the top of the digital menu.`,
-          `Pair Kulhad Chai or Virgin Mojito with Crispy Burgers and Garlic Bread to lift average ticket size by ₹45 - ₹65.`,
-          `Introduce a limited-time festive dessert combo (e.g. Choco Lava + Shake) to capture late-night orders.`
+          `Top performers: ${auditContext.top_selling_items}. Feature high-margin combos near the top of your digital menu.`,
+          `Bundle beverages with main items to lift average ticket size by 15-20%.`
         ],
         inventory_and_leakage_audit: [
-          lowStock > 0 ? `${lowStock} ingredient(s) are at or below minimum threshold. Reorder before evening rush.` : 'Ingredient inventory is healthy with zero stockout risks detected for core menu items.',
-          'Dough and dairy items should be batched twice daily to ensure zero wastage while guaranteeing peak freshness.'
+          lowStock > 0 ? `${lowStock} ingredient(s) are at or below minimum threshold. Reorder before evening rush.` : 'Ingredient inventory is healthy with zero stockout risks detected.',
+          'Track daily wastage and reconcile cash drawer balances at every shift handoff.'
         ],
-        peak_rush_forecast: 'Expect 35% higher footfall and delivery volume between 6:00 PM and 9:30 PM. Ensure 30+ pizza bases and prepped burger patties are ready by 5:30 PM.',
+        peak_rush_forecast: 'Monitor hourly POS ticket volume to align prep batches 30 minutes prior to peak dining windows.',
         action_checklist: [
-          'Verify that the active Festive Theme and announcement banner are broadcasting on the customer menu.',
-          'Review POS cashier drawer reconciliation and ensure all completed tables are closed before shift change.',
-          'Upsell Super Combos during evening hours to maintain AOV above ₹280.'
+          'Verify menu availability and featured combo offers for the current shift.',
+          'Reconcile completed tables and pending payments before closing.',
+          'Configure Gemini API key in Settings -> AI Studio for deep custom forecasting.'
         ]
       };
     }
@@ -1326,7 +1594,7 @@ STRICT RULE: Do NOT include cartoon emojis. Use professional, inspiring restaura
       success: true,
       metrics: auditContext,
       audit: aiResult,
-      source: aiResult?.source || 'gemini_intelligence'
+      source: aiResult?.source || 'operational_heuristics'
     });
   } catch (err) {
     console.error('/api/ai/business-audit error:', err);
@@ -1337,6 +1605,7 @@ STRICT RULE: Do NOT include cartoon emojis. Use professional, inspiring restaura
 // ── Gemini AI Trend Analytics & Rush Forecast ──
 app.get('/api/ai/trend-analytics', async (req, res) => {
   try {
+    const cafeId = req.cafeId || getActiveCafeId('townside');
     const days = [];
     for (let i = 6; i >= 0; i--) {
       const d = db.prepare(`
@@ -1345,11 +1614,11 @@ app.get('/api/ai/trend-analytics', async (req, res) => {
           COUNT(*) as order_count,
           COALESCE(SUM(total), 0) as revenue
         FROM orders 
-        WHERE DATE(created_at) = DATE('now', '-' || ? || ' days')
-      `).get(i, i);
+        WHERE cafe_id = ? AND DATE(created_at) = DATE('now', '-' || ? || ' days') AND status != 'voided'
+      `).get(i, cafeId, i);
 
-      const rev = d && d.revenue > 0 ? Math.round(d.revenue) : Math.round(2800 + Math.sin(i * 1.5) * 1100 + (6 - i) * 220);
-      const cnt = d && d.order_count > 0 ? d.order_count : Math.round(rev / 240);
+      const rev = Math.round(Number(d?.revenue || 0));
+      const cnt = Number(d?.order_count || 0);
       days.push({
         date: d?.date_str || new Date(Date.now() - i * 86400000).toISOString().split('T')[0],
         day_name: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.now() - i * 86400000).getDay()],
@@ -1358,37 +1627,54 @@ app.get('/api/ai/trend-analytics', async (req, res) => {
       });
     }
 
-    const hourly = [
-      { hour: '11:00', orders: 4, label: 'Early Lunch', intensity: 35 },
-      { hour: '12:00', orders: 9, label: 'Lunch Start', intensity: 65 },
-      { hour: '13:00', orders: 14, label: 'Peak Lunch', intensity: 90 },
-      { hour: '14:00', orders: 11, label: 'Post Lunch', intensity: 75 },
-      { hour: '15:00', orders: 5, label: 'Afternoon Slump', intensity: 30 },
-      { hour: '16:00', orders: 7, label: 'Tea & Snacks Start', intensity: 45 },
-      { hour: '17:00', orders: 12, label: 'Chai & Maggi Rush', intensity: 80 },
-      { hour: '18:00', orders: 15, label: 'Evening Gathering', intensity: 92 },
-      { hour: '19:00', orders: 18, label: 'Peak Dinner Rush', intensity: 100 },
-      { hour: '20:00', orders: 16, label: 'Family Dining', intensity: 95 },
-      { hour: '21:00', orders: 10, label: 'Late Bites', intensity: 60 }
-    ];
+    const hourlyRows = db.prepare(`
+      SELECT strftime('%H:00', created_at) as hour, COUNT(*) as orders
+      FROM orders
+      WHERE cafe_id = ? AND created_at >= DATETIME('now', '-30 days') AND status != 'voided'
+      GROUP BY hour
+      ORDER BY hour ASC
+    `).all(cafeId);
+    const maxHrOrders = Math.max(1, ...hourlyRows.map(h => h.orders || 0));
+    const hourly = hourlyRows.map(h => ({
+      hour: h.hour,
+      orders: h.orders,
+      label: h.orders === maxHrOrders ? 'Peak Window' : 'Service Window',
+      intensity: Math.round(((h.orders || 0) / maxHrOrders) * 100)
+    }));
 
-    const categories = [
-      { name: 'Super Combos', pct: 28, rev: Math.round(days.reduce((s, d) => s + d.revenue, 0) * 0.28), color: '#F5C842' },
-      { name: 'Fresh Pizzas', pct: 24, rev: Math.round(days.reduce((s, d) => s + d.revenue, 0) * 0.24), color: '#22c55e' },
-      { name: 'Gourmet Burgers', pct: 18, rev: Math.round(days.reduce((s, d) => s + d.revenue, 0) * 0.18), color: '#38bdf8' },
-      { name: 'Beverages & Shakes', pct: 16, rev: Math.round(days.reduce((s, d) => s + d.revenue, 0) * 0.16), color: '#ec4899' },
-      { name: 'Pasta & Sandwiches', pct: 14, rev: Math.round(days.reduce((s, d) => s + d.revenue, 0) * 0.14), color: '#a855f7' }
-    ];
+    const catRows = db.prepare(`
+      SELECT COALESCE(c.name, 'Uncategorized') as name, COALESCE(SUM(oi.line_total), 0) as rev
+      FROM order_items oi
+      JOIN orders o ON oi.order_id = o.id
+      LEFT JOIN menu_items mi ON oi.menu_item_id = mi.id
+      LEFT JOIN categories c ON mi.category_id = c.id
+      WHERE o.cafe_id = ? AND o.created_at >= DATETIME('now', '-30 days') AND o.status != 'voided'
+      GROUP BY COALESCE(c.name, 'Uncategorized')
+      ORDER BY rev DESC
+      LIMIT 6
+    `).all(cafeId);
+    const totalCatRev = catRows.reduce((s, c) => s + Number(c.rev || 0), 0);
+    const paletteColors = ['#F5C842', '#22c55e', '#38bdf8', '#ec4899', '#a855f7', '#fb923c'];
+    const categories = catRows.map((c, idx) => ({
+      name: c.name,
+      pct: totalCatRev > 0 ? Math.round((Number(c.rev || 0) / totalCatRev) * 100) : 0,
+      rev: Math.round(Number(c.rev || 0)),
+      color: paletteColors[idx % paletteColors.length]
+    }));
 
+    const peakHourRow = hourly.slice().sort((a, b) => b.orders - a.orders)[0];
     res.json({
       success: true,
+      cafe_id: cafeId,
       seven_day_trend: days,
       hourly_rush: hourly,
       category_share: categories,
       trend_insights: {
-        peak_window: '7:00 PM - 8:45 PM',
-        highest_growth_category: 'Super Combos (+34% MoM)',
-        recommendation: 'Pre-portion pizza dough and cheese blend before 6 PM to maintain under-12-min prep times.'
+        peak_window: peakHourRow ? `${peakHourRow.hour} (${peakHourRow.orders} orders)` : 'Insufficient data yet',
+        highest_growth_category: categories[0] ? `${categories[0].name} (${categories[0].pct}% share)` : 'No sales recorded yet',
+        recommendation: categories[0]
+          ? `Prep top-selling ingredients for ${categories[0].name} ahead of peak hours.`
+          : 'Start taking POS or digital menu orders to generate real trend analytics.'
       }
     });
   } catch (err) {
@@ -1398,9 +1684,10 @@ app.get('/api/ai/trend-analytics', async (req, res) => {
 
 // ── Central AI Engine: Generation History ──
 app.get('/api/ai/history', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { module, limit } = req.query;
-  let sql = 'SELECT * FROM ai_generation_history WHERE 1=1';
-  const params = [];
+  let sql = 'SELECT * FROM ai_generation_history WHERE cafe_id = ?';
+  const params = [cafeId];
   if (module && module !== 'all') { sql += ' AND module = ?'; params.push(module); }
   sql += ' ORDER BY created_at DESC LIMIT ?';
   params.push(limit ? Number(limit) : 50);
@@ -1409,11 +1696,47 @@ app.get('/api/ai/history', (req, res) => {
 });
 
 app.get('/api/ai/usage', (req, res) => {
-  const rows = db.prepare('SELECT * FROM ai_usage_log ORDER BY date DESC LIMIT 30').all();
+  const cafeId = req.cafeId || getActiveCafeId('townside');
+  const rows = db.prepare('SELECT * FROM ai_usage_log WHERE cafe_id = ? ORDER BY date DESC LIMIT 30').all(cafeId);
   res.json({ success: true, usage: rows });
 });
 
 // ── Public Theme & Digital Menu Config ──
+// Festival active today for a business (calendar-driven "auto themes").
+// The shared festival calendar lives in festival_schedules; presets are re-labelled with the business's own name.
+function activeFestivalFor(cafeId) {
+  try {
+    const today = kolkataDateStr();
+    const rows = db.prepare(`SELECT fs.*, t.id AS t_id, t.name AS t_name, t.slug AS t_slug, t.config AS t_config, t.cafe_id AS t_cafe
+      FROM festival_schedules fs JOIN themes t ON t.id = fs.theme_id
+      WHERE fs.enabled = 1 AND (fs.cafe_id = ? OR fs.cafe_id = 'townside') ORDER BY fs.priority DESC, fs.festival_date ASC`).all(cafeId);
+    let best = null;
+    for (const r of rows) {
+      let eff = r.festival_date;
+      if (r.recurring) {
+        const d = new Date(r.festival_date + 'T00:00:00Z');
+        const y = new Date(today + 'T00:00:00Z').getUTCFullYear();
+        // exact-year dates in the calendar win; otherwise carry the month/day into this (or next) year
+        if (daysBetween(eff, today) < -r.days_before || daysBetween(eff, today) > r.days_after) {
+          d.setUTCFullYear(y);
+          eff = kolkataDateStr(d);
+          if (daysBetween(eff, today) > r.days_after) { d.setUTCFullYear(y + 1); eff = kolkataDateStr(d); }
+        }
+      }
+      const diff = daysBetween(eff, today);
+      if (diff >= -r.days_before && diff <= r.days_after) {
+        if (!best || r.priority > best.priority) best = { r, diff, eff };
+      }
+    }
+    if (!best) return null;
+    let cfg = {};
+    try { cfg = JSON.parse(best.r.t_config); } catch (_) { }
+    const themed = themeForTenant({ cafe_id: best.r.t_cafe, name: best.r.t_name, config: JSON.stringify(cfg), css: '' }, cafeId);
+    try { cfg = JSON.parse(themed.config); } catch (_) { }
+    return { name: themed.name, festival_date: best.eff, days_from_festival: best.diff, theme_slug: best.r.t_slug, config: cfg };
+  } catch (_) { return null; }
+}
+
 app.get('/api/public/theme', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const s = getCafeSettings(cafeId);
@@ -1430,19 +1753,52 @@ app.get('/api/public/theme', (req, res) => {
   }
   res.json({
     cafe_id: cafeId,
-    cafe_name: s?.cafe_name || 'Townside Cafe',
+    cafe_name: s?.cafe_name || 'Our Cafe',
     cafe_tagline: s?.cafe_tagline || 'Sip · Bite · Vibe',
     cafe_food_type: s?.cafe_food_type || '100% Pure Vegetarian',
     cafe_logo: s?.cafe_logo || '/logo.png',
     cafe_phone: s?.cafe_phone || '',
     cafe_address: s?.cafe_address || '',
     active_theme: s?.active_theme || 'classic',
-    theme_greeting: s?.theme_greeting || `✦ Welcome to ${s?.cafe_name || 'Townside Cafe'}! ✦`,
+    theme_greeting: s?.theme_greeting || `✦ Welcome to ${s?.cafe_name || 'Our Cafe'}! ✦`,
     theme_banner_active: s?.theme_banner_active !== 0 ? 1 : 0,
     theme_banner_text: s?.theme_banner_text || '',
     theme_animation_code: s?.theme_animation_code || '',
-    theme_config: parsedConfig
+    theme_config: parsedConfig,
+    look: {
+      app_style: parsedConfig.app_style || 'classic',
+      theme_mode: parsedConfig.theme_mode === 'manual' ? 'manual' : 'auto',
+      brand_color: (db.prepare('SELECT theme_color FROM cafes WHERE id = ?').get(cafeId) || {}).theme_color || null
+    },
+    festival: (parsedConfig.theme_mode === 'manual') ? null : activeFestivalFor(cafeId)
   });
+});
+
+// Owner chooses the look of the customer menu: style preset, brand colour, and whether festivals switch themes automatically
+app.post('/api/theme/look', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
+  const b = req.body || {};
+  const STYLES = ['classic', 'ocean', 'forest', 'berry', 'rose', 'sunset', 'midnight'];
+  const s = getCafeSettings(cafeId);
+  let cfg = {};
+  try { cfg = s && s.theme_config ? JSON.parse(s.theme_config) : {}; } catch (_) { cfg = {}; }
+  if (b.app_style !== undefined) {
+    if (!STYLES.includes(String(b.app_style))) return res.status(400).json({ error: 'Unknown style' });
+    cfg.app_style = String(b.app_style);
+  }
+  if (b.theme_mode !== undefined) cfg.theme_mode = b.theme_mode === 'manual' ? 'manual' : 'auto';
+  if (b.brand_color !== undefined) {
+    const col = String(b.brand_color || '').trim();
+    if (col && !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(col)) return res.status(400).json({ error: 'Brand colour must be a hex colour like #f97316' });
+    db.prepare('UPDATE cafes SET theme_color = ? WHERE id = ?').run(col || '#10b981', cafeId);
+  }
+  const patch = { theme_config: JSON.stringify(cfg) };
+  // 'Back to automatic': drop a hand-applied / AI theme so the style preset or the live festival calendar decides again
+  if (b.reset_theme) patch.active_theme = 'classic';
+  updateCafeSettings(cafeId, patch);
+  auditLog(req.authUser?.id, req.authUser?.name || 'Owner', 'THEME_LOOK', 'theme', null, null, { app_style: cfg.app_style, theme_mode: cfg.theme_mode, brand_color: b.brand_color }, 'Menu look updated', 'Theme');
+  try { broadcast('theme_updated', { cafe_id: cafeId }, cafeId); } catch (_) { }
+  res.json({ success: true, look: { app_style: cfg.app_style || 'classic', theme_mode: cfg.theme_mode === 'manual' ? 'manual' : 'auto' } });
 });
 
 app.post('/api/theme/apply-animation', (req, res) => {
@@ -1811,7 +2167,7 @@ app.get('/api/settings/ai-theme', (req, res) => {
   }
   res.json({
     active_theme: s?.active_theme || 'classic',
-    theme_greeting: s?.theme_greeting || `✦ Welcome to ${s?.cafe_name || 'Townside Cafe'} — Sip · Bite · Vibe ✦`,
+    theme_greeting: s?.theme_greeting || `✦ Welcome to ${s?.cafe_name || 'Our Cafe'} — Sip · Bite · Vibe ✦`,
     theme_banner_active: s?.theme_banner_active ? 1 : 0,
     theme_banner_text: s?.theme_banner_text || '',
     theme_config: parsedConfig,
@@ -1907,7 +2263,7 @@ app.post('/api/ai/assistant', async (req, res) => {
     let aiMode = 'smart_engine';
     let generatedTheme = null;
 
-    const themeSystemInstruction = `You are an Elite Luxury Visual Art Director & Theme Stylist for Townside Cafe (100% Pure Vegetarian Cafe).
+    const themeSystemInstruction = `You are an Elite Luxury Visual Art Director & Theme Stylist for ${tenantBrandName()}.
 The owner wants a complete visual festival/marketing theme for their customer digital menu based on: "${prompt}".
 CRITICAL AESTHETIC RULES:
 1. STRICTLY NO cheap WhatsApp or desi emoji characters (like 🪔, 🎉, etc.) in titles or badges.
@@ -1968,7 +2324,7 @@ CRITICAL AESTHETIC RULES:
   const menuSample = menuRows.slice(0, 40).map(m => `ID:${m.id} | "${m.name}" | MRP:₹${m.price} | Cost:₹${m.cost}`).join('\n');
   const customNotes = settings?.ai_custom_system_prompt ? `\nOwner Instructions: ${settings.ai_custom_system_prompt}` : '';
 
-  const offerSystemInstruction = `You are the AI Chef & Profit Engineer for Townside Cafe (100% Pure Vegetarian).
+  const offerSystemInstruction = `You are the AI Chef & Profit Engineer for ${tenantBrandName()}.
 The owner is asking you to create or optimize a combo deal, festival offer, or marketing promotion.
 User Prompt: "${prompt}"
 Active Festival Theme: "${currentTheme}"${customNotes}
@@ -2762,13 +3118,15 @@ app.post('/api/whatsapp/bill-link', (req, res) => {
   const total = Number(order.total).toFixed(2);
   const paymentStatus = (order.payment_status || 'paid').toUpperCase() + ' ✅';
 
-  let msg = `🧾 *${settings.cafe_name || 'Townside Cafe'} — Bill Receipt ${orderNo}*\n`;
+  let msg = `🧾 *${settings.cafe_name || 'Our Cafe'} — Bill Receipt ${orderNo}*\n`;
   msg += `👤 Customer: ${order.customer_name || 'Valued Guest'}\n`;
   msg += `🍽️ Order: ${orderType} ${tableInfo}\n`;
   msg += `💰 *Grand Total: ₹${total}* (${paymentStatus})\n`;
   msg += `────────────────────\n`;
   msg += `📄 *View & Print Official Thermal Bill Slip:*\n`;
-  msg += `${req.protocol}://${req.get('host')}/slip/bill/${order.order_number || order.id}\n`;
+  const billSlipIdent = order.order_number || order.id;
+  const billSlipTok = security.makeTrackingToken(db, 'slip', billSlipIdent, cafeId);
+  msg += `${req.protocol}://${req.get('host')}/slip/bill/${billSlipIdent}?t=${encodeURIComponent(billSlipTok)}\n`;
   msg += `────────────────────\n`;
   msg += `✨ *Thank you for dining with Townside Cafe!* Visit again soon! 💖`;
   if (custom_note || settings.receipt_footer) {
@@ -2790,7 +3148,7 @@ app.post('/api/whatsapp/birthday-link', (req, res) => {
   const cafeId = getActiveCafeId('townside');
   const { customer_name, phone, treat_name } = req.body;
   const settings = getCafeSettings(cafeId);
-  const cafeName = settings.cafe_name || 'Townside Cafe';
+  const cafeName = settings.cafe_name || 'Our Cafe';
   const menuUrl = settings.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
 
   const cleanPhone = (phone || '').replace(/[^0-9]/g, '');
@@ -2829,7 +3187,7 @@ app.get('/api/settings/layout-customizer', (req, res) => {
     font_config: (() => { try { return JSON.parse(s?.font_config || '{}'); } catch (e) { return {}; } })(),
     show_testimonials: s?.show_testimonials !== 0,
     show_birthdays: s?.show_birthdays !== 0,
-    theme_greeting: s?.theme_greeting || `✦ Welcome to ${s?.cafe_name || 'Townside Cafe'} ✦`,
+    theme_greeting: s?.theme_greeting || `✦ Welcome to ${s?.cafe_name || 'Our Cafe'} ✦`,
     theme_banner_active: s?.theme_banner_active !== 0,
     theme_banner_text: s?.theme_banner_text || ''
   });
@@ -2938,12 +3296,12 @@ app.get('/api/attributes', (req, res) => {
 });
 
 app.post('/api/attributes', (req, res) => {
-  const cafeId = getActiveCafeId('townside');
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { id, name, code, field_type, category_ids, is_required, sort_order, options, actor_name, actor_id } = req.body;
   if (!name || !name.trim()) return res.status(400).json({ error: 'Attribute name is required' });
   let safeCode = (code || name.toLowerCase().replace(/[^a-z0-9]+/g, '_')).trim();
   if (!id) {
-    const existing = db.prepare('SELECT id FROM menu_attributes WHERE code = ?').get(safeCode);
+    const existing = db.prepare('SELECT id FROM menu_attributes WHERE code = ? AND cafe_id = ?').get(safeCode, cafeId);
     if (existing) safeCode = `${safeCode}_${cafeId}_${Date.now().toString(36)}`;
   }
 
@@ -2974,12 +3332,12 @@ app.post('/api/attributes', (req, res) => {
   // Insert child options
   if (Array.isArray(options) && options.length > 0) {
     const insertOpt = db.prepare(`
-      INSERT INTO menu_attribute_options (attribute_id, label, price_delta, is_default, sort_order)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO menu_attribute_options (cafe_id, attribute_id, label, price_delta, is_default, sort_order)
+      VALUES (?, ?, ?, ?, ?, ?)
     `);
     options.forEach((opt, idx) => {
       if (opt.label && opt.label.trim()) {
-        insertOpt.run(attrId, opt.label.trim(), Number(opt.price_delta) || 0, opt.is_default ? 1 : 0, opt.sort_order || (idx + 1));
+        insertOpt.run(cafeId, attrId, opt.label.trim(), Number(opt.price_delta) || 0, opt.is_default ? 1 : 0, opt.sort_order || (idx + 1));
       }
     });
   }
@@ -3056,7 +3414,7 @@ app.post('/api/menu', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { category_id, name, description, price, cost, prep_time, veg, available, image, featured, sort_order, kitchen_display, actor_id, actor_name } = req.body;
   const info = db.prepare('INSERT INTO menu_items (cafe_id, category_id, name, description, price, cost, prep_time, veg, available, image, featured, sort_order, kitchen_display) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(cafeId, category_id, name, description, price, cost, prep_time || 10, veg ? 1 : 0, available ? 1 : 0, image, featured ? 1 : 0, sort_order || 0, kitchen_display ? 1 : 0);
+    .run(cafeId, category_id, name, description, price, cost, prep_time || 10, veg ? 1 : 0, (available === undefined || available === null) ? 1 : (available ? 1 : 0), image, featured ? 1 : 0, sort_order || 0, kitchen_display ? 1 : 0);
   auditLog(actor_id, actor_name, 'create_menu_item', 'menu_item', info.lastInsertRowid, null, req.body, `Created menu dish "${name}" @ ₹${price}`, name);
   broadcast('menu_created', { cafe_id: cafeId, id: info.lastInsertRowid, name });
   res.json({ id: info.lastInsertRowid, cafe_id: cafeId });
@@ -3531,14 +3889,27 @@ app.delete('/api/tables/:id', (req, res) => {
 // ── Table Reservations ──
 app.get('/api/reservations', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
-  const { phone, customer_id, status, date } = req.query || {};
+  const { phone, customer_id, status, date, id: resvId, track } = req.query || {};
   let sql = `SELECT r.*, t.table_number FROM reservations r LEFT JOIN tables t ON r.table_id = t.id WHERE r.cafe_id = ?`;
   const params = [cafeId];
-  if (phone) {
-    const clean = String(phone).replace(/\D/g, '').slice(-10);
-    sql += ' AND r.phone = ?'; params.push(clean);
+  if (!req.authUser) {
+    if (req.customer) {
+      const custPhone = String(req.customer.phone || '').replace(/\D/g, '').slice(-10);
+      sql += ' AND (r.customer_id = ? OR r.phone = ?)';
+      params.push(req.customer.id, custPhone);
+    } else if (resvId && track && security.verifyTrackingToken(db, 'reservation', resvId, cafeId, track)) {
+      sql += ' AND r.id = ?';
+      params.push(Number(resvId));
+    } else {
+      return res.status(401).json({ success: false, error: 'Authentication required' });
+    }
+  } else {
+    if (phone) {
+      const clean = String(phone).replace(/\D/g, '').slice(-10);
+      sql += ' AND r.phone = ?'; params.push(clean);
+    }
+    if (customer_id) { sql += ' AND r.customer_id = ?'; params.push(customer_id); }
   }
-  if (customer_id) { sql += ' AND r.customer_id = ?'; params.push(customer_id); }
   if (status) { sql += ' AND r.status = ?'; params.push(String(status)); }
   if (date) { sql += ' AND r.reservation_date = ?'; params.push(String(date)); }
   sql += ' ORDER BY r.reservation_date ASC, r.reservation_time ASC, r.id DESC';
@@ -3558,15 +3929,16 @@ app.post('/api/reservations', (req, res) => {
   const cleanPhone = String(b.phone || '').replace(/\D/g, '').slice(-10);
   if (b.phone && cleanPhone.length !== 10) return res.status(400).json({ success: false, error: 'Enter a valid 10-digit mobile number' });
   const guests = Math.max(1, Math.min(20, Number(b.guests) || 2));
-  const customerId = b.customer_id ? Number(b.customer_id) : null;
+  const customerId = req.customer ? req.customer.id : (b.customer_id ? Number(b.customer_id) : null);
   try {
     const info = db.prepare(`INSERT INTO reservations (cafe_id, customer_id, name, phone, guests, reservation_date, reservation_time, seating_preference, notes, status)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`)
       .run(cafeId, customerId, name, cleanPhone || null, guests, reservationDate, reservationTime, String(b.seating_preference || 'any'), b.notes ? String(b.notes).trim() : null);
     const row = db.prepare(`SELECT r.*, t.table_number FROM reservations r LEFT JOIN tables t ON r.table_id = t.id WHERE r.id = ? AND r.cafe_id = ?`).get(info.lastInsertRowid, cafeId);
-    broadcast('reservation_created', { cafe_id: cafeId, id: row.id, name: row.name, phone: row.phone, date: row.reservation_date, time: row.reservation_time, guests: row.guests });
+    const tracking_token = security.makeTrackingToken(db, 'reservation', row.id, cafeId);
+    broadcast('reservation_created', { cafe_id: cafeId, id: row.id, name: row.name, date: row.reservation_date, time: row.reservation_time, guests: row.guests });
     auditLog(customerId, name, 'CREATE', 'reservation', row.id, null, b, `Table reservation for ${guests} guests on ${reservationDate} ${reservationTime}`);
-    res.json({ success: true, reservation: row, message: 'Reservation request received. We will confirm shortly.' });
+    res.json({ success: true, reservation: row, tracking_token, message: 'Reservation request received. We will confirm shortly.' });
   } catch (e) {
     res.status(500).json({ success: false, error: e.message });
   }
@@ -3613,7 +3985,7 @@ app.delete('/api/reservations/:id', (req, res) => {
 
 // ── POS: Validate Cart ──
 app.post('/api/pos/validate-cart', (req, res) => {
-  const cafeId = getActiveCafeId('townside');
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { items, discount, tax_rate_override } = req.body;
   if (!items || !Array.isArray(items) || items.length === 0) {
     return res.status(400).json({ error: 'Cart is empty' });
@@ -3745,43 +4117,72 @@ app.get('/api/orders/:id', (req, res) => {
   res.json(order);
 });
 
-function prepareOrderItemsAndTotals(body, cafeId) {
+function prepareOrderItemsAndTotals(body, cafeId, isStaffAuthorized = false) {
   const activeCafe = cafeId || getActiveCafeId('townside');
-  const { items, subtotal, tax, discount, total, amount_paid } = body;
+  const { items, tax, discount, total, amount_paid } = body;
   const settings = getCafeSettings(activeCafe);
-  const defaultTaxRate = settings ? (settings.tax_rate || 0) : 0;
-  const taxRate = (body.tax_rate !== undefined && body.tax_rate !== null)
-    ? Number(body.tax_rate)
-    : (tax !== undefined && Number(tax) === 0 ? 0 : defaultTaxRate);
+  const defaultTaxRate = settings ? (Number(settings.tax_rate) || 0) : 0;
+  const taxRate = isStaffAuthorized
+    ? ((body.tax_rate !== undefined && body.tax_rate !== null)
+      ? Math.max(0, Number(body.tax_rate))
+      : (tax !== undefined && Number(tax) === 0 ? 0 : defaultTaxRate))
+    : defaultTaxRate;
 
   const orderItems = [];
   let calculatedSubtotal = 0;
 
   for (const it of items) {
-    const isSpecialOrCustom = it.is_custom || it.is_bonus || it.is_combo || (it.menu_item_id && it.menu_item_id >= 900000);
-    const menuItem = (it.menu_item_id && it.menu_item_id < 900000)
-      ? db.prepare('SELECT * FROM menu_items WHERE id = ? AND cafe_id = ?').get(it.menu_item_id, activeCafe)
+    const rawId = Number(it.menu_item_id || 0);
+    const menuItem = (rawId > 0 && !it.is_combo && !it.offer_id)
+      ? db.prepare('SELECT * FROM menu_items WHERE id = ? AND cafe_id = ?').get(rawId, activeCafe)
       : null;
+    const isHighIdCombo = !menuItem && rawId >= 900000;
+    const isSpecialOrCustom = isStaffAuthorized && (it.is_custom || it.is_bonus || it.is_combo || isHighIdCombo);
 
-    if (!menuItem && !isSpecialOrCustom) {
-      const err = new Error(`Item ${it.name || it.menu_item_id} is unavailable`);
+    let comboOffer = null;
+    if (!menuItem && (isHighIdCombo || it.offer_id || it.is_combo)) {
+      const offerLookupId = it.offer_id || (rawId >= 900000 ? (rawId - 900000) : rawId);
+      comboOffer = db.prepare('SELECT * FROM combo_offers WHERE id = ? AND cafe_id = ? AND is_active = 1').get(offerLookupId, activeCafe);
+    }
+
+    if (!menuItem && !comboOffer && !isSpecialOrCustom) {
+      const err = new Error(`Item ${it.name || it.menu_item_id || 'unknown'} is unavailable`);
       err.statusCode = 400;
       throw err;
     }
 
+    const custList = Array.isArray(it.customizations) ? it.customizations : [];
+    const safeCustList = custList.map(cust => ({
+      customization_type: cust.customization_type || 'addon',
+      name: String(cust.name || cust.label || 'Addon').slice(0, 120),
+      price_adjustment: isStaffAuthorized
+        ? (Number(cust.price_adjustment) || 0)
+        : Math.max(0, Number(cust.price_adjustment) || 0)
+    }));
+    const addonTotal = safeCustList.reduce((s, c) => s + (Number(c.price_adjustment) || 0), 0);
+
     let unitPrice = 0;
-    if (it.unit_price !== undefined && it.unit_price !== null) {
-      unitPrice = Math.max(0, Number(it.unit_price));
-    } else if (menuItem) {
-      unitPrice = Number(menuItem.price);
+    if (isStaffAuthorized) {
+      if (it.unit_price !== undefined && it.unit_price !== null) {
+        unitPrice = Math.max(0, Number(it.unit_price));
+      } else if (menuItem) {
+        unitPrice = Math.max(0, Number(menuItem.price) + addonTotal);
+      } else if (comboOffer) {
+        unitPrice = Math.max(0, Number(comboOffer.offer_price) + addonTotal);
+      }
+    } else {
+      const basePrice = menuItem ? Number(menuItem.price) : Number(comboOffer.offer_price || 0);
+      unitPrice = Math.max(0, Math.round((basePrice + addonTotal) * 100) / 100);
     }
 
-    const qty = Math.max(1, Number(it.qty) || 1);
+    const qty = Math.max(1, Math.min(200, Math.floor(Number(it.qty) || 1)));
     const lineTotal = Math.round(unitPrice * qty * 100) / 100;
     calculatedSubtotal += lineTotal;
 
-    const resolvedId = menuItem ? menuItem.id : 999999;
-    const resolvedName = it.name || (menuItem ? menuItem.name : 'Special Item');
+    const resolvedId = menuItem ? menuItem.id : (comboOffer ? (900000 + comboOffer.id) : 999999);
+    const resolvedName = isStaffAuthorized
+      ? (it.name || (menuItem ? menuItem.name : (comboOffer ? comboOffer.name : 'Special Item')))
+      : (menuItem ? menuItem.name : comboOffer.name);
 
     orderItems.push({
       menu_item_id: resolvedId,
@@ -3790,26 +4191,43 @@ function prepareOrderItemsAndTotals(body, cafeId) {
       unit_price: unitPrice,
       line_total: lineTotal,
       prep_time: menuItem ? (menuItem.prep_time || 10) : 10,
-      notes: it.notes || null,
+      notes: it.notes ? String(it.notes).slice(0, 500) : null,
       sub_items: Array.isArray(it.sub_items) ? it.sub_items : null,
-      customizations: it.customizations || []
+      customizations: safeCustList
     });
   }
 
-  const finalDiscount = Number(discount) || 0;
+  let finalDiscount = 0;
+  if (isStaffAuthorized) {
+    finalDiscount = Math.max(0, Math.min(calculatedSubtotal, Number(discount) || 0));
+  } else {
+    const rawCode = String(body.promo_code || body.coupon_code || '').trim().toUpperCase();
+    if (rawCode) {
+      const dbOffer = db.prepare('SELECT * FROM combo_offers WHERE UPPER(code) = ? AND cafe_id = ? AND is_active = 1').get(rawCode, activeCafe);
+      const builtinPctMap = { TEGA10: 10, TOWNSIDE10: 10, WELCOME15: 15, FREEDEL: 0 };
+      if (dbOffer && Number(dbOffer.offer_price) > 0 && Number(dbOffer.offer_price) <= 50) {
+        finalDiscount = Math.round(calculatedSubtotal * (Number(dbOffer.offer_price) / 100) * 100) / 100;
+      } else if (builtinPctMap[rawCode] !== undefined) {
+        finalDiscount = Math.round(calculatedSubtotal * (builtinPctMap[rawCode] / 100) * 100) / 100;
+      }
+      finalDiscount = Math.min(calculatedSubtotal, finalDiscount);
+    }
+  }
+
   const taxable = Math.max(0, calculatedSubtotal - finalDiscount);
-  const finalTax = (tax !== undefined && tax !== null)
-    ? Number(tax)
+  const finalTax = (isStaffAuthorized && tax !== undefined && tax !== null)
+    ? Math.max(0, Number(tax))
     : Math.round((taxable * (taxRate / 100)) * 100) / 100;
   const parcelCharge = Math.max(0, Number(body.parcel_charge || body.packaging_fee || 0));
   const deliveryCharge = Math.max(0, Number(body.delivery_charge || body.delivery_fee || 0));
   const dipCharge = Math.max(0, Number(body.extra_dip_charge || body.dip_charge || 0));
-  const finalTotal = (total !== undefined && Number(total) > 0)
+  const computedTotal = Math.round((taxable + finalTax + parcelCharge + deliveryCharge + dipCharge) * 100) / 100;
+  const finalTotal = (isStaffAuthorized && total !== undefined && Number(total) > 0)
     ? Math.round(Number(total) * 100) / 100
-    : Math.round((taxable + finalTax + parcelCharge + deliveryCharge + dipCharge) * 100) / 100;
-  const amountPaid = Number(amount_paid) || 0;
+    : computedTotal;
+  const amountPaid = isStaffAuthorized ? Math.max(0, Number(amount_paid) || 0) : 0;
   const paymentStatus = amountPaid >= finalTotal ? 'paid' : (amountPaid > 0 ? 'partial' : 'unpaid');
-  const amountDue = Math.max(0, finalTotal - amountPaid);
+  const amountDue = Math.max(0, Math.round((finalTotal - amountPaid) * 100) / 100);
 
   return {
     orderItems,
@@ -3825,15 +4243,17 @@ function prepareOrderItemsAndTotals(body, cafeId) {
 
 function insertOrderItemsAndDeductStock(orderId, orderNumber, items, initialItemStatus, cafeId) {
   const activeCafe = cafeId || getActiveCafeId('townside');
-  const insertItem = db.prepare('INSERT INTO order_items (order_id, menu_item_id, name, qty, unit_price, line_total, kitchen_status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
-  const insertCust = db.prepare('INSERT INTO order_item_customizations (order_item_id, customization_type, name, price_adjustment) VALUES (?, ?, ?, ?)');
+  const insertItem = db.prepare('INSERT INTO order_items (cafe_id, order_id, menu_item_id, name, qty, unit_price, line_total, kitchen_status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+  const insertCust = db.prepare('INSERT INTO order_item_customizations (cafe_id, order_item_id, customization_type, name, price_adjustment) VALUES (?, ?, ?, ?, ?)');
 
   for (const it of items) {
-    const itemInfo = insertItem.run(orderId, it.menu_item_id, it.name, it.qty, it.unit_price, it.line_total, initialItemStatus, it.notes || null);
+    const itemInfo = insertItem.run(activeCafe, orderId, it.menu_item_id, it.name, it.qty, it.unit_price, it.line_total, initialItemStatus, it.notes || null);
     for (const cust of (it.customizations || [])) {
-      insertCust.run(itemInfo.lastInsertRowid, cust.customization_type || 'addon', cust.name, cust.price_adjustment || 0);
+      insertCust.run(activeCafe, itemInfo.lastInsertRowid, cust.customization_type || 'addon', cust.name, cust.price_adjustment || 0);
     }
-    const recipe = (it.menu_item_id && it.menu_item_id < 900000) ? db.prepare('SELECT * FROM recipes WHERE menu_item_id = ?').get(it.menu_item_id) : null;
+    const recipe = (it.menu_item_id && !it.is_combo)
+      ? db.prepare('SELECT * FROM recipes WHERE menu_item_id = ? AND cafe_id = ?').get(it.menu_item_id, activeCafe)
+      : null;
     if (recipe) {
       const ingredients = db.prepare('SELECT * FROM recipe_ingredients WHERE recipe_id = ?').all(recipe.id);
       for (const ing of ingredients) {
@@ -3847,7 +4267,24 @@ function insertOrderItemsAndDeductStock(orderId, orderNumber, items, initialItem
       }
     }
   }
+  try {
+    db.prepare('UPDATE orders SET stock_deducted = 1 WHERE id = ? AND cafe_id = ?').run(orderId, activeCafe);
+  } catch (_) {}
 }
+
+setupSaasRoutes(app, {
+  db,
+  getActiveCafeId,
+  getCafeSettings,
+  updateCafeSettings,
+  provisionNewCafeData,
+  waGateway,
+  broadcast,
+  auditLog,
+  prepareOrderItemsAndTotals,
+  insertOrderItemsAndDeductStock,
+  generateOrderNumber
+});
 
 const dispatchedCustomerSlipOrders = new Set();
 
@@ -3863,14 +4300,16 @@ async function dispatchPostPaymentCustomerNotifications(orderId) {
     if (dispatchedCustomerSlipOrders.has(order.id)) return false;
 
     const settings = getCafeSettings(cafeId);
-    const cafeN = settings.cafe_name || 'Townside Cafe';
+    const cafeN = settings.cafe_name || 'Our Cafe';
     const items = enrichOrderItems(order.id);
     const custName = order.customer_name || 'Valued Guest';
     const finalTotal = Number(order.total || 0);
+    const slipIdent = order.order_number || order.id;
+    const slipTok = security.makeTrackingToken(db, 'slip', slipIdent, cafeId);
     const slipBase = 'https://townsidecafe.in';
     const slipUrl = cafeId === 'townside'
-      ? `${slipBase}/slip/bill/${order.order_number || order.id}`
-      : `${slipBase}/slip/bill/${order.order_number || order.id}?cafe=${encodeURIComponent(cafeId)}`;
+      ? `${slipBase}/slip/bill/${slipIdent}?t=${encodeURIComponent(slipTok)}`
+      : `${slipBase}/slip/bill/${slipIdent}?cafe=${encodeURIComponent(cafeId)}&t=${encodeURIComponent(slipTok)}`;
 
     dispatchedCustomerSlipOrders.add(order.id);
     setTimeout(() => dispatchedCustomerSlipOrders.delete(order.id), 10 * 60 * 1000);
@@ -3958,9 +4397,10 @@ app.post('/api/orders', (req, res) => {
     return res.status(400).json({ error: 'Cart is empty' });
   }
 
+  const isStaffAuthorized = !!(req.authUser && security.hasPermission(req.authUser.role, 'pos', req.authUser.is_super_admin));
   let computed;
   try {
-    computed = prepareOrderItemsAndTotals(req.body, cafeId);
+    computed = prepareOrderItemsAndTotals(req.body, cafeId, isStaffAuthorized);
   } catch (prepErr) {
     return res.status(prepErr.statusCode || 400).json({ error: prepErr.message });
   }
@@ -4023,8 +4463,10 @@ app.post('/api/orders', (req, res) => {
   try {
     const staff = staff_id ? db.prepare('SELECT name FROM staff WHERE id = ? AND cafe_id = ?').get(staff_id, cafeId) : null;
     const result = insertOrder({ orderNumber, type, table_id, customer_name, customer_phone, customer_id, subtotal: calculatedSubtotal, tax: finalTax, discount: finalDiscount, total: finalTotal, paymentStatus, payment_method, payment_details, amountPaid, amountDue, estimated_prep_time, staff_id, staff_name: staff ? staff.name : null, items: orderItems, notes, scheduled_for });
+    const tracking_token = security.makeTrackingToken(db, 'order', result.orderId, cafeId);
+    const slip_token = security.makeTrackingToken(db, 'slip', result.orderNumber || result.orderId, cafeId);
     broadcast('order_created', { cafe_id: cafeId, id: result.orderId, order_number: result.orderNumber, type, total: finalTotal, table_id, scheduled_for, payment_status: paymentStatus, is_paid: paymentStatus === 'paid' });
-    res.json({ id: result.orderId, cafe_id: cafeId, order_number: result.orderNumber, subtotal: calculatedSubtotal, tax: finalTax, discount: finalDiscount, total: finalTotal, scheduled_for });
+    res.json({ id: result.orderId, cafe_id: cafeId, order_number: result.orderNumber, subtotal: calculatedSubtotal, tax: finalTax, discount: finalDiscount, total: finalTotal, scheduled_for, tracking_token, slip_token });
 
     // Asynchronous Auto WhatsApp Dispatch using THIS CAFE's Ops WhatsApp Gateway
     (async () => {
@@ -4100,6 +4542,17 @@ app.put('/api/orders/:id', (req, res) => {
   const order = db.prepare('SELECT * FROM orders WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
   if (!order) return res.status(404).json({ error: 'Order not found' });
 
+  const isRider = !!(req.authUser && String(req.authUser.role || '').toLowerCase() === 'rider' && !req.authUser.is_super_admin);
+  if (isRider) {
+    if ((Array.isArray(items) && items.length > 0) || kitchen_status !== undefined || table_id !== undefined || customer_name !== undefined || customer_phone !== undefined || customer_id !== undefined || payment_method !== undefined || amount_paid !== undefined || estimated_prep_time !== undefined || scheduled_for !== undefined) {
+      return res.status(403).json({ error: 'Riders may only update delivery status and delivery notes' });
+    }
+    const allowedRiderStatuses = new Set(['active', 'out_for_delivery', 'delivered', 'completed']);
+    if (status !== undefined && !allowedRiderStatuses.has(String(status).toLowerCase())) {
+      return res.status(403).json({ error: 'Riders cannot void, cancel, or set disallowed order status' });
+    }
+  }
+
   // Full order item/totals/payment sync when POS submits an updated cart or settlement on an existing order
   if (Array.isArray(items) && items.length > 0) {
     if (order.status === 'voided') {
@@ -4108,7 +4561,7 @@ app.put('/api/orders/:id', (req, res) => {
 
     let computed;
     try {
-      computed = prepareOrderItemsAndTotals(req.body, cafeId);
+      computed = prepareOrderItemsAndTotals(req.body, cafeId, true);
     } catch (prepErr) {
       return res.status(prepErr.statusCode || 400).json({ error: prepErr.message });
     }
@@ -4127,7 +4580,7 @@ app.put('/api/orders/:id', (req, res) => {
     try {
       const updateOrderTx = db.transaction(() => {
         // Restore net deducted stock from prior items cleanly before replacing items
-        const priorMovements = db.prepare('SELECT inventory_item_id, type, quantity FROM stock_movements WHERE reference_id = ?').all(orderId);
+        const priorMovements = db.prepare('SELECT inventory_item_id, type, quantity FROM stock_movements WHERE reference_id = ? AND cafe_id = ?').all(orderId, cafeId);
         const netByInv = new Map();
         for (const m of priorMovements) {
           const cur = netByInv.get(m.inventory_item_id) || 0;
@@ -4138,9 +4591,9 @@ app.put('/api/orders/:id', (req, res) => {
             db.prepare('UPDATE inventory_items SET current_stock = current_stock + ? WHERE id = ? AND cafe_id = ?').run(netQty, invId, cafeId);
           }
         }
-        db.prepare('DELETE FROM stock_movements WHERE reference_id = ?').run(orderId);
-        db.prepare('DELETE FROM order_item_customizations WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = ?)').run(orderId);
-        db.prepare('DELETE FROM order_items WHERE order_id = ?').run(orderId);
+        db.prepare('DELETE FROM stock_movements WHERE reference_id = ? AND cafe_id = ?').run(orderId, cafeId);
+        db.prepare('DELETE FROM order_item_customizations WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = ? AND cafe_id = ?)').run(orderId, cafeId);
+        db.prepare('DELETE FROM order_items WHERE order_id = ? AND cafe_id = ?').run(orderId, cafeId);
 
         const nextType = req.body.type || order.type;
         const nextTableId = table_id !== undefined ? (table_id || null) : order.table_id;
@@ -4165,9 +4618,9 @@ app.put('/api/orders/:id', (req, res) => {
           customizations: it.customizations || []
         }));
         const readyAt = nextSched || new Date(Date.now() + (nextEstPrep * 60000)).toISOString();
-        const existingTicket = db.prepare('SELECT id FROM kitchen_tickets WHERE order_id = ?').get(orderId);
+        const existingTicket = db.prepare('SELECT id FROM kitchen_tickets WHERE order_id = ? AND cafe_id = ?').get(orderId, cafeId);
         if (existingTicket) {
-          db.prepare('UPDATE kitchen_tickets SET items = ?, estimated_ready_at = ? WHERE order_id = ?').run(JSON.stringify(ticketItems), readyAt, orderId);
+          db.prepare('UPDATE kitchen_tickets SET items = ?, estimated_ready_at = ? WHERE order_id = ? AND cafe_id = ?').run(JSON.stringify(ticketItems), readyAt, orderId, cafeId);
         } else {
           db.prepare('INSERT INTO kitchen_tickets (cafe_id, order_id, ticket_number, items, priority, estimated_ready_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
             .run(cafeId, orderId, `#${order.order_number}`, JSON.stringify(ticketItems), 'normal', readyAt, finalKitchenStatus);
@@ -4271,15 +4724,23 @@ app.post('/api/orders/:id/cancel', (req, res) => {
 
 // ── Order Items ──
 app.get('/api/orders/:id/items', (req, res) => {
-  res.json(enrichOrderItems(req.params.id));
+  const cafeId = req.cafeId || getActiveCafeId('townside');
+  const order = db.prepare('SELECT id FROM orders WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
+  if (!order) return res.status(404).json({ error: 'Order not found' });
+  res.json(enrichOrderItems(order.id));
 });
 
 app.put('/api/order-items/:id/kitchen', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { kitchen_status } = req.body;
-  db.prepare('UPDATE order_items SET kitchen_status = ? WHERE id = ?').run(kitchen_status, req.params.id);
-  const item = db.prepare('SELECT * FROM order_items WHERE id = ?').get(req.params.id);
-  broadcast('kitchen_item_updated', { cafe_id: cafeId, id: req.params.id, order_id: item.order_id, kitchen_status });
+  const item = db.prepare(`
+    SELECT oi.* FROM order_items oi
+    JOIN orders o ON oi.order_id = o.id
+    WHERE oi.id = ? AND o.cafe_id = ?
+  `).get(req.params.id, cafeId);
+  if (!item) return res.status(404).json({ error: 'Order item not found' });
+  db.prepare('UPDATE order_items SET kitchen_status = ? WHERE id = ?').run(kitchen_status, item.id);
+  broadcast('kitchen_item_updated', { cafe_id: cafeId, id: item.id, order_id: item.order_id, kitchen_status });
   res.json({ success: true });
 });
 
@@ -4288,11 +4749,13 @@ app.post('/api/orders/:id/start-prep', (req, res) => {
   try {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const id = req.params.id;
+    const order = db.prepare('SELECT id FROM orders WHERE id = ? AND cafe_id = ?').get(id, cafeId);
+    if (!order) return res.status(404).json({ error: 'Order not found' });
     const nowIso = new Date().toISOString();
     db.prepare("UPDATE orders SET kitchen_status = 'preparing', prep_started_at = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?").run(nowIso, id, cafeId);
     db.prepare("UPDATE order_items SET kitchen_status = 'preparing' WHERE order_id = ? AND kitchen_status IN ('pending', 'scheduled')").run(id);
-    db.prepare("UPDATE kitchen_tickets SET status = 'preparing', started_cooking_at = ? WHERE order_id = ?").run(nowIso, id);
-    db.prepare("UPDATE timers SET status = 'running', started_at = ? WHERE order_id = ? AND type = 'prep'").run(nowIso, id);
+    db.prepare("UPDATE kitchen_tickets SET status = 'preparing', started_cooking_at = ? WHERE order_id = ? AND cafe_id = ?").run(nowIso, id, cafeId);
+    db.prepare("UPDATE timers SET status = 'running', started_at = ? WHERE order_id = ? AND cafe_id = ? AND type = 'prep'").run(nowIso, id, cafeId);
     broadcast('order_updated', { cafe_id: cafeId, id: Number(id), kitchen_status: 'preparing', prep_started_at: nowIso });
     broadcast('kitchen_prep_started', { cafe_id: cafeId, id: Number(id), prep_started_at: nowIso });
     broadcast('kitchen_ticket_updated', { cafe_id: cafeId, order_id: Number(id), status: 'preparing' });
@@ -4497,7 +4960,7 @@ app.post('/api/customers', (req, res) => {
           if (waGateway && waGateway.isCafeOpsConnected(cafeId)) {
             const s = getCafeSettings(cafeId);
             if (s.whatsapp_auto_greeting !== 0) {
-              const cafeN = s.cafe_name || 'Townside Cafe';
+              const cafeN = s.cafe_name || 'Our Cafe';
               const mUrl = s.whatsapp_menu_url || (cafeId === 'townside' ? 'https://townsidecafe.in/' : `https://townsidecafe.in/Menu/?cafe=${encodeURIComponent(cafeId)}`);
               const cleanP = phone.replace(/\D/g, '').slice(-10);
               const customMsg = s.whatsapp_greeting_message;
@@ -5321,7 +5784,7 @@ app.post('/api/ai/create-smart-combo', async (req, res) => {
     try {
       const apiKey = geminiService.getApiKey();
       if (apiKey && apiKey.length > 10) {
-        const sysPrompt = `You are the Executive Combo & Financial Margin Engineer for Townside Cafe, an gourmet 100% pure veg cafe.
+        const sysPrompt = `You are the Executive Combo & Financial Margin Engineer for ${tenantBrandName()}, an gourmet 100% pure veg cafe.
 The cafe owner or cashier has given a natural language prompt in Hindi, English, or Hinglish:
 "${prompt.trim()}"
 
@@ -5456,7 +5919,7 @@ Your task:
 
       const titleWords = prompt.slice(0, 35).replace(/[^\w\s\u0900-\u097F]/gi, '').trim();
       generatedCombo = {
-        name: titleWords ? `Townside Special: ${titleWords}` : 'Townside Super Value Feast',
+        name: titleWords ? `${tenantBrandName()} Special: ${titleWords}` : `${tenantBrandName()} Super Value Feast`,
         category: cat,
         festival_tag: lower.includes('diwali') ? 'diwali' : (lower.includes('holi') ? 'holi' : 'special'),
         description: `Handcrafted gourmet combo featuring ${matched.map(m => m.name).join(' + ')}. 100% Pure Vegetarian deliciousness!`,
@@ -5595,7 +6058,7 @@ app.get('/api/ai/master-combos-prompt', (req, res) => {
 
     const dishesFormatted = dishes.map(d => `- ${d.name} [Category: ${d.category_name || 'Dish'}, Selling Price: ₹${d.price}, Recipe Cost: ₹${d.cost}]`).join('\n');
 
-    const promptText = `Act as the Chief Culinary & Commercial Profitability Officer for Townside Cafe (100% Pure Vegetarian Cafe in Pathankot / Dalhousie Road).
+    const promptText = `Act as the Chief Culinary & Commercial Profitability Officer for ${tenantBrandName()}.
 
 Below is our entire active menu catalog with current selling prices (MRP) and verified recipe food costs:
 ==============================
@@ -5797,6 +6260,7 @@ app.post('/api/ai/bulk-import-combos', (req, res) => {
 
 // ── DIRECT GOOGLE GEMINI AI THEME GENERATOR (ZERO JSON ERROR GUARANTEE) ──
 app.post('/api/ai/generate-theme', async (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { prompt, actor_name } = req.body;
   if (!prompt || !prompt.trim()) {
     return res.status(400).json({ success: false, error: 'Theme concept prompt likhein (e.g. Hindi, English ya Hinglish mein)' });
@@ -5809,10 +6273,10 @@ app.post('/api/ai/generate-theme', async (req, res) => {
 
     // 1. Try Direct Google Gemini Generation
     try {
-      const apiKey = geminiService.getApiKey();
+      const apiKey = geminiService.getApiKey(cafeId);
       if (apiKey && apiKey.length > 10) {
-        const sysPrompt = `You are the Lead Digital Brand Architect for Townside Cafe.
-Generate a complete, production-ready Theme Bundle for Townside Cafe Digital Menu conforming strictly to Townside Theme Schema v2.
+        const sysPrompt = `You are the Lead Digital Brand Architect for ${tenantBrandName()}.
+Generate a complete, production-ready Theme Bundle for ${tenantBrandName()} Digital Menu conforming strictly to FoodFlow Theme Schema v2.
 User Request / Concept: "${prompt.trim()}"
 
 Rules:
@@ -5825,6 +6289,7 @@ Rules:
 }`;
 
         const aiRaw = await geminiService.callGeminiRaw({
+          cafeId,
           prompt: sysPrompt,
           model: 'gemini-3.8-flash',
           temperature: 0.4
@@ -5857,7 +6322,7 @@ Rules:
     // 2. High-Accuracy Fallback Engine (Guarantees zero invalid JSON error)
     if (!generatedTheme || !generatedTheme.palette) {
       const pLower = prompt.toLowerCase();
-      let themeName = 'Townside Special Signature Theme';
+      let themeName = `${tenantBrandName()} Signature Theme`;
       let bgDark = '#07170e';
       let bgMid = '#0d2918';
       let bgLight = '#143a22';
@@ -5905,7 +6370,7 @@ Rules:
         "$schema": "https://townsidecafe.in/schemas/theme-v2.json",
         "name": themeName,
         "version": "2.0.0",
-        "author": actor_name || "Townside Creative Studio",
+        "author": actor_name || "FoodFlow Creative Studio",
         "description": `Custom AI-crafted atmosphere generated from prompt: "${prompt.trim()}"`,
         "palette": {
           "bg_dark": bgDark,
@@ -5936,7 +6401,7 @@ Rules:
           "backdrop_blur": "16px",
           "border_bottom": "1px solid rgba(245, 200, 66, 0.22)",
           "ticker_active": true,
-          "ticker_text": `Welcome to Townside Cafe — ${themeName} Live Specials!`,
+          "ticker_text": `Welcome to ${tenantBrandName()} — ${themeName} Live Specials!`,
           "ticker_bg": "linear-gradient(90deg, #0A2114, #153e26 50%, #0A2114)",
           "ticker_color": "#FFE69A"
         },
@@ -5945,276 +6410,7 @@ Rules:
           "overlay_gradient": "radial-gradient(circle at 50% 45%, rgba(245,200,66,0.18) 0%, rgba(13,41,24,0.65) 60%, rgba(7,23,14,0.95) 100%)",
           "height_desktop": "540px",
           "height_mobile": "420px",
-          "headline": "Townside Cafe",
-          "tagline": "Sip · Bite · Vibe | 100% Pure Vegetarian",
-          "address_badge": "Bhanguri Mor, Dalhousie Road, Nalloh",
-          "call_phone": "7696639192",
-          "insta_handle": "@townsidecafe"
-        },
-        "logo": {
-          "image": "{{LOGO}}",
-          "width": "140px",
-          "height": "140px",
-          "border_color": accent,
-          "border_width": "3px",
-          "border_style": "solid",
-          "border_radius": "50%",
-          "box_shadow": `0 0 28px ${accent}66`,
-          "animation": "pulse 4s ease-in-out infinite"
-        },
-        "circle_foods": {
-          "border_color": accent,
-          "border_width": "2.5px",
-          "glow_color": "rgba(245, 200, 66, 0.5)",
-          "glow_blur": "22px",
-          "shadow": "0 14px 28px rgba(0,0,0,0.6)",
-          "hover_scale": 1.08,
-          "items": [
-            { "id": "pizza", "label": "PIZZA", "image": "{{CIRCLE_PIZZA}}", "width": "110px", "height": "110px", "pos_left_pct": 14, "pos_top_pct": 16, "rotation_deg": -12 },
-            { "id": "burger", "label": "BURGER", "image": "{{CIRCLE_BURGER}}", "width": "110px", "height": "110px", "pos_left_pct": 18, "pos_top_pct": 38, "rotation_deg": 8 },
-            { "id": "shake", "label": "SHAKE", "image": "{{CIRCLE_SHAKE}}", "width": "100px", "height": "100px", "pos_left_pct": 28, "pos_top_pct": 60, "rotation_deg": -6 },
-            { "id": "coffee", "label": "COFFEE", "image": "{{CIRCLE_COFFEE}}", "width": "110px", "height": "110px", "pos_left_pct": 84, "pos_top_pct": 16, "rotation_deg": 12 },
-            { "id": "sandwich", "label": "SANDWICH", "image": "{{CIRCLE_SANDWICH}}", "width": "110px", "height": "110px", "pos_left_pct": 80, "pos_top_pct": 38, "rotation_deg": -10 },
-            { "id": "pasta", "label": "PASTA", "image": "{{CIRCLE_PASTA}}", "width": "100px", "height": "100px", "pos_left_pct": 68, "pos_top_pct": 60, "rotation_deg": 7 }
-          ]
-        },
-        "menu_tiles": {
-          "card_bg": "rgba(13, 41, 24, 0.72)",
-          "card_border": `1px solid ${accent}44`,
-          "card_border_radius": "14px",
-          "card_padding": "14px",
-          "card_shadow": "0 8px 24px rgba(0, 0, 0, 0.4)",
-          "hover_lift": "-4px",
-          "hover_glow": `0 12px 30px ${accent}33`,
-          "image_width": "100%",
-          "image_height": "150px",
-          "image_fit": "cover",
-          "image_position": "center",
-          "image_border_radius": "10px",
-          "title_color": "#fdf8ee",
-          "title_size": "1.05rem",
-          "price_color": accent,
-          "price_size": "1.1rem",
-          "desc_color": "#a3b899",
-          "badge_veg_color": "#22c55e",
-          "badge_offer_bg": `linear-gradient(135deg, ${accent}, #bd8d26)`
-        },
-        "icons": {
-          "ring_color": accent,
-          "ring_width": "2px",
-          "ring_glow": `0 0 12px ${accent}55`,
-          "ring_size": "48px",
-          "svg_fill": "none",
-          "svg_stroke": accent,
-          "svg_stroke_width": 2
-        },
-        "banners": {
-          "aspect_ratio": "3.4:1",
-          "height_desktop": "220px",
-          "height_mobile": "140px",
-          "border_radius": "16px",
-          "overlay_darkness": 0.4,
-          "border": `1px solid ${accent}4d`
-        },
-        "animations": {
-          "enabled": true,
-          "floating_food_motion": "floatSoft 6s ease-in-out infinite",
-          "card_enter_transition": "all 0.3s cubic-bezier(0.16, 1, 0.3, 1)",
-          "glow_pulse_duration": "3s",
-          "particles_type": "stars",
-          "particles_count": 45,
-          "particles_color": accent
-        },
-        "responsive": {
-          "mobile_breakpoint": "768px",
-          "tablet_breakpoint": "1024px",
-          "desktop_max_width": "1280px",
-          "mobile_grid_columns": 1,
-          "desktop_grid_columns": 3,
-          "mobile_compact_cards": true
-        },
-        "footer": {
-          "bg_color": "#05110a",
-          "border_top": `1px solid ${accent}2e`,
-          "text_color": "#a3b899",
-          "social_accent": accent
-        }
-      };
-
-      if (!customCSS) {
-        customCSS = `/* Scoped Custom CSS for ${themeName} */
-body[class*="theme-"] .item-card:hover {
-  border-color: ${accent} !important;
-  transform: translateY(-4px);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.6) !important;
-}`;
-      }
-    }
-
-    res.json({
-      success: true,
-      source,
-      theme_json: generatedTheme,
-      custom_css: customCSS,
-      message: `Theme "${generatedTheme.name}" successfully generated!`
-    });
-  } catch (err) {
-    console.error('generate-theme error:', err);
-    res.status(500).json({ success: false, error: err.message });
-  }
-});
-
-// ── DIRECT GOOGLE GEMINI AI THEME GENERATOR (ZERO JSON ERROR GUARANTEE) ──
-app.post('/api/ai/generate-theme', async (req, res) => {
-  const { prompt, actor_name } = req.body;
-  if (!prompt || !prompt.trim()) {
-    return res.status(400).json({ success: false, error: 'Theme concept prompt likhein (e.g. Hindi, English ya Hinglish mein)' });
-  }
-
-  try {
-    let generatedTheme = null;
-    let customCSS = '';
-    let source = 'smart_template_builder';
-
-    // 1. Try Direct Google Gemini Generation
-    try {
-      const apiKey = geminiService.getApiKey();
-      if (apiKey && apiKey.length > 10) {
-        const sysPrompt = `You are the Lead Digital Brand Architect for Townside Cafe.
-Generate a complete, production-ready Theme Bundle for Townside Cafe Digital Menu conforming strictly to Townside Theme Schema v2.
-User Request / Concept: "${prompt.trim()}"
-
-Rules:
-1. Must use EXACT image placeholders: {{HERO_BG}}, {{LOGO}}, {{CIRCLE_PIZZA}}, {{CIRCLE_BURGER}}, {{CIRCLE_SHAKE}}, {{CIRCLE_COFFEE}}, {{CIRCLE_SANDWICH}}, {{CIRCLE_PASTA}}, {{BANNER_COMBOS}}.
-2. Root keys must include: name, version ("2.0.0"), author, description, palette (bg_dark, bg_mid, bg_light, accent, gold, text_light, text_muted, card_bg, card_border), typography, header, hero, logo, circle_foods (items array of 6 items with pos_top_pct 16, 38, 60 to prevent bottom clipping), menu_tiles, icons, banners, animations, responsive, footer.
-3. Return ONLY a single raw JSON object with keys:
-{
-  "theme_json": { ... complete valid Theme JSON ... },
-  "custom_css": "/* valid scoped CSS for body[class*='theme-'] or .digital-menu */"
-}`;
-
-        const aiRaw = await geminiService.callGeminiRaw({
-          prompt: sysPrompt,
-          model: 'gemini-3.8-flash',
-          temperature: 0.4
-        });
-
-        const rawText = typeof aiRaw === 'string' ? aiRaw : (aiRaw?.text || '');
-        let cleanText = rawText.trim();
-        cleanText = cleanText.replace(/```(?:json)?/gi, '').replace(/```/g, '').trim();
-        const fBrace = cleanText.indexOf('{');
-        const lBrace = cleanText.lastIndexOf('}');
-        if (fBrace !== -1 && lBrace !== -1) cleanText = cleanText.substring(fBrace, lBrace + 1);
-        cleanText = cleanText.replace(/,\s*([}\]])/g, '$1');
-
-        if (cleanText) {
-          const parsed = JSON.parse(cleanText);
-          if (parsed.theme_json) {
-            generatedTheme = parsed.theme_json;
-            customCSS = parsed.custom_css || '';
-            source = 'gemini_ai';
-          } else if (parsed.name && parsed.palette) {
-            generatedTheme = parsed;
-            source = 'gemini_ai';
-          }
-        }
-      }
-    } catch (aiErr) {
-      console.warn('Gemini theme generation note (using smart template fallback):', aiErr.message);
-    }
-
-    // 2. High-Accuracy Fallback Engine (Guarantees zero invalid JSON error)
-    if (!generatedTheme || !generatedTheme.palette) {
-      const pLower = prompt.toLowerCase();
-      let themeName = 'Townside Special Signature Theme';
-      let bgDark = '#07170e';
-      let bgMid = '#0d2918';
-      let bgLight = '#143a22';
-      let accent = '#f5c842';
-      let gold = '#fbbf24';
-
-      if (pLower.includes('diwali') || pLower.includes('festival') || pLower.includes('deepavali') || pLower.includes('gold')) {
-        themeName = 'Royal Diwali Emerald & 24K Gold';
-        bgDark = '#06170d';
-        bgMid = '#0e2b1a';
-        bgLight = '#164328';
-        accent = '#f5c842';
-        gold = '#ffe69a';
-      } else if (pLower.includes('coffee') || pLower.includes('wood') || pLower.includes('vintage') || pLower.includes('italian') || pLower.includes('brown')) {
-        themeName = 'Vintage Tuscan Oak & Espresso Heritage';
-        bgDark = '#1a0f0a';
-        bgMid = '#2c1810';
-        bgLight = '#3e2417';
-        accent = '#e28743';
-        gold = '#f7d08a';
-      } else if (pLower.includes('neon') || pLower.includes('cyber') || pLower.includes('midnight') || pLower.includes('blue')) {
-        themeName = 'Midnight Cyberpunk & Electric Sapphire';
-        bgDark = '#050b14';
-        bgMid = '#0a192f';
-        bgLight = '#172a45';
-        accent = '#00f2fe';
-        gold = '#4facfe';
-      } else if (pLower.includes('holi') || pLower.includes('color') || pLower.includes('vibrant')) {
-        themeName = 'Rangotsav Vibrant Colors of Joy';
-        bgDark = '#1a0a1a';
-        bgMid = '#2d112d';
-        bgLight = '#421a42';
-        accent = '#f43f5e';
-        gold = '#fbbf24';
-      } else if (pLower.includes('winter') || pLower.includes('frost') || pLower.includes('snow') || pLower.includes('christmas')) {
-        themeName = 'Winter Frost & Golden Cinnamon';
-        bgDark = '#0a1520';
-        bgMid = '#112233';
-        bgLight = '#1b344d';
-        accent = '#38bdf8';
-        gold = '#f5c842';
-      }
-
-      generatedTheme = {
-        "$schema": "https://townsidecafe.in/schemas/theme-v2.json",
-        "name": themeName,
-        "version": "2.0.0",
-        "author": actor_name || "Townside Creative Studio",
-        "description": `Custom AI-crafted atmosphere generated from prompt: "${prompt.trim()}"`,
-        "palette": {
-          "bg_dark": bgDark,
-          "bg_mid": bgMid,
-          "bg_light": bgLight,
-          "accent": accent,
-          "accent_glow": "rgba(245, 200, 66, 0.4)",
-          "gold": gold,
-          "text_light": "#fdf8ee",
-          "text_muted": "#a3b899",
-          "card_bg": "rgba(10, 31, 19, 0.78)",
-          "card_border": "rgba(245, 200, 66, 0.28)",
-          "glass_blur": "12px",
-          "success": "#22c55e",
-          "danger": "#ef4444"
-        },
-        "typography": {
-          "font_family_heading": "'Playfair Display', serif",
-          "font_family_body": "'Plus Jakarta Sans', sans-serif",
-          "h1_size_desktop": "2.8rem",
-          "h1_size_mobile": "1.9rem",
-          "body_size": "0.95rem",
-          "price_weight": "800",
-          "letter_spacing_heading": "0.5px"
-        },
-        "header": {
-          "bg_color": "rgba(7, 23, 14, 0.94)",
-          "backdrop_blur": "16px",
-          "border_bottom": "1px solid rgba(245, 200, 66, 0.22)",
-          "ticker_active": true,
-          "ticker_text": `Welcome to Townside Cafe — ${themeName} Live Specials!`,
-          "ticker_bg": "linear-gradient(90deg, #0A2114, #153e26 50%, #0A2114)",
-          "ticker_color": "#FFE69A"
-        },
-        "hero": {
-          "background_image": "{{HERO_BG}}",
-          "overlay_gradient": "radial-gradient(circle at 50% 45%, rgba(245,200,66,0.18) 0%, rgba(13,41,24,0.65) 60%, rgba(7,23,14,0.95) 100%)",
-          "height_desktop": "540px",
-          "height_mobile": "420px",
-          "headline": "Townside Cafe",
+          "headline": tenantBrandName(),
           "tagline": "Sip · Bite · Vibe | 100% Pure Vegetarian",
           "address_badge": "Bhanguri Mor, Dalhousie Road, Nalloh",
           "call_phone": "7696639192",
@@ -6806,7 +7002,7 @@ app.post('/api/ai/analyze-combo-pricing', async (req, res) => {
     try {
       if (typeof geminiService !== 'undefined') {
         const geminiPrompt = `
-You are Townside Cafe's Senior Restaurant Revenue & Financial Food Costing AI.
+You are ${tenantBrandName()}'s Senior Restaurant Revenue & Financial Food Costing AI.
 Analyze this combo offer:
 Combo: "${combo.name}"
 Items Included: ${JSON.stringify(itemsDetails)}
@@ -7717,8 +7913,9 @@ app.get('/api/reports/menu-profitability', (req, res) => {
 
 // ── Phase 8: P&L Summary ──
 app.get('/api/reports/pl-summary', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { start, end } = req.query;
-  const params = [];
+  const params = [cafeId];
   let dateFilter = '';
   if (start) { dateFilter += ' AND date(o.created_at) >= ?'; params.push(start); }
   if (end) { dateFilter += ' AND date(o.created_at) <= ?'; params.push(end); }
@@ -7727,20 +7924,20 @@ app.get('/api/reports/pl-summary', (req, res) => {
     SELECT COALESCE(SUM(CASE WHEN status != 'voided' THEN total ELSE 0 END), 0) as gross_sales,
            COALESCE(SUM(CASE WHEN status != 'voided' THEN discount ELSE 0 END), 0) as discounts,
            COUNT(CASE WHEN status NOT IN ('voided','cancelled') THEN 1 END) as completed_orders
-    FROM orders o WHERE 1=1 ${dateFilter}
+    FROM orders o WHERE o.cafe_id = ? ${dateFilter}
   `).get(...params);
 
-  const refundParams = [];
+  const refundParams = [cafeId];
   let refundFilter = '';
   if (start) { refundFilter += ' AND date(r.created_at) >= ?'; refundParams.push(start); }
   if (end) { refundFilter += ' AND date(r.created_at) <= ?'; refundParams.push(end); }
-  const refunds = db.prepare(`SELECT COALESCE(SUM(amount), 0) as total FROM refunds r WHERE 1=1 ${refundFilter}`).get(...refundParams).total;
+  const refunds = db.prepare(`SELECT COALESCE(SUM(amount), 0) as total FROM refunds r WHERE r.cafe_id = ? ${refundFilter}`).get(...refundParams).total;
 
-  const expParams = [];
+  const expParams = [cafeId];
   let expFilter = '';
   if (start) { expFilter += ' AND date >= ?'; expParams.push(start); }
   if (end) { expFilter += ' AND date <= ?'; expParams.push(end); }
-  const expRow = db.prepare(`SELECT COALESCE(SUM(amount), 0) as total, COUNT(*) as count FROM expenses WHERE 1=1 ${expFilter}`).get(...expParams);
+  const expRow = db.prepare(`SELECT COALESCE(SUM(amount), 0) as total, COUNT(*) as count FROM expenses WHERE cafe_id = ? ${expFilter}`).get(...expParams);
 
   const cogsRow = db.prepare(`
     SELECT COALESCE(SUM(oi.qty * mi.cost), 0) as cogs,
@@ -7748,17 +7945,17 @@ app.get('/api/reports/pl-summary', (req, res) => {
     FROM order_items oi
     JOIN orders o ON oi.order_id = o.id
     JOIN menu_items mi ON oi.menu_item_id = mi.id
-    WHERE o.status NOT IN ('voided','cancelled') ${dateFilter}
+    WHERE o.cafe_id = ? AND o.status NOT IN ('voided','cancelled') ${dateFilter}
   `).get(...params);
 
-  const wasteParams = [];
+  const wasteParams = [cafeId];
   let wasteFilter = '';
   if (start) { wasteFilter += ' AND date(sm.created_at) >= ?'; wasteParams.push(start); }
   if (end) { wasteFilter += ' AND date(sm.created_at) <= ?'; wasteParams.push(end); }
   const wastage = db.prepare(`
     SELECT COALESCE(SUM(sm.quantity * i.cost_per_unit), 0) as total
     FROM stock_movements sm JOIN inventory_items i ON sm.inventory_item_id = i.id
-    WHERE sm.type = 'waste' ${wasteFilter}
+    WHERE sm.cafe_id = ? AND sm.type = 'waste' ${wasteFilter}
   `).get(...wasteParams).total;
 
   const netSales = (salesRow.gross_sales || 0) - (salesRow.discounts || 0) - refunds;
@@ -7769,6 +7966,7 @@ app.get('/api/reports/pl-summary', (req, res) => {
   const operatingProfit = grossProfit - expenses;
 
   res.json({
+    cafe_id: cafeId,
     period: { start: start || null, end: end || null },
     gross_sales: parseFloat((salesRow.gross_sales || 0).toFixed(2)),
     discounts: parseFloat((salesRow.discounts || 0).toFixed(2)),
@@ -7793,9 +7991,10 @@ app.get('/api/reports/pl-summary', (req, res) => {
 
 // ── Phase 8: Cash Reconciliation ──
 app.get('/api/cash-reconciliation', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { start, end } = req.query;
-  let sql = 'SELECT cr.*, s.name as performed_by_name FROM cash_reconciliation cr LEFT JOIN staff s ON cr.performed_by = s.id WHERE 1=1';
-  const params = [];
+  let sql = 'SELECT cr.*, s.name as performed_by_name FROM cash_reconciliation cr LEFT JOIN staff s ON cr.performed_by = s.id WHERE cr.cafe_id = ?';
+  const params = [cafeId];
   if (start) { sql += ' AND cr.business_date >= ?'; params.push(start); }
   if (end) { sql += ' AND cr.business_date <= ?'; params.push(end); }
   sql += ' ORDER BY cr.business_date DESC';
@@ -7803,13 +8002,14 @@ app.get('/api/cash-reconciliation', (req, res) => {
 });
 
 app.get('/api/cash-reconciliation/today', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const today = new Date().toISOString().split('T')[0];
-  const existing = db.prepare('SELECT * FROM cash_reconciliation WHERE business_date = ?').get(today);
+  const existing = db.prepare('SELECT * FROM cash_reconciliation WHERE business_date = ? AND cafe_id = ?').get(today, cafeId);
 
   // Calculate from live data
-  const cashSales = db.prepare(`SELECT COALESCE(SUM(amount_paid), 0) as total FROM orders WHERE payment_method = 'cash' AND payment_status = 'paid' AND date(created_at) = ? AND status != 'voided'`).get(today).total;
-  const cashRefunds = db.prepare(`SELECT COALESCE(SUM(r.amount), 0) as total FROM refunds r JOIN orders o ON r.order_id = o.id WHERE o.payment_method = 'cash' AND date(r.created_at) = ?`).get(today).total;
-  const cashExpenses = db.prepare(`SELECT COALESCE(SUM(amount), 0) as total FROM expenses WHERE (payment_method = 'cash' OR payment_method IS NULL) AND date = ?`).get(today).total;
+  const cashSales = db.prepare(`SELECT COALESCE(SUM(amount_paid), 0) as total FROM orders WHERE cafe_id = ? AND payment_method = 'cash' AND payment_status = 'paid' AND date(created_at) = ? AND status != 'voided'`).get(cafeId, today).total;
+  const cashRefunds = db.prepare(`SELECT COALESCE(SUM(r.amount), 0) as total FROM refunds r JOIN orders o ON r.order_id = o.id WHERE o.cafe_id = ? AND o.payment_method = 'cash' AND date(r.created_at) = ?`).get(cafeId, today).total;
+  const cashExpenses = db.prepare(`SELECT COALESCE(SUM(amount), 0) as total FROM expenses WHERE cafe_id = ? AND (payment_method = 'cash' OR payment_method IS NULL) AND date = ?`).get(cafeId, today).total;
 
   const opening = existing ? existing.opening_cash : 0;
   const expectedClosing = opening + cashSales - cashRefunds - cashExpenses;
@@ -7828,15 +8028,16 @@ app.get('/api/cash-reconciliation/today', (req, res) => {
 });
 
 app.post('/api/cash-reconciliation', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { business_date, opening_cash, actual_closing, notes, performed_by } = req.body;
   if (!business_date) return res.status(400).json({ error: 'business_date required' });
 
-  const existing = db.prepare('SELECT id FROM cash_reconciliation WHERE business_date = ?').get(business_date);
+  const existing = db.prepare('SELECT id FROM cash_reconciliation WHERE business_date = ? AND cafe_id = ?').get(business_date, cafeId);
   if (existing) return res.status(409).json({ error: 'Reconciliation record already exists for this date', existing_id: existing.id });
 
-  const cashSales = db.prepare(`SELECT COALESCE(SUM(amount_paid), 0) as total FROM orders WHERE payment_method = 'cash' AND payment_status = 'paid' AND date(created_at) = ? AND status != 'voided'`).get(business_date).total;
-  const cashRefunds = db.prepare(`SELECT COALESCE(SUM(r.amount), 0) as total FROM refunds r JOIN orders o ON r.order_id = o.id WHERE o.payment_method = 'cash' AND date(r.created_at) = ?`).get(business_date).total;
-  const cashExpenses = db.prepare(`SELECT COALESCE(SUM(amount), 0) as total FROM expenses WHERE (payment_method = 'cash' OR payment_method IS NULL) AND date = ?`).get(business_date).total;
+  const cashSales = db.prepare(`SELECT COALESCE(SUM(amount_paid), 0) as total FROM orders WHERE cafe_id = ? AND payment_method = 'cash' AND payment_status = 'paid' AND date(created_at) = ? AND status != 'voided'`).get(cafeId, business_date).total;
+  const cashRefunds = db.prepare(`SELECT COALESCE(SUM(r.amount), 0) as total FROM refunds r JOIN orders o ON r.order_id = o.id WHERE o.cafe_id = ? AND o.payment_method = 'cash' AND date(r.created_at) = ?`).get(cafeId, business_date).total;
+  const cashExpenses = db.prepare(`SELECT COALESCE(SUM(amount), 0) as total FROM expenses WHERE cafe_id = ? AND (payment_method = 'cash' OR payment_method IS NULL) AND date = ?`).get(cafeId, business_date).total;
 
   const openingCash = parseFloat(opening_cash) || 0;
   const expectedClosing = openingCash + cashSales - cashRefunds - cashExpenses;
@@ -7844,12 +8045,12 @@ app.post('/api/cash-reconciliation', (req, res) => {
   const variance = actualClosing - expectedClosing;
 
   const info = db.prepare(`
-    INSERT INTO cash_reconciliation (business_date, opening_cash, cash_sales, cash_refunds, cash_expenses, expected_closing, actual_closing, variance, notes, performed_by, status)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'done')
-  `).run(business_date, openingCash, cashSales, cashRefunds, cashExpenses, expectedClosing, actualClosing, variance, notes || null, performed_by || null);
+    INSERT INTO cash_reconciliation (cafe_id, business_date, opening_cash, cash_sales, cash_refunds, cash_expenses, expected_closing, actual_closing, variance, notes, performed_by, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'done')
+  `).run(cafeId, business_date, openingCash, cashSales, cashRefunds, cashExpenses, expectedClosing, actualClosing, variance, notes || null, performed_by || null);
 
-  db.prepare('INSERT INTO audit_log (action, entity_type, entity_id, new_values) VALUES (?, ?, ?, ?)').run(
-    'cash_reconciliation', 'cash_reconciliation', info.lastInsertRowid, JSON.stringify({ business_date, variance })
+  db.prepare('INSERT INTO audit_log (cafe_id, action, entity_type, entity_id, new_values) VALUES (?, ?, ?, ?, ?)').run(
+    cafeId, 'cash_reconciliation', 'cash_reconciliation', info.lastInsertRowid, JSON.stringify({ business_date, variance })
   );
 
   res.json({ id: info.lastInsertRowid, variance: parseFloat(variance.toFixed(2)), expected_closing: parseFloat(expectedClosing.toFixed(2)) });
@@ -7857,8 +8058,10 @@ app.post('/api/cash-reconciliation', (req, res) => {
 
 // ── Phase 8: Multi-Branch Comparison ──
 app.get('/api/reports/branch-comparison', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
+  const settings = getCafeSettings(cafeId) || {};
   const { start, end } = req.query;
-  const params = [];
+  const params = [cafeId];
   let dateFilter = '';
   if (start) { dateFilter += ' AND date(o.created_at) >= ?'; params.push(start); }
   if (end) { dateFilter += ' AND date(o.created_at) <= ?'; params.push(end); }
@@ -7868,14 +8071,14 @@ app.get('/api/reports/branch-comparison', (req, res) => {
       COALESCE(SUM(CASE WHEN o.status != 'voided' THEN o.total ELSE 0 END), 0) as gross_sales,
       COALESCE(SUM(CASE WHEN o.status != 'voided' THEN o.discount ELSE 0 END), 0) as discounts,
       COUNT(CASE WHEN o.status NOT IN ('voided','cancelled') THEN 1 END) as order_count
-    FROM orders o WHERE 1=1 ${dateFilter}
+    FROM orders o WHERE o.cafe_id = ? ${dateFilter}
   `).get(...params);
 
-  const expParams = [];
+  const expParams = [cafeId];
   let expFilter = '';
   if (start) { expFilter += ' AND date(e.date) >= ?'; expParams.push(start); }
   if (end) { expFilter += ' AND date(e.date) <= ?'; expParams.push(end); }
-  const expenses = db.prepare(`SELECT COALESCE(SUM(amount), 0) as total FROM expenses e WHERE 1=1 ${expFilter}`).get(...expParams).total;
+  const expenses = db.prepare(`SELECT COALESCE(SUM(amount), 0) as total FROM expenses e WHERE e.cafe_id = ? ${expFilter}`).get(...expParams).total;
 
   const cogsParams = [...params];
   const cogsRow = db.prepare(`
@@ -7883,7 +8086,7 @@ app.get('/api/reports/branch-comparison', (req, res) => {
     FROM order_items oi
     JOIN orders o ON oi.order_id = o.id
     JOIN menu_items mi ON oi.menu_item_id = mi.id
-    WHERE o.status NOT IN ('voided','cancelled') ${dateFilter}
+    WHERE o.cafe_id = ? AND o.status NOT IN ('voided','cancelled') ${dateFilter}
   `).get(...cogsParams);
 
   const netSales = (sales.gross_sales || 0) - (sales.discounts || 0);
@@ -7893,12 +8096,13 @@ app.get('/api/reports/branch-comparison', (req, res) => {
   const foodCostPct = netSales > 0 ? parseFloat((cogs / netSales * 100).toFixed(1)) : 0;
 
   res.json({
+    cafe_id: cafeId,
     period: { start: start || null, end: end || null },
     branches: [
       {
         branch_id: 1,
-        branch_name: 'Townside Cafe — Bhanguri Mor (Flagship Main Branch)',
-        location: 'Bhanguri Mor, Dalhousie Road, Bhatwan, Nalloh',
+        branch_name: `${settings.cafe_name || cafeId} (Primary Branch)`,
+        location: settings.cafe_address || 'Primary Location',
         status: 'Active (Primary)',
         gross_sales: sales.gross_sales,
         net_sales: netSales,
@@ -7909,22 +8113,6 @@ app.get('/api/reports/branch-comparison', (req, res) => {
         food_cost_pct: foodCostPct,
         order_count: sales.order_count,
         is_shared_cost: false
-      },
-      {
-        branch_id: 2,
-        branch_name: 'Townside Express / Cloud Kitchen (Upcoming Phase 11)',
-        location: 'Dalhousie Cantt Highway',
-        status: 'Planned / Branch 2',
-        gross_sales: 0,
-        net_sales: 0,
-        cogs: 0,
-        operating_expenses: 0,
-        gross_profit: 0,
-        operating_profit: 0,
-        food_cost_pct: 0,
-        order_count: 0,
-        is_shared_cost: true,
-        note: 'Multi-branch operations fully configured for Phase 11 activation'
       }
     ]
   });
@@ -7932,20 +8120,36 @@ app.get('/api/reports/branch-comparison', (req, res) => {
 
 
 // ── Theme Engine (versioned & AI Dynamic Unlimited) ──
+// The 18 built-in festival presets are a shared library that was authored for Townside.
+// Other businesses get them re-labelled with their own name and never see Townside's ownership.
+function themeForTenant(row, cafeId) {
+  if (!row || row.cafe_id === cafeId) return row;
+  const brand = tenantBrandName(cafeId);
+  const out = { ...row, cafe_id: 'system' };
+  for (const k of ['config', 'name', 'css']) {
+    if (typeof out[k] === 'string') out[k] = out[k].replace(/Townside Cafe/g, () => brand).replace(/Townside Classic/g, () => brand + ' Classic').replace(/TOWNSIDE/g, () => brand.toUpperCase());
+  }
+  return out;
+}
+
 app.get('/api/themes', (req, res) => {
   try {
-    const rows = db.prepare('SELECT id, name, slug, occasion, status, config, created_at, updated_at FROM themes ORDER BY id ASC').all();
-    res.json(rows);
+    const cafeId = req.cafeId || getActiveCafeId('townside');
+    const rows = db.prepare('SELECT id, cafe_id, name, slug, occasion, status, config, created_at, updated_at FROM themes WHERE cafe_id = ? OR id <= 18 ORDER BY id ASC').all(cafeId);
+    res.json(rows.map(r => themeForTenant(r, cafeId)));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.get('/api/themes/:id', (req, res) => {
+app.get('/api/themes/:id', (req, res, next) => {
+  if (req.params.id === 'category-overrides') return next();
   try {
-    const theme = db.prepare('SELECT * FROM themes WHERE id = ?').get(req.params.id);
+    const cafeId = req.cafeId || getActiveCafeId('townside');
+    let theme = db.prepare('SELECT * FROM themes WHERE id = ? AND (cafe_id = ? OR id <= 18)').get(req.params.id, cafeId);
     if (!theme) return res.status(404).json({ error: 'Theme not found' });
-    res.json(theme);
+    theme = themeForTenant(theme, cafeId);
+    res.json(themeForTenant(theme, cafeId));
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -8017,7 +8221,7 @@ function generateHeuristicThemeConfig(keyword) {
       announcement: {
         enabled: true,
         badge: badge,
-        text: `Welcome to Townside Cafe! Celebrate ${cleanName} with Fresh Gourmet Pizzas, Coolers & Special Combos!`,
+        text: `Welcome to ${tenantBrandName()}! Celebrate ${cleanName} with Fresh Gourmet Pizzas, Coolers & Special Combos!`,
         animation: anim,
         ctaText: 'Explore Combos ➔',
         ctaTarget: 'combos',
@@ -8047,7 +8251,7 @@ app.post('/api/themes/generate-by-keyword', async (req, res) => {
 
     if (geminiKey && geminiKey.length > 10) {
       try {
-        const prompt = `Generate a luxury restaurant digital menu festival theme for "Townside Cafe" based on the theme keyword: "${kw}".
+        const prompt = `Generate a luxury restaurant digital menu festival theme for "${tenantBrandName()}" based on the theme keyword: "${kw}".
 Return ONLY a valid JSON object matching this structure:
 {
   "name": "Display Title (e.g. Royal Rajputana Saffron)",
@@ -8064,7 +8268,7 @@ Return ONLY a valid JSON object matching this structure:
   "glow": "20px",
   "particle_mode": "bokeh" or "golden_lanterns" or "gulal" or "snowfall" or "fireworks" or "none",
   "badge": "★ SHORT UPPERCASE BADGE",
-  "greeting": "Warm greeting line mentioning Townside Cafe. DO NOT use the word artisan!",
+  "greeting": "Warm greeting line mentioning ${tenantBrandName()}. DO NOT use the word artisan!",
   "animation": "marquee_shimmer" or "pulsing_badge" or "golden_glow" or "ticker_smooth"
 }`;
 
@@ -8085,7 +8289,7 @@ Return ONLY a valid JSON object matching this structure:
           if (jsonMatch) {
             const parsed = JSON.parse(jsonMatch[0]);
             // Ensure no "artisan"
-            const cleanGreeting = (parsed.greeting || `Welcome to Townside Cafe! Celebrate ${kw} with Fresh Gourmet Pizzas & Specials!`).replace(/artisan/gi, 'Gourmet');
+            const cleanGreeting = (parsed.greeting || `Welcome to ${tenantBrandName()}! Celebrate ${kw} with Fresh Gourmet Pizzas & Specials!`).replace(/artisan/gi, 'Gourmet');
             const cleanName = (parsed.name || kw).replace(/artisan/gi, 'Gourmet');
             const slug = cleanName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') + '-' + Date.now().toString(36);
 
@@ -8139,9 +8343,10 @@ Return ONLY a valid JSON object matching this structure:
 
 app.put('/api/themes/:id', (req, res) => {
   try {
+    const cafeId = req.cafeId || getActiveCafeId('townside');
     const { name, slug, occasion, status, config } = req.body;
-    const old = db.prepare('SELECT * FROM themes WHERE id = ?').get(req.params.id);
-    if (!old) return res.status(404).json({ error: 'Theme not found' });
+    const old = db.prepare('SELECT * FROM themes WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
+    if (!old) return res.status(404).json({ error: 'Theme not found or belongs to system presets' });
 
     let finalConfig = config;
     if (typeof finalConfig !== 'string') {
@@ -8159,10 +8364,10 @@ app.put('/api/themes/:id', (req, res) => {
         status = COALESCE(?, status),
         config = COALESCE(?, config),
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `).run(name, slug, occasion, status, finalConfig, req.params.id);
+      WHERE id = ? AND cafe_id = ?
+    `).run(name, slug, occasion, status, finalConfig, req.params.id, cafeId);
 
-    const updated = db.prepare('SELECT * FROM themes WHERE id = ?').get(req.params.id);
+    const updated = db.prepare('SELECT * FROM themes WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
     res.json({ success: true, theme: updated });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -8171,11 +8376,12 @@ app.put('/api/themes/:id', (req, res) => {
 
 app.delete('/api/themes/:id', (req, res) => {
   try {
+    const cafeId = req.cafeId || getActiveCafeId('townside');
     const id = Number(req.params.id);
     if (id <= 18) {
       return res.status(400).json({ error: 'Cannot delete core system preset themes. You can edit them instead.' });
     }
-    const info = db.prepare('DELETE FROM themes WHERE id = ?').run(id);
+    const info = db.prepare('DELETE FROM themes WHERE id = ? AND cafe_id = ?').run(id, cafeId);
     if (info.changes === 0) return res.status(404).json({ error: 'Theme not found' });
     res.json({ success: true, message: 'Theme deleted successfully' });
   } catch (err) {
@@ -8188,13 +8394,14 @@ app.post('/api/themes/:id/apply', (req, res) => {
   try {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const s = getCafeSettings(cafeId);
-    const theme = db.prepare('SELECT * FROM themes WHERE id = ?').get(req.params.id);
+    let theme = db.prepare('SELECT * FROM themes WHERE id = ? AND (cafe_id = ? OR id <= 18)').get(req.params.id, cafeId);
     if (!theme) return res.status(404).json({ error: 'Theme not found' });
+    theme = themeForTenant(theme, cafeId);
 
     let cfg = {};
     try { cfg = JSON.parse(theme.config); } catch (_) { }
 
-    const greeting = cfg.announcement?.text || `Welcome to ${s?.cafe_name || 'Townside Cafe'}! Celebrate ${theme.name}!`;
+    const greeting = cfg.announcement?.text || `Welcome to ${s?.cafe_name || 'Our Cafe'}! Celebrate ${theme.name}!`;
     const bannerBadge = cfg.announcement?.badge || '★ SPECIAL OFFER';
     const bannerText = greeting;
     const animCode = cfg.custom_css || '';
@@ -8380,28 +8587,17 @@ app.post('/api/offers/batch-toggle', (req, res) => {
   }
 });
 
-app.post('/api/themes', (req, res) => {
-  const { name, slug, occasion, config } = req.body;
-  if (!name || !slug) return res.status(400).json({ error: 'name and slug required' });
-  try {
-    const stmt = db.prepare('INSERT INTO themes (name, slug, occasion, config, status) VALUES (?,?,?,?,?)');
-    const info = stmt.run(name, slug, occasion || null, typeof config === 'string' ? config : JSON.stringify(config || {}), 'published');
-    res.json({ success: true, id: info.lastInsertRowid });
-  } catch (e) {
-    res.status(400).json({ error: e.message });
-  }
-});
-
 app.post('/api/themes/:id/publish', (req, res) => {
-  const theme = db.prepare('SELECT * FROM themes WHERE id = ?').get(req.params.id);
+  const cafeId = req.cafeId || getActiveCafeId('townside');
+  const theme = db.prepare('SELECT * FROM themes WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
   if (!theme) return res.status(404).json({ error: 'not found' });
-  const version = (db.prepare('SELECT COALESCE(MAX(version),0)+1 as v FROM theme_publications WHERE theme_id = ?').get(theme.id).v) || 1;
-  db.prepare('UPDATE themes SET status = ? , updated_at = CURRENT_TIMESTAMP WHERE id = ?').run('published', theme.id);
-  db.prepare('INSERT INTO theme_publications (theme_id, version, status) VALUES (?,?,?)').run(theme.id, version, 'active');
-  db.prepare('UPDATE themes SET status = ? WHERE id != ? AND status = ?').run('archived', theme.id, 'published');
+  const version = (db.prepare('SELECT COALESCE(MAX(version),0)+1 as v FROM theme_publications WHERE theme_id = ? AND cafe_id = ?').get(theme.id, cafeId).v) || 1;
+  db.prepare('UPDATE themes SET status = ? , updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?').run('published', theme.id, cafeId);
+  db.prepare('INSERT INTO theme_publications (cafe_id, theme_id, version, status) VALUES (?,?,?,?)').run(cafeId, theme.id, version, 'active');
+  db.prepare('UPDATE themes SET status = ? WHERE id != ? AND status = ? AND cafe_id = ?').run('archived', theme.id, 'published', cafeId);
   let parsed = null;
   try { parsed = JSON.parse(theme.config); } catch (_) { }
-  broadcast('theme_updated', { active_theme: theme.slug, theme_config: parsed, version });
+  broadcast('theme_updated', { cafe_id: cafeId, active_theme: theme.slug, theme_config: parsed, version });
   res.json({ success: true, version });
 });
 
@@ -8529,6 +8725,7 @@ app.post('/api/themes/import', (req, res) => {
 
 // ── Save theme (enhanced) ──
 app.post('/api/themes', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { name, slug, occasion, config, css, actor_name, actor_id } = req.body;
   if (!name || !name.trim()) return res.status(400).json({ error: 'Theme name is required' });
   const safeSlug = (slug || name.toLowerCase().replace(/[^a-z0-9]+/g, '_')).trim();
@@ -8536,10 +8733,10 @@ app.post('/api/themes', (req, res) => {
   const v = validateTownsideTheme(configStr);
   if (!v.valid) return res.status(400).json({ error: 'Invalid theme config', details: v.errors });
   try {
-    const stmt = db.prepare('INSERT INTO themes (name, slug, occasion, config, css, status) VALUES (?,?,?,?,?,?)');
-    const info = stmt.run(name.trim(), safeSlug, occasion || null, configStr, sanitizeCss(css || ''), 'draft');
-    try { db.prepare(`INSERT INTO theme_versions (theme_id, label, config, css) VALUES (?, ?, ?, ?)`).run(info.lastInsertRowid, 'Initial save', configStr, sanitizeCss(css || '')); } catch (_) { }
-    auditLog(actor_id, actor_name || 'Owner', 'CREATE', 'theme', info.lastInsertRowid, null, { name, slug, occasion, css: !!css }, `Created theme "${name.trim()}"`, name.trim());
+    const stmt = db.prepare('INSERT INTO themes (cafe_id, name, slug, occasion, config, css, status) VALUES (?,?,?,?,?,?,?)');
+    const info = stmt.run(cafeId, name.trim(), `${safeSlug}_${cafeId}_${Date.now().toString(36)}`, occasion || null, configStr, sanitizeCss(css || ''), 'draft');
+    try { db.prepare(`INSERT INTO theme_versions (cafe_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?)`).run(cafeId, info.lastInsertRowid, 'Initial save', configStr, sanitizeCss(css || '')); } catch (_) { }
+    auditLog(actor_id, actor_name || 'Owner', 'CREATE', 'theme', info.lastInsertRowid, null, { cafe_id: cafeId, name, slug: safeSlug, occasion, css: !!css }, `Created theme "${name.trim()}"`, name.trim());
     res.json({ success: true, id: info.lastInsertRowid, slug: safeSlug });
   } catch (e) {
     res.status(400).json({ error: e.message });
@@ -8548,88 +8745,95 @@ app.post('/api/themes', (req, res) => {
 
 // ── Apply theme to a specific category ──
 app.post('/api/themes/:id/apply-category', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { category_id, actor_name, actor_id } = req.body;
-  const theme = db.prepare('SELECT * FROM themes WHERE id = ?').get(req.params.id);
+  let theme = db.prepare('SELECT * FROM themes WHERE id = ? AND (cafe_id = ? OR id <= 18)').get(req.params.id, cafeId);
   if (!theme) return res.status(404).json({ error: 'Theme not found' });
+  theme = themeForTenant(theme, cafeId);
   if (!category_id) return res.status(400).json({ error: 'category_id required' });
-  const cat = db.prepare('SELECT id FROM categories WHERE id = ?').get(category_id);
+  const cat = db.prepare('SELECT id FROM categories WHERE id = ? AND cafe_id = ?').get(category_id, cafeId);
   if (!cat) return res.status(404).json({ error: 'Category not found' });
-  const current = db.prepare('SELECT * FROM category_theme_overrides WHERE category_id = ?').get(category_id);
+  const current = db.prepare('SELECT * FROM category_theme_overrides WHERE category_id = ? AND cafe_id = ?').get(category_id, cafeId);
   if (current) {
-    try { db.prepare(`INSERT INTO theme_versions (category_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?)`).run(category_id, theme.id, `Override for category ${category_id}`, current.theme_config || null, current.css || null); } catch (_) { }
-    db.prepare(`UPDATE category_theme_overrides SET theme_config = ?, css = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE category_id = ?`).run(theme.config, sanitizeCss(theme.css || ''), category_id);
+    try { db.prepare(`INSERT INTO theme_versions (cafe_id, category_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?, ?)`).run(cafeId, category_id, theme.id, `Override for category ${category_id}`, current.theme_config || null, current.css || null); } catch (_) { }
+    db.prepare(`UPDATE category_theme_overrides SET theme_config = ?, css = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE category_id = ? AND cafe_id = ?`).run(theme.config, sanitizeCss(theme.css || ''), category_id, cafeId);
   } else {
-    db.prepare(`INSERT INTO category_theme_overrides (category_id, theme_config, css, active) VALUES (?, ?, ?, 1)`).run(category_id, theme.config, sanitizeCss(theme.css || ''));
+    db.prepare(`INSERT INTO category_theme_overrides (cafe_id, category_id, theme_config, css, active) VALUES (?, ?, ?, ?, 1)`).run(cafeId, category_id, theme.config, sanitizeCss(theme.css || ''));
   }
-  try { db.prepare(`INSERT INTO theme_versions (category_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?)`).run(category_id, theme.id, `Applied theme "${theme.name}"`, theme.config, sanitizeCss(theme.css || '')); } catch (_) { }
-  auditLog(actor_id, actor_name || 'Owner', 'APPLY', 'category_theme', category_id, null, { theme_id: theme.id, theme_name: theme.name }, `Applied theme "${theme.name}" to category ${category_id}`, theme.name);
+  try { db.prepare(`INSERT INTO theme_versions (cafe_id, category_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?, ?)`).run(cafeId, category_id, theme.id, `Applied theme "${theme.name}"`, theme.config, sanitizeCss(theme.css || '')); } catch (_) { }
+  auditLog(actor_id, actor_name || 'Owner', 'APPLY', 'category_theme', category_id, null, { cafe_id: cafeId, theme_id: theme.id, theme_name: theme.name }, `Applied theme "${theme.name}" to category ${category_id}`, theme.name);
   res.json({ success: true, category_id, theme_id: theme.id, message: `Theme "${theme.name}" applied to category` });
 });
 
 // ── Apply theme to all categories ──
 app.post('/api/themes/:id/apply-all', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { actor_name, actor_id } = req.body;
-  const theme = db.prepare('SELECT * FROM themes WHERE id = ?').get(req.params.id);
+  let theme = db.prepare('SELECT * FROM themes WHERE id = ? AND (cafe_id = ? OR id <= 18)').get(req.params.id, cafeId);
   if (!theme) return res.status(404).json({ error: 'Theme not found' });
-  const categories = db.prepare('SELECT id FROM categories').all();
+  theme = themeForTenant(theme, cafeId);
+  const categories = db.prepare('SELECT id FROM categories WHERE cafe_id = ?').all(cafeId);
   let applied = 0;
   for (const c of categories) {
-    const current = db.prepare('SELECT * FROM category_theme_overrides WHERE category_id = ?').get(c.id);
+    const current = db.prepare('SELECT * FROM category_theme_overrides WHERE category_id = ? AND cafe_id = ?').get(c.id, cafeId);
     if (current) {
-      db.prepare(`UPDATE category_theme_overrides SET theme_config = ?, css = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE category_id = ?`).run(theme.config, sanitizeCss(theme.css || ''), c.id);
+      db.prepare(`UPDATE category_theme_overrides SET theme_config = ?, css = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE category_id = ? AND cafe_id = ?`).run(theme.config, sanitizeCss(theme.css || ''), c.id, cafeId);
     } else {
-      db.prepare(`INSERT INTO category_theme_overrides (category_id, theme_config, css, active) VALUES (?, ?, ?, 1)`).run(c.id, theme.config, sanitizeCss(theme.css || ''));
+      db.prepare(`INSERT INTO category_theme_overrides (cafe_id, category_id, theme_config, css, active) VALUES (?, ?, ?, ?, 1)`).run(cafeId, c.id, theme.config, sanitizeCss(theme.css || ''));
     }
-    try { db.prepare(`INSERT INTO theme_versions (category_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?)`).run(c.id, theme.id, `Applied to all`, theme.config, sanitizeCss(theme.css || '')); } catch (_) { }
+    try { db.prepare(`INSERT INTO theme_versions (cafe_id, category_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?, ?)`).run(cafeId, c.id, theme.id, `Applied to all`, theme.config, sanitizeCss(theme.css || '')); } catch (_) { }
     applied++;
   }
-  auditLog(actor_id, actor_name || 'Owner', 'APPLY_ALL', 'category_theme', null, null, { theme_id: theme.id, theme_name: theme.name, count: applied }, `Applied theme "${theme.name}" to all ${applied} categories`, theme.name);
+  auditLog(actor_id, actor_name || 'Owner', 'APPLY_ALL', 'category_theme', null, null, { cafe_id: cafeId, theme_id: theme.id, theme_name: theme.name, count: applied }, `Applied theme "${theme.name}" to all ${applied} categories`, theme.name);
   res.json({ success: true, theme_id: theme.id, applied });
 });
 
 // ── List category theme overrides ──
 app.get('/api/themes/category-overrides', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const rows = db.prepare(`SELECT cto.*, c.name as category_name, c.slug as category_slug, t.name as theme_name
     FROM category_theme_overrides cto
     JOIN categories c ON c.id = cto.category_id
     LEFT JOIN themes t ON t.config = cto.theme_config
-    ORDER BY c.sort_order, c.name`).all();
+    WHERE cto.cafe_id = ? AND c.cafe_id = ?
+    ORDER BY c.sort_order, c.name`).all(cafeId, cafeId);
   res.json({ success: true, overrides: rows });
 });
 
 // ── Restore previous theme version for a category ──
 app.post('/api/themes/category-overrides/:category_id/restore-previous', (req, res) => {
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const { actor_name, actor_id } = req.body;
   const category_id = Number(req.params.category_id);
-  const prev = db.prepare(`SELECT * FROM theme_versions WHERE category_id = ? ORDER BY created_at DESC LIMIT 1 OFFSET 1`).get(category_id);
+  const prev = db.prepare(`SELECT * FROM theme_versions WHERE category_id = ? AND cafe_id = ? ORDER BY created_at DESC LIMIT 1 OFFSET 1`).get(category_id, cafeId);
   if (!prev) return res.status(404).json({ error: 'No previous version found' });
-  db.prepare(`UPDATE category_theme_overrides SET theme_config = ?, css = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE category_id = ?`).run(prev.config, prev.css || '', category_id);
-  try { db.prepare(`INSERT INTO theme_versions (category_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?)`).run(category_id, prev.theme_id, 'Restore previous', prev.config, prev.css || ''); } catch (_) { }
-  auditLog(actor_id, actor_name || 'Owner', 'RESTORE', 'category_theme', category_id, null, { previous_version_id: prev.id }, `Restored previous theme for category ${category_id}`, 'Theme');
+  db.prepare(`UPDATE category_theme_overrides SET theme_config = ?, css = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE category_id = ? AND cafe_id = ?`).run(prev.config, prev.css || '', category_id, cafeId);
+  try { db.prepare(`INSERT INTO theme_versions (cafe_id, category_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?, ?)`).run(cafeId, category_id, prev.theme_id, 'Restore previous', prev.config, prev.css || ''); } catch (_) { }
+  auditLog(actor_id, actor_name || 'Owner', 'RESTORE', 'category_theme', category_id, null, { cafe_id: cafeId, previous_version_id: prev.id }, `Restored previous theme for category ${category_id}`, 'Theme');
   res.json({ success: true, category_id, restored_from_version: prev.id });
 });
 
 // ── Undo last theme change for a category ──
 app.post('/api/themes/category-overrides/:category_id/undo', (req, res) => {
-  const { actor_name, actor_id } = req.body;
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const category_id = Number(req.params.category_id);
-  const rows = db.prepare(`SELECT * FROM theme_versions WHERE category_id = ? ORDER BY created_at DESC LIMIT 2`).all(category_id);
+  const rows = db.prepare(`SELECT * FROM theme_versions WHERE category_id = ? AND cafe_id = ? ORDER BY created_at DESC LIMIT 2`).all(category_id, cafeId);
   if (rows.length < 2) return res.status(400).json({ error: 'Nothing to undo' });
   const target = rows[1];
-  db.prepare(`UPDATE category_theme_overrides SET theme_config = ?, css = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE category_id = ?`).run(target.config, target.css || '', category_id);
-  try { db.prepare(`INSERT INTO theme_versions (category_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?)`).run(category_id, target.theme_id, 'Undo', target.config, target.css || ''); } catch (_) { }
+  db.prepare(`UPDATE category_theme_overrides SET theme_config = ?, css = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE category_id = ? AND cafe_id = ?`).run(target.config, target.css || '', category_id, cafeId);
+  try { db.prepare(`INSERT INTO theme_versions (cafe_id, category_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?, ?)`).run(cafeId, category_id, target.theme_id, 'Undo', target.config, target.css || ''); } catch (_) { }
   res.json({ success: true, category_id, undone_to_version: target.id });
 });
 
 // ── Redo (re-apply most recent non-current version) ──
 app.post('/api/themes/category-overrides/:category_id/redo', (req, res) => {
-  const { actor_name, actor_id } = req.body;
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const category_id = Number(req.params.category_id);
-  const rows = db.prepare(`SELECT * FROM theme_versions WHERE category_id = ? ORDER BY created_at DESC LIMIT 3`).all(category_id);
+  const rows = db.prepare(`SELECT * FROM theme_versions WHERE category_id = ? AND cafe_id = ? ORDER BY created_at DESC LIMIT 3`).all(category_id, cafeId);
   if (rows.length < 3) return res.status(400).json({ error: 'Nothing to redo' });
   const target = rows[2];
-  db.prepare(`UPDATE category_theme_overrides SET theme_config = ?, css = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE category_id = ?`).run(target.config, target.css || '', category_id);
-  try { db.prepare(`INSERT INTO theme_versions (category_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?)`).run(category_id, target.theme_id, 'Redo', target.config, target.css || ''); } catch (_) { }
+  db.prepare(`UPDATE category_theme_overrides SET theme_config = ?, css = ?, active = 1, updated_at = CURRENT_TIMESTAMP WHERE category_id = ? AND cafe_id = ?`).run(target.config, target.css || '', category_id, cafeId);
+  try { db.prepare(`INSERT INTO theme_versions (cafe_id, category_id, theme_id, label, config, css) VALUES (?, ?, ?, ?, ?, ?)`).run(cafeId, category_id, target.theme_id, 'Redo', target.config, target.css || ''); } catch (_) { }
   res.json({ success: true, category_id, redone_to_version: target.id });
 });
 
@@ -8720,7 +8924,7 @@ function runFestivalSchedulerTick() {
           }
           updateCafeSettings(activeCafe, {
             active_theme: 'classic',
-            theme_banner_text: mergedConfig?.announcement?.text || `Welcome to ${currentSettings?.cafe_name || 'Townside Cafe'}`,
+            theme_banner_text: mergedConfig?.announcement?.text || `Welcome to ${currentSettings?.cafe_name || 'Our Cafe'}`,
             theme_banner_active: 1,
             theme_config: JSON.stringify(mergedConfig)
           });
@@ -9190,26 +9394,39 @@ function logWAMessage(type, phone, name, message, status, category, cafeIdOverri
 }
 
 function getAuthSessionFromRequest(req) {
-  try {
-    const authHeader = req.get('authorization') || req.get('x-auth-token') || '';
-    const token = authHeader.replace(/^Bearer\s+/i, '').trim() || (req.body?.token || '').trim();
-    if (!token) return null;
-    const sess = db.prepare('SELECT * FROM auth_sessions WHERE token = ?').get(token);
-    if (sess && Number(sess.expires_at) > Date.now()) return sess;
-  } catch (_) {}
-  return null;
+  if (req.authSession) {
+    return {
+      user_phone: req.authSession.user?.phone || '',
+      role: req.authSession.role,
+      cafe_id: req.authSession.cafeId,
+      is_super_admin: req.authSession.isSuperAdmin
+    };
+  }
+  const token = security.extractBearerToken(req) || (req.body?.token || '').trim();
+  const sess = token ? security.verifySessionToken(db, token) : null;
+  if (!sess) return null;
+  return {
+    user_phone: sess.user?.phone || '',
+    role: sess.role,
+    cafe_id: sess.cafeId,
+    is_super_admin: sess.isSuperAdmin
+  };
 }
 
 app.get('/api/whatsapp-gateway/status', (req, res) => {
   const scope = req.query.scope === 'system' ? 'system' : 'cafe';
   if (scope === 'system') {
-    const sess = getAuthSessionFromRequest(req);
-    const isSuper = sess && (String(sess.user_phone).slice(-10) === '7696639192' || sess.role === 'superadmin');
-    if (!isSuper) return res.status(403).json({ error: 'Platform Auth WhatsApp controls are restricted to SuperAdmin.' });
+    if (!req.authUser || !req.authUser.is_super_admin) {
+      return res.status(403).json({ error: 'Platform Auth WhatsApp controls are restricted to SuperAdmin.' });
+    }
     return res.json(waGateway.getSystemGateway().getStatus());
   }
   const cafeId = req.cafeId || getActiveCafeId('townside');
-  return res.json(waGateway.getCafeOpsStatus(cafeId));
+  const st = waGateway.getCafeOpsStatus(cafeId);
+  if (!req.authUser) {
+    return res.json({ connected: !!st.connected, status: st.status || 'disconnected' });
+  }
+  return res.json(st);
 });
 
 // ── WA Analytics ──
@@ -9328,7 +9545,7 @@ app.post('/api/whatsapp-gateway/generate-ai-template', async (req, res) => {
 
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const menuUrl = s.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
 
     let aiResult = null;
@@ -9588,7 +9805,7 @@ app.post('/api/whatsapp-gateway/connect', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     if (scope === 'system') {
       const sess = getAuthSessionFromRequest(req);
-      const isSuper = sess && (String(sess.user_phone).slice(-10) === '7696639192' || sess.role === 'superadmin');
+      const isSuper = !!(req.authUser && req.authUser.is_super_admin);
       if (!isSuper) return res.status(403).json({ error: 'Platform Auth WhatsApp controls are restricted to SuperAdmin.' });
       const gw = waGateway.getSystemGateway();
       await gw.init(true);
@@ -9610,7 +9827,7 @@ app.post('/api/whatsapp-gateway/pairing-code', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
 
     const sess = getAuthSessionFromRequest(req);
-    const isSuper = !!(sess && (String(sess.user_phone).slice(-10) === '7696639192' || sess.role === 'superadmin'));
+    const isSuper = !!(req.authUser && req.authUser.is_super_admin);
     const isCafeAdmin = !!(sess && (isSuper || !sess.cafe_id || sess.cafe_id === cafeId));
 
     if (scope === 'system') {
@@ -9634,7 +9851,7 @@ app.post('/api/whatsapp-gateway/logout', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     if (scope === 'system') {
       const sess = getAuthSessionFromRequest(req);
-      const isSuper = sess && (String(sess.user_phone).slice(-10) === '7696639192' || sess.role === 'superadmin');
+      const isSuper = !!(req.authUser && req.authUser.is_super_admin);
       if (!isSuper) return res.status(403).json({ error: 'Platform Auth WhatsApp controls are restricted to SuperAdmin.' });
       const result = await waGateway.getSystemGateway().logout();
       return res.json(result);
@@ -9668,7 +9885,7 @@ app.post('/api/whatsapp-gateway/birthday-check', async (req, res) => {
   try {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
 
     if (req.body && req.body.phone) {
       const cleanPhone = String(req.body.phone).replace(/\D/g, '').slice(-10);
@@ -9698,7 +9915,7 @@ app.post('/api/whatsapp-gateway/birthday-check', async (req, res) => {
 });
 
 function buildTextBillReceipt(order, items, settings = {}, baseUrl = 'https://townsidecafe.in') {
-  const cafeName = settings.cafe_name || 'Townside Cafe';
+  const cafeName = settings.cafe_name || 'Our Cafe';
   const orderNo = order.order_number || order.id;
   const itemLines = (items || []).map(it => {
     const lineAmt = Number(it.line_total || (it.price || it.unit_price || 0) * (it.qty || 1)).toFixed(2);
@@ -9714,9 +9931,13 @@ function buildTextBillReceipt(order, items, settings = {}, baseUrl = 'https://to
     `Subtotal: ₹${Number(order.subtotal || order.total || 0).toFixed(2)}\n`;
   if (Number(order.discount || 0) > 0) text += `Discount: -₹${Number(order.discount).toFixed(2)}\n`;
   if (Number(order.tax || 0) > 0) text += `Tax (GST): ₹${Number(order.tax).toFixed(2)}\n`;
-  text += `💰 *Grand Total: ₹${Number(order.total || 0).toFixed(2)}*\n` +
-    `💳 Payment: ${(order.payment_method || 'CASH').toUpperCase()} (${(order.payment_status || 'PAID').toUpperCase()})\n` +
-    `📄 Online Slip: ${baseUrl}/slip/bill/${orderNo}\n\n` +
+    const billTok = security.makeTrackingToken(db, 'slip', orderNo, order.cafe_id || getActiveCafeId('townside'));
+    const billLink = (order.cafe_id && order.cafe_id !== 'townside')
+      ? `${baseUrl}/slip/bill/${orderNo}?cafe=${encodeURIComponent(order.cafe_id)}&t=${encodeURIComponent(billTok)}`
+      : `${baseUrl}/slip/bill/${orderNo}?t=${encodeURIComponent(billTok)}`;
+    text += `💰 *Grand Total: ₹${Number(order.total || 0).toFixed(2)}*\n` +
+      `💳 Payment: ${(order.payment_method || 'CASH').toUpperCase()} (${(order.payment_status || 'PAID').toUpperCase()})\n` +
+      `📄 Online Slip: ${billLink}\n\n` +
     `✨ Thank you for dining with *${cafeName}*! Visit again soon! 💖`;
   return text;
 }
@@ -9740,11 +9961,13 @@ const handleSendBillOrSlip = async (req, res) => {
 
     const items = enrichOrderItems(order.id);
     const settings = getCafeSettings(cafeId);
-    const cafeName = settings.cafe_name || 'Townside Cafe';
+    const cafeName = settings.cafe_name || 'Our Cafe';
     const baseUrl = getPublicBaseUrl(req);
+    const slipIdent = order.order_number || order.id;
+    const slipTok = security.makeTrackingToken(db, 'slip', slipIdent, cafeId);
     const slipUrl = cafeId === 'townside'
-      ? `${baseUrl}/slip/bill/${order.order_number || order.id}`
-      : `${baseUrl}/slip/bill/${order.order_number || order.id}?cafe=${encodeURIComponent(cafeId)}`;
+      ? `${baseUrl}/slip/bill/${slipIdent}?t=${encodeURIComponent(slipTok)}`
+      : `${baseUrl}/slip/bill/${slipIdent}?cafe=${encodeURIComponent(cafeId)}&t=${encodeURIComponent(slipTok)}`;
     const caption = `🧾 *${cafeName} — Bill Receipt #${order.order_number || order.id}*\n` +
       `👤 Guest: ${order.customer_name || 'Valued Guest'}\n` +
       `💰 Grand Total: ₹${Number(order.total).toFixed(2)} (${(order.payment_method || 'CASH').toUpperCase()})\n` +
@@ -9811,7 +10034,9 @@ app.post('/api/whatsapp-gateway/send-kot', async (req, res) => {
     }).join('\n');
 
     const baseUrl = getPublicBaseUrl(req);
-    const kotSlipUrl = `${baseUrl}/slip/kot/${order.order_number || order.id}${cafeId === 'townside' ? '' : '?cafe=' + encodeURIComponent(cafeId)}`;
+    const kotIdent = order.order_number || order.id;
+    const kotTok = security.makeTrackingToken(db, 'slip', kotIdent, cafeId);
+    const kotSlipUrl = `${baseUrl}/slip/kot/${kotIdent}?${cafeId === 'townside' ? '' : 'cafe=' + encodeURIComponent(cafeId) + '&'}t=${encodeURIComponent(kotTok)}`;
     const caption = `🍳 *K.O.T. TICKET #${order.order_number || order.id}* (${settings.cafe_name || 'Cafe'})\n` +
       `🪑 Type: ${(order.type || 'dine_in').toUpperCase()}\n` +
       `⏱️ Ready: ${order.estimated_ready_min || order.estimated_prep_time || 15}–${order.estimated_ready_max || ((order.estimated_prep_time || 15) + 5)} Mins\n\n` +
@@ -9851,7 +10076,7 @@ app.post('/api/whatsapp-gateway/check-birthdays', async (req, res) => {
 
     const results = [];
     const settings = getCafeSettings(cafeId);
-    const cafeName = settings.cafe_name || 'Townside Cafe';
+    const cafeName = settings.cafe_name || 'Our Cafe';
     const menuUrl = settings.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
 
     for (const cust of customers) {
@@ -9930,7 +10155,7 @@ app.post('/api/whatsapp-gateway/send-menu', async (req, res) => {
     if (!phone) return res.status(400).json({ error: 'Phone number required' });
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const menuUrl = s.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
 
     const menuMsg = `📋 *${cafeName} — Digital Menu & Catalog* ☕\n\n` +
@@ -9953,7 +10178,7 @@ app.post('/api/whatsapp-gateway/send-greeting', async (req, res) => {
     const { phone, customer_name, custom_text } = req.body;
     if (!phone) return res.status(400).json({ error: 'Phone number required' });
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const menuUrl = s.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
 
     const greetingText = custom_text || s.whatsapp_greeting_message ||
@@ -9978,7 +10203,7 @@ app.post('/api/whatsapp-gateway/send-loyalty', async (req, res) => {
     const { phone, customer_name, points_added, order_number } = req.body;
     if (!phone) return res.status(400).json({ error: 'Phone number required' });
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
 
     const cleanP = phone.replace(/\D/g, '').slice(-10);
     const cust = db.prepare('SELECT id, name, loyalty_points FROM customers WHERE cafe_id = ? AND phone LIKE ?').get(cafeId, `%${cleanP}%`);
@@ -10005,7 +10230,7 @@ app.post('/api/whatsapp-gateway/send-feedback', async (req, res) => {
     const { phone, customer_name } = req.body;
     if (!phone) return res.status(400).json({ error: 'Phone number required' });
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const reviewLink = s.google_review_url || (cafeId === 'townside' ? 'https://g.page/r/townsidecafe/review' : '');
 
     const fbMsg = `⭐ *How was your dining experience at ${cafeName}?* 💬\n\n` +
@@ -10028,7 +10253,7 @@ app.post('/api/whatsapp-gateway/send-feedback-request', async (req, res) => {
     const { phone, customer_name, order_number } = req.body;
     if (!phone) return res.status(400).json({ error: 'Phone number required' });
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const reviewLink = s.google_review_url || (cafeId === 'townside' ? 'https://g.page/r/townsidecafe/review' : '');
 
     const fbMsg = `⭐ *How was your dining experience at ${cafeName}?* 💬\n\n` +
@@ -10052,9 +10277,9 @@ app.post('/api/whatsapp-gateway/test-bot', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const { phone, keyword } = req.body || {};
     const s = getCafeSettings(cafeId);
-    const testPhone = phone || s.cafe_phone || '7696639192';
+    const testPhone = phone || s.cafe_phone || '';
     const testKw = (keyword || 'menu').trim();
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const menuUrl = s.whatsapp_menu_url || getPublicMenuUrl(req, cafeId);
 
     let reply = `🤖 *${cafeName} 24x7 Auto-Responder Bot Test* ☕✨\n\n` +
@@ -10079,7 +10304,7 @@ app.post('/api/whatsapp/format-dispatch', (req, res) => {
     if (!order) return res.status(400).json({ error: 'Order data required' });
 
     const s = getCafeSettings(cafeId);
-    const cafeName = s.cafe_name || 'Townside Cafe';
+    const cafeName = s.cafe_name || 'Our Cafe';
     const chefPhone = s.chef_whatsapp || '';
 
     const displayOrderNo = orderNumber || order.order_number || 'NEW';
@@ -10094,7 +10319,7 @@ app.post('/api/whatsapp/format-dispatch', (req, res) => {
     kotText += `📅 Time: ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}\n`;
     kotText += `──────────────────\n`;
     kotText += `📄 *View & Print Thermal KOT Slip:*\n`;
-    kotText += `${req.protocol}://${req.get('host')}/slip/kot/${displayOrderNo}${cafeId === 'townside' ? '' : '?cafe=' + encodeURIComponent(cafeId)}\n`;
+    kotText += `${req.protocol}://${req.get('host')}/slip/kot/${displayOrderNo}?${cafeId === 'townside' ? '' : 'cafe=' + encodeURIComponent(cafeId) + '&'}t=${encodeURIComponent(security.makeTrackingToken(db, 'slip', displayOrderNo, cafeId))}\n`;
     kotText += `──────────────────\n`;
     kotText += `👨‍🍳 *Chef: Start preparation immediately!*`;
 
@@ -10106,7 +10331,7 @@ app.post('/api/whatsapp/format-dispatch', (req, res) => {
     billText += `Payment: ${(order.payment_method || 'CASH').toUpperCase()}\n`;
     billText += `──────────────────\n`;
     billText += `📄 *View & Print Thermal Bill Slip:*\n`;
-    billText += `${req.protocol}://${req.get('host')}/slip/bill/${displayOrderNo}${cafeId === 'townside' ? '' : '?cafe=' + encodeURIComponent(cafeId)}\n`;
+    billText += `${req.protocol}://${req.get('host')}/slip/bill/${displayOrderNo}?${cafeId === 'townside' ? '' : 'cafe=' + encodeURIComponent(cafeId) + '&'}t=${encodeURIComponent(security.makeTrackingToken(db, 'slip', displayOrderNo, cafeId))}\n`;
     billText += `──────────────────\n`;
     billText += `✨ *Thank you for dining with ${cafeName}!* Visit again soon!`;
 
@@ -10140,22 +10365,23 @@ app.post('/api/whatsapp/format-dispatch', (req, res) => {
 app.get('/slip/bill/:orderIdentifier', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const ident = req.params.orderIdentifier;
-  let order = null;
-  if (ident && ident !== 'NEW' && ident !== 'latest' && ident !== 'LIVE') {
-    order = db.prepare('SELECT * FROM orders WHERE (order_number = ? OR id = ?) AND cafe_id = ?').get(ident, ident, cafeId)
-      || db.prepare('SELECT * FROM orders WHERE order_number = ? OR id = ?').get(ident, ident);
-  }
-  if (!order) {
-    order = db.prepare('SELECT * FROM orders WHERE cafe_id = ? ORDER BY id DESC LIMIT 1').get(cafeId);
-  }
+  const isLatestAlias = !ident || ident === 'NEW' || ident === 'latest' || ident === 'LIVE';
+  const order = isLatestAlias
+    ? db.prepare('SELECT * FROM orders WHERE cafe_id = ? ORDER BY id DESC LIMIT 1').get(cafeId)
+    : db.prepare('SELECT * FROM orders WHERE (order_number = ? OR id = ?) AND cafe_id = ?').get(ident, ident, cafeId);
+
   if (!order) {
     const sFallback = getCafeSettings(cafeId);
-    return res.status(404).send(`<div style="font-family:sans-serif; text-align:center; padding:40px"><h2>${escapeXml(sFallback?.cafe_name || 'Cafe')}</h2><p>No orders yet</p></div>`);
+    return res.status(404).send(`<div style="font-family:sans-serif; text-align:center; padding:40px"><h2>${escapeXml(sFallback?.cafe_name || 'Restaurant')}</h2><p>Order slip not found</p></div>`);
   }
   const resolvedCafeId = order.cafe_id || cafeId;
   const items = resolveOrderItemsFallback(order, []);
-  const settings = getCafeSettings(resolvedCafeId);
-  const tables = order.table_id ? db.prepare('SELECT * FROM tables WHERE id = ?').get(order.table_id) : null;
+  const settings = getCafeSettings(resolvedCafeId) || {};
+  const tables = order.table_id ? db.prepare('SELECT * FROM tables WHERE id = ? AND cafe_id = ?').get(order.table_id, resolvedCafeId) : null;
+  const cafeName = settings.cafe_name || 'Restaurant';
+  const cafeTagline = settings.cafe_tagline || 'Freshly Prepared For You';
+  const cafeLogo = settings.cafe_logo || '/logo.png';
+  const currSym = settings.currency_symbol || '₹';
 
   const dateStr = new Date(order.created_at || Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   const timeStr = new Date(order.created_at || Date.now()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
@@ -10172,8 +10398,8 @@ app.get('/slip/bill/:orderIdentifier', (req, res) => {
         ${extraCusts.length > 0 ? `<div style="font-size:10px; color:#222; margin-top:1px">↳ ${escapeXml(extraCusts.map(c => c.name || c.label).join(', '))}</div>` : ''}
         ${it.notes ? `<div style="font-size:10px; color:#555">↳ ${escapeXml(it.notes)}</div>` : ''}
       </td>
-      <td style="padding:6px 4px; text-align:center; vertical-align:top; font-size:13px">${it.qty}</td>
-      <td style="padding:6px 0; text-align:right; vertical-align:top; font-size:13px; font-weight:700">₹${Number(it.line_total || (it.qty * it.unit_price)).toFixed(2)}</td>
+      <td style="padding:6px 4px; text-align:center; vertical-align:top; font-size:13px">${Number(it.qty) || 1}</td>
+      <td style="padding:6px 0; text-align:right; vertical-align:top; font-size:13px; font-weight:700">${escapeXml(currSym)}${Number(it.line_total || (it.qty * it.unit_price)).toFixed(2)}</td>
     </tr>`;
   }).join('');
 
@@ -10183,7 +10409,7 @@ app.get('/slip/bill/:orderIdentifier', (req, res) => {
     <head>
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>Bill Slip #${order.order_number || order.id} · Townside Cafe</title>
+      <title>Bill Slip #${escapeXml(order.order_number || order.id)} · ${escapeXml(cafeName)}</title>
       <style>
         @page { margin: 0; size: 80mm auto; }
         * { box-sizing: border-box; }
@@ -10233,28 +10459,28 @@ app.get('/slip/bill/:orderIdentifier', (req, res) => {
       </div>
       <div class="bill-slip">
         <div style="text-align:center">
-          <img src="/logo.png" alt="Townside Cafe" style="width:54px; height:54px; object-fit:contain; border-radius:50%; margin:0 auto 4px auto; display:block" onerror="this.style.display='none'" />
-          <div style="font-size:18px; font-weight:900; letter-spacing:1px; text-transform:uppercase">TOWNSIDE CAFE</div>
-          <div style="font-size:11px; font-weight:700; font-style:italic; margin-top:1px">Sip · Bite · Vibe</div>
-          <div style="font-size:10px; color:#333; margin-top:2px">${settings.cafe_address || 'Bhanguri Mor, Dalhousie Road, Bhatwan, Nalloh'}</div>
-          <div style="font-size:10px; color:#333">Ph: +91 ${settings.cafe_phone || '7696639192'} · 100% Pure Veg</div>
-          ${order.gst_number ? `<div style="font-size:10px; font-weight:700">GSTIN: ${order.gst_number}</div>` : ''}
+          <img src="${escapeXml(cafeLogo)}" alt="${escapeXml(cafeName)}" style="width:54px; height:54px; object-fit:contain; border-radius:50%; margin:0 auto 4px auto; display:block" onerror="this.style.display='none'" />
+          <div style="font-size:18px; font-weight:900; letter-spacing:1px; text-transform:uppercase">${escapeXml(cafeName)}</div>
+          <div style="font-size:11px; font-weight:700; font-style:italic; margin-top:1px">${escapeXml(cafeTagline)}</div>
+          ${settings.cafe_address ? `<div style="font-size:10px; color:#333; margin-top:2px">${escapeXml(settings.cafe_address)}</div>` : ''}
+          ${settings.cafe_phone ? `<div style="font-size:10px; color:#333">Ph: ${escapeXml(settings.cafe_phone)}</div>` : ''}
+          ${order.gst_number ? `<div style="font-size:10px; font-weight:700">GSTIN: ${escapeXml(order.gst_number)}</div>` : ''}
           <div style="border-top:1px dashed #000; margin:10px 0 8px"></div>
         </div>
 
         <div style="font-size:11.5px; background:#f9f9f9; border:1px solid #ddd; border-radius:4px; padding:6px 8px; margin-bottom:10px">
           <div style="display:flex; justify-content:space-between">
-            <span><b>Bill / Order #:</b> #${order.order_number || order.id}</span>
-            <span style="font-weight:800">[${(order.type || 'dine_in').toUpperCase()}]</span>
+            <span><b>Bill / Order #:</b> #${escapeXml(order.order_number || order.id)}</span>
+            <span style="font-weight:800">[${escapeXml((order.type || 'dine_in').toUpperCase())}]</span>
           </div>
           <div style="display:flex; justify-content:space-between; margin-top:2px">
-            <span><b>Date:</b> ${dateStr}</span>
-            <span><b>Time:</b> ${timeStr}</span>
+            <span><b>Date:</b> ${escapeXml(dateStr)}</span>
+            <span><b>Time:</b> ${escapeXml(timeStr)}</span>
           </div>
-          <div style="margin-top:2px"><b>Table / Service:</b> ${tableText}</div>
+          <div style="margin-top:2px"><b>Table / Service:</b> ${escapeXml(tableText)}</div>
           <div style="border-top:1px dotted #ccc; margin:4px 0 3px"></div>
-          <div><b>Customer:</b> ${order.customer_name || 'Walk-in Guest'}</div>
-          ${order.customer_phone ? `<div><b>Phone:</b> +91 ${order.customer_phone}</div>` : ''}
+          <div><b>Customer:</b> ${escapeXml(order.customer_name || 'Walk-in Guest')}</div>
+          ${order.customer_phone ? `<div><b>Phone:</b> ${escapeXml(order.customer_phone)}</div>` : ''}
         </div>
 
         <table style="width:100%; border-collapse:collapse; margin-bottom:10px">
@@ -10273,43 +10499,43 @@ app.get('/slip/bill/:orderIdentifier', (req, res) => {
         <div style="border-top:1.5px solid #000; padding-top:6px; font-size:12px">
           <div style="display:flex; justify-content:space-between; margin-bottom:2px">
             <span>Subtotal:</span>
-            <span>₹${Number(order.subtotal || 0).toFixed(2)}</span>
+            <span>${escapeXml(currSym)}${Number(order.subtotal || 0).toFixed(2)}</span>
           </div>
           ${Number(order.discount || 0) > 0 ? `
             <div style="display:flex; justify-content:space-between; margin-bottom:2px; color:#b91c1c">
               <span>Discount:</span>
-              <span>-₹${Number(order.discount).toFixed(2)}</span>
+              <span>-${escapeXml(currSym)}${Number(order.discount).toFixed(2)}</span>
             </div>
           ` : ''}
           ${Number(order.tax || 0) > 0 ? `
             <div style="display:flex; justify-content:space-between; margin-bottom:2px">
-              <span>GST (5%):</span>
-              <span>₹${Number(order.tax).toFixed(2)}</span>
+              <span>${escapeXml(settings.tax_label || 'Tax')} (${Number(settings.tax_rate || 5)}%):</span>
+              <span>${escapeXml(currSym)}${Number(order.tax).toFixed(2)}</span>
             </div>
           ` : ''}
           ${Number(order.parcel_charge || 0) > 0 ? `
             <div style="display:flex; justify-content:space-between; margin-bottom:2px">
               <span>Parcel / Packing:</span>
-              <span>₹${Number(order.parcel_charge).toFixed(2)}</span>
+              <span>${escapeXml(currSym)}${Number(order.parcel_charge).toFixed(2)}</span>
             </div>
           ` : ''}
           ${Number(order.extra_dip_charge || 0) > 0 ? `
             <div style="display:flex; justify-content:space-between; margin-bottom:2px">
-              <span>🥫 Extra Dip (${order.extra_dip_name || 'Dip'}):</span>
-              <span>₹${Number(order.extra_dip_charge).toFixed(2)}</span>
+              <span>🥫 Extra Dip (${escapeXml(order.extra_dip_name || 'Dip')}):</span>
+              <span>${escapeXml(currSym)}${Number(order.extra_dip_charge).toFixed(2)}</span>
             </div>
           ` : ''}
           <div style="border-top:1.5px dashed #000; margin:6px 0"></div>
           <div style="display:flex; justify-content:space-between; font-size:16px; font-weight:900">
             <span>TOTAL:</span>
-            <span>₹${Number(order.total || 0).toFixed(2)}</span>
+            <span>${escapeXml(currSym)}${Number(order.total || 0).toFixed(2)}</span>
           </div>
-          <div style="font-size:11px; margin-top:3px; color:#444">Payment: ${(order.payment_method || 'CASH').toUpperCase()} · ${(order.payment_status || 'PAID').toUpperCase()}</div>
+          <div style="font-size:11px; margin-top:3px; color:#444">Payment: ${escapeXml((order.payment_method || 'CASH').toUpperCase())} · ${escapeXml((order.payment_status || 'PAID').toUpperCase())}</div>
         </div>
 
         <div style="border-top:1.5px solid #000; margin:14px 0 8px"></div>
         <div style="text-align:center; font-size:11px; font-weight:800">
-          ✨ Thank you for dining with Townside Cafe! ✨
+          ✨ Thank you for dining with ${escapeXml(cafeName)}! ✨
           <div style="font-size:9.5px; font-weight:400; color:#555; margin-top:2px">Please visit again soon!</div>
         </div>
       </div>
@@ -10323,20 +10549,21 @@ app.get('/slip/bill/:orderIdentifier', (req, res) => {
 app.get('/slip/kot/:orderIdentifier', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const ident = req.params.orderIdentifier;
-  let order = null;
-  if (ident && ident !== 'NEW' && ident !== 'latest' && ident !== 'LIVE') {
-    order = db.prepare('SELECT * FROM orders WHERE (order_number = ? OR id = ?) AND cafe_id = ?').get(ident, ident, cafeId)
-      || db.prepare('SELECT * FROM orders WHERE order_number = ? OR id = ?').get(ident, ident);
-  }
-  if (!order) {
-    order = db.prepare('SELECT * FROM orders WHERE cafe_id = ? ORDER BY id DESC LIMIT 1').get(cafeId);
-  }
+  const isLatestAlias = !ident || ident === 'NEW' || ident === 'latest' || ident === 'LIVE';
+  const order = isLatestAlias
+    ? db.prepare('SELECT * FROM orders WHERE cafe_id = ? ORDER BY id DESC LIMIT 1').get(cafeId)
+    : db.prepare('SELECT * FROM orders WHERE (order_number = ? OR id = ?) AND cafe_id = ?').get(ident, ident, cafeId);
+
   if (!order) {
     const sFallback = getCafeSettings(cafeId);
-    return res.status(404).send(`<div style="font-family:sans-serif; text-align:center; padding:40px"><h2>${escapeXml(sFallback?.cafe_name || 'Cafe')}</h2><p>No orders yet</p></div>`);
+    return res.status(404).send(`<div style="font-family:sans-serif; text-align:center; padding:40px"><h2>${escapeXml(sFallback?.cafe_name || 'Restaurant')}</h2><p>KOT slip not found</p></div>`);
   }
+  const resolvedCafeId = order.cafe_id || cafeId;
+  const settings = getCafeSettings(resolvedCafeId) || {};
+  const cafeName = settings.cafe_name || 'Restaurant';
+  const currSym = settings.currency_symbol || '₹';
   const items = resolveOrderItemsFallback(order, []);
-  const tables = order.table_id ? db.prepare('SELECT * FROM tables WHERE id = ?').get(order.table_id) : null;
+  const tables = order.table_id ? db.prepare('SELECT * FROM tables WHERE id = ? AND cafe_id = ?').get(order.table_id, resolvedCafeId) : null;
 
   const dateStr = new Date(order.created_at || Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
   const timeStr = new Date(order.created_at || Date.now()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
@@ -10353,7 +10580,7 @@ app.get('/slip/kot/:orderIdentifier', (req, res) => {
         ${extraCusts.length > 0 ? `<div style="font-size:11px; font-weight:700; color:#111; margin-top:2px">↳ ${escapeXml(extraCusts.map(c => c.name || c.label).join(', '))}</div>` : ''}
         ${it.notes ? `<div style="font-size:11px; font-weight:700; color:#333; margin-top:1px">↳ Note: ${escapeXml(it.notes)}</div>` : ''}
       </td>
-      <td style="text-align:right; font-size:18px; font-weight:900; padding:6px 0; vertical-align:top">${it.qty}</td>
+      <td style="text-align:right; font-size:18px; font-weight:900; padding:6px 0; vertical-align:top">${Number(it.qty) || 1}</td>
     </tr>`;
   }).join('');
 
@@ -10363,7 +10590,7 @@ app.get('/slip/kot/:orderIdentifier', (req, res) => {
     <head>
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width, initial-scale=1.0">
-      <title>KOT Ticket #${order.order_number || order.id} · Townside Cafe</title>
+      <title>KOT Ticket #${escapeXml(order.order_number || order.id)} · ${escapeXml(cafeName)}</title>
       <style>
         @page { margin: 0; size: 80mm auto; }
         * { box-sizing: border-box; }
@@ -10406,33 +10633,33 @@ app.get('/slip/kot/:orderIdentifier', (req, res) => {
     </head>
     <body>
       <div class="no-print">
-        <button class="btn-print" onclick="window.print()">🍳 Print KOT Slip</button>
+        <button class="btn-print" onclick="window.print()">🖨️ Print KOT Slip</button>
       </div>
       <div class="kot-slip">
         <div style="text-align:center">
           <div style="font-size:20px; font-weight:900; letter-spacing:2px; border-bottom:2px solid #000; padding-bottom:3px; display:inline-block">K.O.T.</div>
-          <div style="font-size:13px; font-weight:800; margin-top:3px">TOWNSIDE CAFE KITCHEN</div>
+          <div style="font-size:13px; font-weight:800; margin-top:3px">${escapeXml(cafeName.toUpperCase())} KITCHEN</div>
           <div style="border-top:1px dashed #000; margin:6px 0"></div>
         </div>
 
         <div style="font-size:12px; background:#f9f9f9; border:1px solid #ddd; border-radius:4px; padding:6px 8px; margin-bottom:8px">
           <div style="display:flex; justify-content:space-between">
-            <span><b>KOT / Order #:</b> #${order.order_number || order.id}</span>
-            <span style="font-weight:800">[${(order.type || 'dine_in').toUpperCase()}]</span>
+            <span><b>KOT / Order #:</b> #${escapeXml(order.order_number || order.id)}</span>
+            <span style="font-weight:800">[${escapeXml((order.type || 'dine_in').toUpperCase())}]</span>
           </div>
           <div style="display:flex; justify-content:space-between; margin-top:2px">
-            <span><b>Table:</b> ${tableText}</span>
-            <span><b>Time:</b> ${timeStr}</span>
+            <span><b>Table:</b> ${escapeXml(tableText)}</span>
+            <span><b>Time:</b> ${escapeXml(timeStr)}</span>
           </div>
-          <div style="font-size:11px; color:#444"><b>Date:</b> ${dateStr}</div>
+          <div style="font-size:11px; color:#444"><b>Date:</b> ${escapeXml(dateStr)}</div>
           ${order.notes ? `
             <div style="background:#fff3cd; color:#856404; padding:5px 7px; margin-top:5px; border-radius:4px; font-weight:700">
-              👨‍🍳 Note: ${order.notes}
+              👨‍🍳 Note: ${escapeXml(order.notes)}
             </div>
           ` : ''}
           ${order.extra_dip_charge > 0 ? `
             <div style="background:#fef3c7; color:#92400e; padding:4px 6px; margin-top:4px; border-radius:4px; font-weight:800; font-size:11.5px">
-              🥫 EXTRA DIP: ${order.extra_dip_name || 'Dip'} (+₹${order.extra_dip_charge})
+              🥫 EXTRA DIP: ${escapeXml(order.extra_dip_name || 'Dip')} (+${escapeXml(currSym)}${Number(order.extra_dip_charge).toFixed(2)})
             </div>
           ` : ''}
         </div>
@@ -10451,7 +10678,7 @@ app.get('/slip/kot/:orderIdentifier', (req, res) => {
 
         <div style="border-top:2px solid #000; margin:10px 0 6px"></div>
         <div style="text-align:center; font-size:11.5px; font-weight:900">*** SEND TO KITCHEN / BARISTA ***</div>
-        <div style="text-align:center; font-size:9.5px; color:#666">Townside Cafe Kitchen System</div>
+        <div style="text-align:center; font-size:9.5px; color:#666">${escapeXml(cafeName)} Kitchen System</div>
       </div>
     </body>
     </html>
@@ -10724,7 +10951,7 @@ function generateThermalBillSVG(order, items, settings = {}) {
   Y += 16;
   elements.push(svgVectorText(settings.cafe_address || 'Bhanguri Mor, Dalhousie Rd, Bhatwan', W / 2, Y, { size: 9.5, align: 'middle', fill: '#444444', maxWidth: 340 }));
   Y += 15;
-  elements.push(svgVectorText(`Ph: +91 ${settings.cafe_phone || '7696639192'} · 100% Pure Veg`, W / 2, Y, { size: 9.5, align: 'middle', fill: '#444444', maxWidth: 340 }));
+  elements.push(svgVectorText(`${settings.cafe_phone ? 'Ph: +91 ' + settings.cafe_phone + ' · ' : ''}${settings.cafe_food_type || settings.food_type || ''}`, W / 2, Y, { size: 9.5, align: 'middle', fill: '#444444', maxWidth: 340 }));
   Y += 18;
 
   elements.push(`<line x1="20" y1="${Y}" x2="${W - 20}" y2="${Y}" stroke="#000000" stroke-width="1.5" stroke-dasharray="5,4" />`);
@@ -10808,8 +11035,9 @@ function generateThermalBillSVG(order, items, settings = {}) {
   elements.push(svgVectorText(`Payment: ${(order.payment_method || 'CASH').toUpperCase()} · ${(order.payment_status || 'PAID').toUpperCase()}`, 22, Y, { size: 10.5, bold: true, fill: '#333333', maxWidth: 336 }));
   Y += 22;
 
-  const upiId = settings.upi_id || '7696639192@upi';
-  const cafeName = settings.cafe_name || 'Townside Cafe';
+  // Never fall back to another business's UPI ID: no configured VPA = no payment QR on the slip.
+  const upiId = String(settings.upi_id || '').trim();
+  const cafeName = settings.cafe_name || 'Cafe';
   const cleanRef = String(order.order_number || order.id || '').replace(/[^a-zA-Z0-9]/g, '');
   const cleanNote = `Order #${order.order_number || order.id} - ${cafeName}`.replace(/[^\w\s-]/g, '').trim();
   const upiString = `upi://pay?pa=${upiId}&pn=${encodeURIComponent(cafeName)}&am=${Number(order.total || 0).toFixed(2)}&cu=INR&tn=${encodeURIComponent(cleanNote)}&tr=${cleanRef}`;
@@ -10821,6 +11049,7 @@ function generateThermalBillSVG(order, items, settings = {}) {
   elements.push(svgVectorText(`₹${Number(order.total || 0).toFixed(2)}`, W / 2, Y + 34, { size: 13.5, bold: true, align: 'middle', fill: '#0b6623' }));
 
   try {
+    if (!upiId) throw new Error('UPI ID not configured for this business');
     const qrCode = QRCode.create(upiString, { errorCorrectionLevel: 'M' });
     const qrGridSize = qrCode.modules.size;
     const boxSize = 120;
@@ -10934,7 +11163,7 @@ function generateThermalKotSVG(order, items, settings = {}) {
   Y += 20;
   elements.push(svgVectorText('*** SEND TO KITCHEN / BARISTA ***', W / 2, Y, { size: 11, bold: true, align: 'middle', fill: '#000000', maxWidth: 340 }));
   Y += 15;
-  elements.push(svgVectorText(`${settings.cafe_name || 'Townside Cafe'} Kitchen System`, W / 2, Y, { size: 9.5, align: 'middle', fill: '#666666', maxWidth: 340 }));
+  elements.push(svgVectorText(`${settings.cafe_name || 'Our Cafe'} Kitchen System`, W / 2, Y, { size: 9.5, align: 'middle', fill: '#666666', maxWidth: 340 }));
   Y += 25;
 
   return `
@@ -11073,22 +11302,37 @@ app.get('/api/slip/image/kot/:orderIdentifier', handleSlipImageGET);
 app.get('/api/slip/image/:targetType/:orderIdentifier', handleSlipImageGET);
 app.get('/slip/image/:targetType/:orderIdentifier', handleSlipImageGET);
 
-// ── Serve admin and customer menu SPA routes ──
+// ── Serve admin and customer menu SPA routes ONLY (Fail closed on unknown paths) ──
 app.use((req, res) => {
-  if (req.path.startsWith('/api')) return res.status(404).json({ error: 'Not found' });
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
-  if (req.path.startsWith('/Menu/admin') || req.path.startsWith('/admin')) {
+  if (req.path.startsWith('/api') || req.path.startsWith('/slip')) return res.status(404).json({ error: 'Not found' });
+  const accept = String(req.get('accept') || '');
+  const p = req.path || '/';
+  const setNoCache = () => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  };
+  if (p === '/Menu/admin' || p === '/Menu/admin/' || p === '/admin' || p === '/admin/') {
+    setNoCache();
     return res.sendFile(path.join(__dirname, '../admin/index.html'));
   }
-  if (req.path.startsWith('/Menu')) {
+  if (p === '/Menu' || p === '/Menu/') {
+    setNoCache();
     return res.sendFile(path.join(__dirname, '../index.html'));
   }
-  if (req.path.startsWith('/welcome') || req.path === '/') {
+  if (p === '/app' || p === '/app/' || p === '/Menu/app' || p === '/Menu/app/') {
+    setNoCache();
+    return res.sendFile(path.join(__dirname, '../app/index.html'));
+  }
+  if (p === '/welcome' || p === '/welcome/' || p === '/') {
+    setNoCache();
     return res.sendFile(path.join(__dirname, '../welcome/index.html'));
   }
-  res.sendFile(path.join(__dirname, '../admin/index.html'));
+  if (accept.includes('text/html') && (p.startsWith('/admin/') || p.startsWith('/Menu/admin/'))) {
+    setNoCache();
+    return res.sendFile(path.join(__dirname, '../admin/index.html'));
+  }
+  return res.status(404).json({ error: 'Not found' });
 });
 
 server.listen(PORT, () => {
@@ -11102,7 +11346,7 @@ server.listen(PORT, () => {
   try {
     waGateway.initAllSavedGateways(
       (statusData) => {
-        broadcast('whatsapp_gateway_status', statusData);
+        broadcast('whatsapp_gateway_status', statusData, statusData?.cafe_id || null);
       },
       async ({ cafeId: incomingCafeId, phone, jid, name, text, rawMessage }) => {
         const cafeId = incomingCafeId || 'townside';
@@ -11115,7 +11359,7 @@ server.listen(PORT, () => {
             if (!rawText) return;
 
             const lower = rawText.toLowerCase();
-            const cafeName = s.cafe_name || 'Townside Cafe';
+            const cafeName = s.cafe_name || 'Our Cafe';
             const menuUrl = s.whatsapp_menu_url || (cafeId === 'townside' ? 'https://townsidecafe.in/Menu/' : `https://townsidecafe.in/Menu/?cafe=${encodeURIComponent(cafeId)}`);
             const customerName = name || 'Valued Guest';
             const targetRecipient = jid || phone;

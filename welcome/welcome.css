@@ -2231,3 +2231,6 @@ body {
     padding: 11px 0;
   }
 }
+
+/* Content stays visible for print and for reduced-motion users */
+@media (prefers-reduced-motion: reduce), print { .reveal-on-scroll { opacity: 1 !important; transform: none !important; } }

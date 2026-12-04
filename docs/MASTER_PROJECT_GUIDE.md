@@ -29,7 +29,7 @@ This Master Folder contains the **entire Townside Cafe platform**: Backend API, 
      - `POST /api/auth/send-whatsapp-otp` checks `cafes.phone`, `staff.phone`, or master number `7696639192`.
      - OTPs persist in SQLite `wa_otp_codes` table (survives server restarts, 15s resend cooldown, 5-min expiry).
      - **Important:** When the WhatsApp bot number and Owner number are the same (`7696639192`), OTP arrives in WhatsApp's **"Message Yourself"** chat (notifications may be silent on the phone).
-   - **Emergency Master Passcode:** Works anytime even if WhatsApp is offline (`POST /api/auth/verify-master-passcode`, default PIN `9988` for `7696639192`).
+   - **Emergency Master Passcode:** Works anytime even if WhatsApp is offline (`POST /api/auth/verify-master-passcode`; no default PIN, set per cafe).
 
 ---
 

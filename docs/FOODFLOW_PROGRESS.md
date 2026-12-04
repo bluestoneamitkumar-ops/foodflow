@@ -1,0 +1,86 @@
+# FoodFlow — Development Progress
+
+Working copy on the PC: `D:\Townside Cafe\FoodFlow` (moved there from `D:\FoodFlow`).
+GitHub (private): `bluestoneamitkumar-ops/foodflow` — each phase is a branch + pull request into `main`.
+Read-only backups: `D:\Townside Cafe\FoodFlow_backups`. Rules for AI sessions: `CLAUDE.md`.
+
+## Branches
+
+| Branch | Content |
+|---|---|
+| `main` | Unmodified master ZIP 2026-12-02 (baseline) |
+| `review/ai-session-2026-12-03` | Snapshot of the unreviewed AI changes made on 2026-12-03, kept for comparison |
+| `phase1-security` | Phase 1 security (release built from here) |
+| `phase2-tenancy` | Phase 2 tenant-safe data |
+| `phase3-console` | Phase 3 Super Admin console + Owner dashboard, Phase 4a redesign + themes |
+| `phase4a-ui-polish` | Phase 4a finished: dark theme, receipts/print, welcome page, console on phone |
+
+## Phase 0 — Baseline (done, 2026-12-03)
+- Extracted the master ZIP (SHA-256 `72384C05…2E7D`) to `D:\FoodFlow`; read-only copies of ZIP and DB in `D:\FoodFlow_backups`.
+- Git baseline excludes databases, backups, WhatsApp sessions, `.env`, ZIPs and business spreadsheets.
+- Reproduced on a DB copy: public DB download, unauthenticated APIs, phone+passcode Super Admin.
+
+## Phase 1 — Security (done, 2026-12-03)
+- Adopted the 2026-12-03 security/tenant layer after review (it had kept the phone-based Super Admin and default credentials).
+- Separate Super Admin with MFA, default credential removal, lockout, session revocation, WhatsApp linking lock-down (see `FOODFLOW_FEATURE_INVENTORY.md` §3).
+- Test suites: auth 18/18, security 13/13, SaaS 10/10, finance 11/11, browser E2E 9/9.
+
+## Going live with Phase 1 for Townside (needs your approval)
+1. Set `AUTH_SECRET` (64 hex chars) and `NODE_ENV=production` on the server.
+2. Back up the live database, then deploy.
+3. `node scripts/create_super_admin.js --email <you> --name "<name>"` on the server; sign in at `/admin/platform-login.html` and scan the QR with an authenticator app.
+4. Every existing session is signed out once. Passcode `9988` stops working: sign in with WhatsApp OTP (or set a new passcode from the Super Admin console) and choose a new passcode of 6+ characters.
+5. Legacy `users` accounts with default passwords stay disabled until reset.
+
+## Next phases
+2. Tenant data model: scope the remaining tables and shared settings row, remove hardcoded Townside phone/UPI fallbacks, per-tenant backup/restore.
+3. Identity: one staff/user model, owner email login + optional MFA, HttpOnly cookie sessions.
+4. Super Admin console and Business Owner dashboard UI (tenants, plans, usage, lockouts, audit).
+5. Subscriptions & billing with Razorpay/Stripe test mode; trial expiry jobs.
+6. Branches end-to-end (POS, inventory, reports per branch).
+7. PostgreSQL data-access layer and tested migration of Townside data.
+8. UI/UX refresh (FoodFlow branding, navigation, responsive), PWA hardening.
+
+## Phase 2 — Tenant-safe data (in progress, branch `phase2-tenancy`)
+- Database tenant guard (`backend/tenantGuard.js`): INSERTs without cafe_id are stamped with the request's business; simple SELECT/UPDATE/DELETE are limited to it. 106 GET endpoints return identical status codes before and after.
+- Fixed money-routing bugs: new businesses inherited Townside's UPI ID (column default); public callers could inject any UPI ID into a business's payment QR; receipts/slips fell back to Townside's UPI and phone.
+- AI prompts, receipts, customer app and labels use each business's own name; a business's own QR link opens only that business (white-label).
+- Tests: tenancy 8/8, second-business browser walkthrough 7/7, plus all earlier suites.
+- Known, not yet fixed: built-in menu section labels say "Townside …"; theme presets are a shared library; menu links use the townsidecafe.in domain; global UNIQUE keys on `menu_attributes.code`, `whatsapp_templates.template_key`, `ai_usage_log`; seeded customer testimonials in Townside's data look like real reviews (owner should review).
+
+## Phase 3 — Super Admin console + Owner dashboard (done, branch `phase3-console`)
+- **Super Admin console** (Master Portal → top panel): every business with status, plan, trial days left, today/30-day sales, menu/staff/branch counts, last order. KPIs: businesses, trials, paying + MRR (complimentary plans such as Townside's are not counted as revenue), platform sales.
+  - Suspend / reactivate / archive a business (reason required; staff are signed out and its QR menu closes; nothing is deleted). Townside cannot be suspended or archived.
+  - Extend a free trial (1–90 days).
+  - Locked accounts tab with Unlock; Platform audit tab.
+- **"Delete business" now archives** instead of deleting the row (old behaviour orphaned all its orders and customers).
+- **Separate platform audit trail** (`platform_audit`): Super Admin sign-ins and actions no longer get written into Townside's own audit log.
+- **Owner dashboard** (Dashboard → Business overview): today's sales vs yesterday, orders, open/unpaid, average bill, 7-day chart, best sellers, branch split, low stock, plan/trial status and a setup checklist. Kitchen/cashier roles cannot open it.
+- Passcode `7788` (old default in a settings migration) treated as a default/weak passcode; UI hints removed.
+- APIs: `GET /api/platform/overview`, `POST /api/platform/cafes/:id/status`, `POST /api/platform/cafes/:id/extend-trial`, `GET /api/platform/audit`, `GET /api/owner/overview` (`backend/platform_console.js`; UI `admin/platform-console.js`).
+- Tests: console/dashboard API 9/9, console browser walkthrough 6/6 (desktop + phone), and all earlier suites rerun: auth 18/18, tenancy 8/8, security 13/13, SaaS 10/10, finance 11/11, Townside E2E 9/9, second business E2E 7/7, smoke crawl 0 new 5xx.
+
+## Phase 4a — Multi-tenant proof + professional redesign (branch `phase3-console`, 2026-12-03)
+- **Cross-tenant attack test over every API** (`scripts/test_cross_tenant_all_apis.js`): signs in as a second business and calls all 373 `/api` routes with real Townside ids and hostile bodies, fingerprints every Townside table before/after, scans every GET for Townside markers. It found 3 real leaks (resend-verification matched a Townside user row by session id; shared festival themes exposed Townside ownership/branding; mail subject said Townside) — all fixed; now 0 findings. The public business directory (`/api/cafes`) is intentionally public.
+- **Professional redesign, same features**: `admin/foodflow-ui.css|js` (sidebar with line icons, tidy top bar, cards/tables/forms/buttons/modals, POS, mobile) and `app/foodflow-app.css` (customer QR app). Light by default, dark still available. Each business's own theme colour becomes its brand colour in both the portal and the customer app (`--ff-brand`).
+- Bug found by the redesign work: role-hidden menu items must keep inline `display:none` (guarded by a browser test: business owner never sees the Master Portal item).
+- Bug fixed: Reports "Qty sold" showed `undefined` (API sends `qty`).
+- Themes engine (calendar/festival auto themes, owner look settings, per-business isolation): suite 10/10.
+
+## Phase 4a — finished (branch `phase4a-ui-polish`, 2026-12-04)
+- **Receipts / print**: bills of other businesses no longer print Townside's greeting, `@townsidecafe`, "100% Pure Vegetarian Cafe" or the default Townside logo; footer = the business's own *Bill / receipt footer note*; GST label shows the real rate; thermal print fits 58/80 mm rolls in pure black.
+- **Settings form** no longer pre-fills Townside's name/address/email/footer for a business with empty fields (saving used to copy them).
+- Print title, shared/downloaded slip names, audit/directory CSV names and the UPI standee use the business's own name.
+- **Dark theme**: readable badges, dark form controls, profit/loss colours.
+- **Reports**: `-₹53,513.95` (was `₹-53,513.95`); honest labels — food cost is an estimate (35% of sales), salaries are monthly.
+- Settings tabs scroll instead of clipping; header buttons and the top-bar business switcher never clipped.
+- **Phone**: toasts above the bottom navigation; Super Admin console KPIs in two columns, one card per business, scrolling tabs.
+- **Welcome page**: removed invented guest reviews and the "4.9 Rated" claim, removed a customer's name from the WhatsApp mock; sections can no longer stay invisible.
+- Tests: new `scripts/test_phase4a_ui.js` 8/8; all earlier suites rerun: auth 18/18, tenancy 8/8, security 13/13, SaaS 10/10, finance 11/11, Townside E2E 9/9, second business E2E 7/7, console 9/9, console E2E 6/6, themes 10/10, cross-tenant all APIs 0 findings, smoke crawl no 5xx.
+- Still Townside-specific on the server (next tenancy pass): new businesses default to `/logo.png`, tagline "Sip · Bite · Vibe" and "100% Pure Vegetarian" in `backend/server.js` / `database.js` / `auth_routes.js`; WhatsApp auto-reply texts and AI prompt describe Townside's menu; welcome page `/` is Townside's own site.
+
+## Next phase (proposed): Phase 4b — server-side tenant defaults + test fixture database
+1. New businesses get neutral defaults (no Townside logo/tagline/food type); customer app and QR menu follow.
+2. WhatsApp auto-replies and AI prompts built from each business's own menu and settings.
+3. A small anonymised fixture database (no real customers) so the test suites run in cloud sessions without the live `cafe.db`.
+Then: Phase 5 subscriptions & billing (Razorpay/Stripe test mode, trial expiry jobs).
