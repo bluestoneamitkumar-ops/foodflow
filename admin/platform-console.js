@@ -82,7 +82,7 @@
     panel.innerHTML = `
       <div class="ff-owner-head">
         <div>
-          <div class="ff-kicker">Business overview</div>
+          <div class="ff-kicker">Business overview${d.branch && d.branch.name ? ` · ${esc(d.branch.name)}` : ''}</div>
           <h2>${esc(d.business.name || '')}</h2>
         </div>
         <div>${subLine}</div>

@@ -132,6 +132,23 @@ window.getAdminActiveCafeId = function() {
   return 'townside';
 };
 
+// Phase 6: the branch the Web POS works in (per business, per device). null = all branches.
+window.FF_BRANCH = window.FF_BRANCH || (function () {
+  const key = () => `foodflow_branch:${(typeof window.getAdminActiveCafeId === 'function' && window.getAdminActiveCafeId()) || 'default'}`;
+  return {
+    current() {
+      try { const v = localStorage.getItem(key()); return v && v !== 'all' ? v : null; } catch (_) { return null; }
+    },
+    set(id) {
+      try {
+        if (id && id !== 'all') localStorage.setItem(key(), String(id)); else localStorage.removeItem(key());
+        // older offline POS code reads this key for queued orders
+        localStorage.setItem('townside_active_branch_id', id && id !== 'all' ? String(id) : '');
+      } catch (_) { }
+    }
+  };
+})();
+
 (function installAdminTenantFetchInterceptor() {
   if (typeof window === 'undefined' || !window.fetch || window.__tsTenantFetchInstalled) return;
   window.__tsTenantFetchInstalled = true;
@@ -147,8 +164,24 @@ window.getAdminActiveCafeId = function() {
         const headers = new Headers(nextInit.headers || (input && typeof input !== 'string' ? input.headers : undefined) || {});
         if (cafeId && !headers.has('X-Cafe-Id')) headers.set('X-Cafe-Id', cafeId);
         if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`);
+        const branchId = window.FF_BRANCH && window.FF_BRANCH.current();
+        const sendsBranch = branchId && !headers.has('X-Branch-Id') && !url.includes('/branches/context');
+        if (sendsBranch) headers.set('X-Branch-Id', branchId);
         nextInit.headers = headers;
-        return origFetch(input, nextInit);
+        const p = origFetch(input, nextInit);
+        if (!sendsBranch) return p;
+        // A saved branch that was deleted / is not ours any more: forget it and reload once.
+        return p.then((res) => {
+          if (res.status === 404 || res.status === 403) {
+            res.clone().json().then((j) => {
+              if (j && j.code === 'BRANCH_NOT_FOUND' && window.FF_BRANCH.current()) {
+                window.FF_BRANCH.set(null);
+                location.reload();
+              }
+            }).catch(() => { });
+          }
+          return res;
+        });
       }
     } catch (_) {}
     return origFetch(input, init);

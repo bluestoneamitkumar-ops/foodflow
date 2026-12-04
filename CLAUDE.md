@@ -38,7 +38,7 @@ Environment variables: see `.env.example` (`AUTH_SECRET`, `NODE_ENV=production` 
 All test scripts copy `backend/cafe.db` to a temp file and start their own server on a spare port,
 so the real database is never modified.
 ```bash
-npm test               # all suites (auth, tenancy, security, SaaS, finance, E2E, console, cross-tenant, themes, phase 4a UI, 4b defaults, phase 5 billing)
+npm test               # all suites (auth, tenancy, security, SaaS, finance, E2E, console, cross-tenant, themes, phase 4a UI, 4b defaults, phase 5 billing, phase 6 branches)
 npm run test:ui        # one suite; see package.json for the others
 ```
 - Browser tests use Playwright. Where Playwright's Chromium cannot be downloaded (cloud sessions),

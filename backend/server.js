@@ -113,6 +113,9 @@ const { resolveCafeContext, authorizeApiRequest, authorizeSlipRequest } = securi
 });
 
 app.use('/api', resolveCafeContext, authorizeApiRequest);
+// Phase 6: which branch this request works on (backend/branches.js)
+const branchSvc = require('./branches').createBranchService(db);
+app.use('/api', branchSvc.middleware);
 // Phase 5: after a plan's 7-day grace, new orders are refused; menu-item plan limit (backend/billing.js)
 app.use('/api', require('./billing').subscriptionGate(db));
 app.use('/slip', resolveCafeContext, authorizeSlipRequest);
@@ -2710,43 +2713,52 @@ function runSmartCafeEngine(prompt, mode, menuItems, currentTheme) {
 // ── Dashboard stats ──
 app.get('/api/dashboard/stats', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
+  // Phase 6: B = branch condition for orders/tables/expenses/kitchen ('' = all branches)
+  const bScope = branchSvc.scopeFor(req);
+  const bw = (col = 'branch_id') => branchSvc.where(bScope, col);
+  const B = bw().sql; const BP = bw().params;
+  const OB = bw('o.branch_id').sql;
   const today = new Date().toISOString().split('T')[0];
   const yesterday = new Date(Date.now() - 86400000).toISOString().split('T')[0];
 
-  const todaySales = db.prepare("SELECT COALESCE(SUM(total),0) as s FROM orders WHERE cafe_id = ? AND date(created_at) = ? AND status != 'voided'").get(cafeId, today).s || 0;
-  const yesterdaySales = db.prepare("SELECT COALESCE(SUM(total),0) as s FROM orders WHERE cafe_id = ? AND date(created_at) = ? AND status != 'voided'").get(cafeId, yesterday).s || 0;
-  const todayOrders = db.prepare("SELECT COUNT(*) as c FROM orders WHERE cafe_id = ? AND date(created_at) = ? AND status != 'voided'").get(cafeId, today).c || 0;
-  const yesterdayOrders = db.prepare("SELECT COUNT(*) as c FROM orders WHERE cafe_id = ? AND date(created_at) = ? AND status != 'voided'").get(cafeId, yesterday).c || 0;
+  const todaySales = db.prepare(`SELECT COALESCE(SUM(total),0) as s FROM orders WHERE cafe_id = ?${B} AND date(created_at) = ? AND status != 'voided'`).get(cafeId, ...BP, today).s || 0;
+  const yesterdaySales = db.prepare(`SELECT COALESCE(SUM(total),0) as s FROM orders WHERE cafe_id = ?${B} AND date(created_at) = ? AND status != 'voided'`).get(cafeId, ...BP, yesterday).s || 0;
+  const todayOrders = db.prepare(`SELECT COUNT(*) as c FROM orders WHERE cafe_id = ?${B} AND date(created_at) = ? AND status != 'voided'`).get(cafeId, ...BP, today).c || 0;
+  const yesterdayOrders = db.prepare(`SELECT COUNT(*) as c FROM orders WHERE cafe_id = ?${B} AND date(created_at) = ? AND status != 'voided'`).get(cafeId, ...BP, yesterday).c || 0;
 
+  const branchInventory = branchSvc.overlayInventory(cafeId, bScope.isAll ? branchSvc.makeScope(cafeId, null, false) : bScope,
+    db.prepare('SELECT * FROM inventory_items WHERE cafe_id = ? AND active = 1').all(cafeId));
+  const branchLowStock = branchInventory.filter(r => Number(r.current_stock) <= Number(r.min_stock || 0)).sort((a, b) => a.current_stock - b.current_stock);
   const stats = {
+    branch_id: bScope.id,
     totalSales: todaySales,
     salesChange: yesterdaySales > 0 ? Math.round(((todaySales - yesterdaySales) / yesterdaySales) * 100) : 0,
     totalOrders: todayOrders,
     ordersChange: yesterdayOrders > 0 ? Math.round(((todayOrders - yesterdayOrders) / yesterdayOrders) * 100) : 0,
-    paidOrders: db.prepare("SELECT COUNT(*) as c FROM orders WHERE cafe_id = ? AND date(created_at) = ? AND payment_status = 'paid' AND status != 'voided'").get(cafeId, today).c || 0,
-    unpaidOrders: db.prepare("SELECT COUNT(*) as c FROM orders WHERE cafe_id = ? AND date(created_at) = ? AND payment_status != 'paid' AND status != 'voided'").get(cafeId, today).c || 0,
-    lowStock: db.prepare("SELECT COUNT(*) as c FROM inventory_items WHERE cafe_id = ? AND current_stock <= min_stock AND active = 1").get(cafeId).c || 0,
-    inventoryValue: db.prepare("SELECT COALESCE(SUM(current_stock * cost_per_unit),0) as s FROM inventory_items WHERE cafe_id = ? AND active = 1").get(cafeId).s || 0,
+    paidOrders: db.prepare(`SELECT COUNT(*) as c FROM orders WHERE cafe_id = ?${B} AND date(created_at) = ? AND payment_status = 'paid' AND status != 'voided'`).get(cafeId, ...BP, today).c || 0,
+    unpaidOrders: db.prepare(`SELECT COUNT(*) as c FROM orders WHERE cafe_id = ?${B} AND date(created_at) = ? AND payment_status != 'paid' AND status != 'voided'`).get(cafeId, ...BP, today).c || 0,
+    lowStock: branchLowStock.length,
+    inventoryValue: Math.round(branchInventory.reduce((sum, r) => sum + Number(r.current_stock || 0) * Number(r.cost_per_unit || 0), 0) * 100) / 100,
     totalStaff: db.prepare("SELECT COUNT(*) as c FROM staff WHERE cafe_id = ? AND status = 'active'").get(cafeId).c || 0,
     presentToday: db.prepare("SELECT COUNT(*) as c FROM attendance WHERE cafe_id = ? AND date = ? AND status = 'present'").get(cafeId, today).c || 0,
     totalMenuItems: db.prepare("SELECT COUNT(*) as c FROM menu_items WHERE cafe_id = ? AND available = 1").get(cafeId).c || 0,
-    freeTables: db.prepare("SELECT COUNT(*) as c FROM tables WHERE cafe_id = ? AND status = 'free'").get(cafeId).c || 0,
-    occupiedTables: db.prepare("SELECT COUNT(*) as c FROM tables WHERE cafe_id = ? AND status = 'occupied'").get(cafeId).c || 0,
-    kitchenPending: db.prepare("SELECT COUNT(*) as c FROM kitchen_tickets WHERE cafe_id = ? AND status IN ('pending','preparing')").get(cafeId).c || 0,
+    freeTables: db.prepare(`SELECT COUNT(*) as c FROM tables WHERE cafe_id = ?${B} AND status = 'free'`).get(cafeId, ...BP).c || 0,
+    occupiedTables: db.prepare(`SELECT COUNT(*) as c FROM tables WHERE cafe_id = ?${B} AND status = 'occupied'`).get(cafeId, ...BP).c || 0,
+    kitchenPending: db.prepare(`SELECT COUNT(*) as c FROM kitchen_tickets kt JOIN orders o ON o.id = kt.order_id AND o.cafe_id = kt.cafe_id WHERE kt.cafe_id = ?${OB} AND kt.status IN ('pending','preparing')`).get(cafeId, ...BP).c || 0,
     totalCustomers: db.prepare("SELECT COUNT(*) as c FROM customers WHERE cafe_id = ? AND active = 1").get(cafeId).c || 0,
     pendingPOs: db.prepare("SELECT COUNT(*) as c FROM purchase_orders WHERE cafe_id = ? AND status = 'pending'").get(cafeId).c || 0,
-    todayExpenses: db.prepare("SELECT COALESCE(SUM(amount),0) as s FROM expenses WHERE cafe_id = ? AND date = ?").get(cafeId, today).s || 0,
-    recentOrders: db.prepare("SELECT o.*, t.table_number FROM orders o LEFT JOIN tables t ON o.table_id = t.id WHERE o.cafe_id = ? AND o.status != 'voided' ORDER BY o.created_at DESC LIMIT 5").all(cafeId),
-    lowStockItems: db.prepare("SELECT * FROM inventory_items WHERE cafe_id = ? AND current_stock <= min_stock AND active = 1 ORDER BY current_stock LIMIT 10").all(cafeId),
+    todayExpenses: db.prepare(`SELECT COALESCE(SUM(amount),0) as s FROM expenses WHERE cafe_id = ?${B} AND date = ?`).get(cafeId, ...BP, today).s || 0,
+    recentOrders: db.prepare(`SELECT o.*, t.table_number FROM orders o LEFT JOIN tables t ON o.table_id = t.id WHERE o.cafe_id = ?${OB} AND o.status != 'voided' ORDER BY o.created_at DESC LIMIT 5`).all(cafeId, ...BP),
+    lowStockItems: branchLowStock.slice(0, 10),
     topItems: db.prepare(`SELECT oi.name, SUM(oi.qty) as qty, SUM(oi.line_total) as revenue 
       FROM order_items oi JOIN orders o ON oi.order_id = o.id 
-      WHERE o.cafe_id = ? AND date(o.created_at) = ? AND o.status != 'voided' 
-      GROUP BY oi.name ORDER BY qty DESC LIMIT 5`).all(cafeId, today),
+      WHERE o.cafe_id = ?${OB} AND date(o.created_at) = ? AND o.status != 'voided' 
+      GROUP BY oi.name ORDER BY qty DESC LIMIT 5`).all(cafeId, ...BP, today),
     weeklyRevenue: (() => {
       const data = [];
       for (let i = 6; i >= 0; i--) {
         const d = new Date(Date.now() - i * 86400000).toISOString().split('T')[0];
-        const r = db.prepare("SELECT COALESCE(SUM(total),0) as rev FROM orders WHERE cafe_id = ? AND date(created_at) = ? AND status != 'voided'").get(cafeId, d);
+        const r = db.prepare(`SELECT COALESCE(SUM(total),0) as rev FROM orders WHERE cafe_id = ?${B} AND date(created_at) = ? AND status != 'voided'`).get(cafeId, ...BP, d);
         data.push({ date: d, revenue: r.rev || 0 });
       }
       return data;
@@ -3571,22 +3583,31 @@ app.post('/api/pos/claim-bonus', (req, res) => {
 
 // ── Inventory ──
 app.get('/api/inventory', (req, res) => {
-  const cafeId = getActiveCafeId('townside');
+  const cafeId = req.cafeId || getActiveCafeId('townside');
   const rows = db.prepare('SELECT i.*, s.name as supplier_name FROM inventory_items i LEFT JOIN suppliers s ON i.supplier_id = s.id WHERE i.cafe_id = ? AND i.active = 1 ORDER BY i.name').all(cafeId);
-  res.json(rows);
+  // Phase 6: each branch sees its own stock; "all branches" shows the total and a per-branch split
+  res.json(branchSvc.overlayInventory(cafeId, branchSvc.scopeFor(req), rows));
 });
 
 app.get('/api/inventory/low-stock', (req, res) => {
-  const cafeId = getActiveCafeId('townside');
-  const rows = db.prepare("SELECT * FROM inventory_items WHERE cafe_id = ? AND current_stock <= min_stock AND active = 1 ORDER BY current_stock").all(cafeId);
-  res.json(rows);
+  const cafeId = req.cafeId || getActiveCafeId('townside');
+  const scope = branchSvc.scopeFor(req);
+  if (scope.isAll || scope.isPrimary) {
+    const rows = db.prepare("SELECT * FROM inventory_items WHERE cafe_id = ? AND current_stock <= min_stock AND active = 1 ORDER BY current_stock").all(cafeId);
+    return res.json(scope.isAll ? rows : rows.map(r => ({ ...r, branch_id: scope.primaryId })));
+  }
+  const rows = branchSvc.overlayInventory(cafeId, scope, db.prepare('SELECT * FROM inventory_items WHERE cafe_id = ? AND active = 1').all(cafeId));
+  res.json(rows.filter(r => Number(r.current_stock) <= Number(r.min_stock || 0)).sort((a, b) => a.current_stock - b.current_stock));
 });
 
 app.post('/api/inventory', (req, res) => {
   const cafeId = getActiveCafeId('townside');
   const { name, unit, current_stock, min_stock, cost_per_unit, supplier, supplier_id, actor_id, actor_name } = req.body;
+  const invScope = branchSvc.scopeFor(req);
+  const openingInBranch = !invScope.isPrimary;
   const info = db.prepare('INSERT INTO inventory_items (cafe_id, name, unit, current_stock, min_stock, cost_per_unit, supplier, supplier_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(cafeId, name, unit || 'pcs', current_stock || 0, min_stock || 0, cost_per_unit || 0, supplier || null, supplier_id || null);
+    .run(cafeId, name, unit || 'pcs', openingInBranch ? 0 : (current_stock || 0), min_stock || 0, cost_per_unit || 0, supplier || null, supplier_id || null);
+  if (openingInBranch && Number(current_stock) > 0) branchSvc.setStock(cafeId, invScope.id, info.lastInsertRowid, Number(current_stock));
   auditLog(actor_id, actor_name, 'create_inventory_item', 'inventory', info.lastInsertRowid, null, req.body, `Added stock item "${name}" (Stock: ${current_stock} ${unit}, Cost: ₹${cost_per_unit})`, name);
   broadcast('inventory_created', { cafe_id: cafeId, id: info.lastInsertRowid, name });
   res.json({ id: info.lastInsertRowid, cafe_id: cafeId });
@@ -3597,8 +3618,26 @@ app.put('/api/inventory/:id', (req, res) => {
   const { name, unit, current_stock, min_stock, cost_per_unit, supplier, supplier_id, active, actor_id, actor_name } = req.body;
   const oldItem = db.prepare('SELECT * FROM inventory_items WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
   if (!oldItem) return res.status(404).json({ error: 'Inventory item not found' });
-  db.prepare('UPDATE inventory_items SET name=?, unit=?, current_stock=?, min_stock=?, cost_per_unit=?, supplier=?, supplier_id=?, active=? WHERE id=? AND cafe_id=?')
-    .run(name, unit, current_stock, min_stock, cost_per_unit, supplier, supplier_id || null, active ? 1 : 0, req.params.id, cafeId);
+  const invScope = branchSvc.scopeFor(req);
+  if (invScope.isPrimary) {
+    // Primary branch (or "all branches"): unchanged behaviour. In "all" view current_stock shown was a total, so keep the primary count.
+    let primaryStock = current_stock;
+    if (invScope.isAll && branchSvc.listActive(cafeId).length > 1) {
+      // "All branches" shows a total; a changed total cannot say which branch changed
+      const shown = branchSvc.overlayInventory(cafeId, invScope, [oldItem])[0].current_stock;
+      if (current_stock !== undefined && current_stock !== null && Math.abs(Number(current_stock) - Number(shown)) > 1e-9) {
+        return res.status(400).json({ error: 'Choose a branch at the top to change its stock (All branches shows the total).' });
+      }
+      primaryStock = oldItem.current_stock;
+    }
+    db.prepare('UPDATE inventory_items SET name=?, unit=?, current_stock=?, min_stock=?, cost_per_unit=?, supplier=?, supplier_id=?, active=? WHERE id=? AND cafe_id=?')
+      .run(name, unit, primaryStock, min_stock, cost_per_unit, supplier, supplier_id || null, active ? 1 : 0, req.params.id, cafeId);
+  } else {
+    db.prepare('UPDATE inventory_items SET name=?, unit=?, cost_per_unit=?, supplier=?, supplier_id=?, active=? WHERE id=? AND cafe_id=?')
+      .run(name, unit, cost_per_unit, supplier, supplier_id || null, active ? 1 : 0, req.params.id, cafeId);
+    if (current_stock !== undefined && current_stock !== null) branchSvc.setStock(cafeId, invScope.id, oldItem.id, Number(current_stock));
+    if (min_stock !== undefined && min_stock !== null) branchSvc.setMinStock(cafeId, invScope.id, oldItem.id, Number(min_stock));
+  }
 
   const changes = [];
   if (oldItem && Number(oldItem.cost_per_unit) !== Number(cost_per_unit)) changes.push(`Cost: ₹${oldItem.cost_per_unit} ➔ ₹${cost_per_unit}/${unit}`);
@@ -3626,11 +3665,12 @@ app.post('/api/inventory/:id/adjust', (req, res) => {
   const { type, quantity, reason, reference_id, actor_id, actor_name } = req.body;
   const item = db.prepare('SELECT * FROM inventory_items WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
   if (!item) return res.status(404).json({ error: 'Item not found' });
-  const change = type === 'in' ? quantity : -quantity;
-  const newStock = Math.max(0, item.current_stock + change);
-  db.prepare('UPDATE inventory_items SET current_stock = ? WHERE id = ? AND cafe_id = ?').run(newStock, req.params.id, cafeId);
-  db.prepare('INSERT INTO stock_movements (cafe_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(cafeId, req.params.id, type, quantity, reason || null, reference_id || null);
+  const change = type === 'in' ? Number(quantity) : -Number(quantity);
+  const adjBranch = branchSvc.scopeFor(req).writeId;
+  const { before: stockBefore, after: newStock } = branchSvc.addStock(cafeId, adjBranch, item.id, change);
+  db.prepare('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .run(cafeId, adjBranch, req.params.id, type, quantity, reason || null, reference_id || null);
+  item.current_stock = stockBefore;
 
   const summary = `Stock adjusted: ${item.current_stock} ➔ ${newStock} ${item.unit} (${type === 'in' ? '+' : '-'}${quantity}) [Reason: ${reason || 'Manual Adjustment'}]`;
   auditLog(actor_id, actor_name, 'stock_adjustment', 'inventory', req.params.id, { current_stock: item.current_stock }, { current_stock: newStock, type, quantity, reason }, summary, item.name);
@@ -3648,6 +3688,8 @@ app.get('/api/inventory/movements', (req, res) => {
   if (type) { sql += ' AND sm.type = ?'; params.push(type); }
   if (start) { sql += ' AND date(sm.created_at) >= ?'; params.push(start); }
   if (end) { sql += ' AND date(sm.created_at) <= ?'; params.push(end); }
+  const bw = branchSvc.where(branchSvc.scopeFor(req), 'sm.branch_id');
+  sql += bw.sql; params.push(...bw.params);
   sql += ' ORDER BY sm.created_at DESC LIMIT 200';
   res.json(db.prepare(sql).all(...params));
 });
@@ -3851,18 +3893,21 @@ app.get('/api/tables', (req, res) => {
     SELECT t.*, o.order_number, o.total as order_total, o.created_at as order_started_at
     FROM tables t
     LEFT JOIN orders o ON t.current_order_id = o.id
-    WHERE t.cafe_id = ?
+    WHERE t.cafe_id = ?${branchSvc.where(branchSvc.scopeFor(req), 't.branch_id').sql}
     ORDER BY CAST(SUBSTR(t.table_number, 2) AS INTEGER), t.table_number
-  `).all(cafeId);
+  `).all(cafeId, ...branchSvc.where(branchSvc.scopeFor(req), 't.branch_id').params);
   res.json(rows);
 });
 
 app.post('/api/tables', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { table_number, capacity } = req.body;
-  const info = db.prepare('INSERT INTO tables (cafe_id, table_number, capacity) VALUES (?, ?, ?)').run(cafeId, table_number, capacity || 4);
-  broadcast('table_created', { cafe_id: cafeId, id: info.lastInsertRowid, table_number });
-  res.json({ id: info.lastInsertRowid, cafe_id: cafeId, table_number, capacity, status: 'free' });
+  let tableBranchId;
+  try { tableBranchId = branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id }); }
+  catch (brErr) { return res.status(brErr.statusCode || 400).json({ error: brErr.message }); }
+  const info = db.prepare('INSERT INTO tables (cafe_id, branch_id, table_number, capacity) VALUES (?, ?, ?, ?)').run(cafeId, tableBranchId, table_number, capacity || 4);
+  broadcast('table_created', { cafe_id: cafeId, branch_id: tableBranchId, id: info.lastInsertRowid, table_number });
+  res.json({ id: info.lastInsertRowid, cafe_id: cafeId, branch_id: tableBranchId, table_number, capacity, status: 'free' });
 });
 
 app.put('/api/tables/:id', (req, res) => {
@@ -4054,6 +4099,8 @@ app.get('/api/orders', (req, res) => {
   if (status) { sql += ' AND o.status = ?'; params.push(status); }
   if (type) { sql += ' AND o.type = ?'; params.push(type); }
   if (payment_status) { sql += ' AND o.payment_status = ?'; params.push(payment_status); }
+  const bw = branchSvc.where(branchSvc.scopeFor(req), 'o.branch_id');
+  sql += bw.sql; params.push(...bw.params);
   sql += ' ORDER BY o.created_at DESC';
   const orders = db.prepare(sql).all(...params);
   for (const ord of orders) {
@@ -4255,8 +4302,10 @@ function prepareOrderItemsAndTotals(body, cafeId, isStaffAuthorized = false) {
   };
 }
 
-function insertOrderItemsAndDeductStock(orderId, orderNumber, items, initialItemStatus, cafeId) {
+function insertOrderItemsAndDeductStock(orderId, orderNumber, items, initialItemStatus, cafeId, branchId = null) {
   const activeCafe = cafeId || getActiveCafeId('townside');
+  // Phase 6: stock comes out of the order's own branch
+  const stockBranch = branchId || branchSvc.primaryId(activeCafe);
   const insertItem = db.prepare('INSERT INTO order_items (cafe_id, order_id, menu_item_id, name, qty, unit_price, line_total, kitchen_status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const insertCust = db.prepare('INSERT INTO order_item_customizations (cafe_id, order_item_id, customization_type, name, price_adjustment) VALUES (?, ?, ?, ?, ?)');
 
@@ -4273,10 +4322,9 @@ function insertOrderItemsAndDeductStock(orderId, orderNumber, items, initialItem
       for (const ing of ingredients) {
         const invItem = db.prepare('SELECT * FROM inventory_items WHERE id = ? AND cafe_id = ?').get(ing.inventory_item_id, activeCafe);
         if (invItem) {
-          const newStock = Math.max(0, invItem.current_stock - (ing.quantity * it.qty));
-          db.prepare('UPDATE inventory_items SET current_stock = ? WHERE id = ? AND cafe_id = ?').run(newStock, ing.inventory_item_id, activeCafe);
-          db.prepare('INSERT INTO stock_movements (cafe_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?)')
-            .run(activeCafe, ing.inventory_item_id, 'out', ing.quantity * it.qty, `Order #${orderNumber}`, orderId);
+          branchSvc.addStock(activeCafe, stockBranch, ing.inventory_item_id, -(ing.quantity * it.qty));
+          db.prepare('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            .run(activeCafe, stockBranch, ing.inventory_item_id, 'out', ing.quantity * it.qty, `Order #${orderNumber}`, orderId);
         }
       }
     }
@@ -4297,8 +4345,11 @@ setupSaasRoutes(app, {
   auditLog,
   prepareOrderItemsAndTotals,
   insertOrderItemsAndDeductStock,
-  generateOrderNumber
+  generateOrderNumber,
+  branchSvc
 });
+require('./branches').ensureBranchSchema(db);
+require('./branch_routes').setupBranchRoutes(app, { db, branchSvc, auditLog, broadcast, getActiveCafeId });
 
 const dispatchedCustomerSlipOrders = new Set();
 
@@ -4420,6 +4471,12 @@ app.post('/api/orders', (req, res) => {
   }
 
   const { orderItems, calculatedSubtotal, finalDiscount, finalTax, finalTotal, amountPaid, paymentStatus, amountDue } = computed;
+  let orderBranchId;
+  try {
+    orderBranchId = branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id, tableId: table_id });
+  } catch (brErr) {
+    return res.status(brErr.statusCode || 400).json({ error: brErr.message });
+  }
   const orderNumber = generateOrderNumber(cafeId);
 
   const insertOrder = db.transaction((data) => {
@@ -4427,15 +4484,15 @@ app.post('/api/orders', (req, res) => {
     const initialKitchenStatus = isScheduled ? 'scheduled' : 'pending';
     const initialItemStatus = isScheduled ? 'scheduled' : 'pending';
 
-    const info = db.prepare(`INSERT INTO orders (cafe_id, order_number, type, table_id, customer_name, customer_phone, customer_id, subtotal, tax, discount, total, payment_status, payment_method, payment_details, amount_paid, amount_due, estimated_prep_time, staff_id, notes, status, kitchen_status, scheduled_for, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`)
-      .run(cafeId, data.orderNumber, data.type, data.table_id || null, data.customer_name || null, data.customer_phone || null, data.customer_id || null,
+    const info = db.prepare(`INSERT INTO orders (cafe_id, branch_id, order_number, type, table_id, customer_name, customer_phone, customer_id, subtotal, tax, discount, total, payment_status, payment_method, payment_details, amount_paid, amount_due, estimated_prep_time, staff_id, notes, status, kitchen_status, scheduled_for, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`)
+      .run(cafeId, orderBranchId, data.orderNumber, data.type, data.table_id || null, data.customer_name || null, data.customer_phone || null, data.customer_id || null,
         data.subtotal, data.tax, data.discount, data.total, data.paymentStatus, data.payment_method || null, data.payment_details || null,
         data.amountPaid, data.amountDue, data.estimated_prep_time || 15, data.staff_id || null, data.notes || null, initialKitchenStatus, data.scheduled_for || null);
 
     const orderId = info.lastInsertRowid;
 
-    insertOrderItemsAndDeductStock(orderId, data.orderNumber, data.items, initialItemStatus, cafeId);
+    insertOrderItemsAndDeductStock(orderId, data.orderNumber, data.items, initialItemStatus, cafeId, orderBranchId);
 
     // Kitchen ticket
     const ticketItems = data.items.map(it => ({
@@ -4446,8 +4503,8 @@ app.post('/api/orders', (req, res) => {
       customizations: it.customizations || []
     }));
     const readyAt = isScheduled ? data.scheduled_for : new Date(Date.now() + ((data.estimated_prep_time || 15) * 60000)).toISOString();
-    db.prepare('INSERT INTO kitchen_tickets (cafe_id, order_id, ticket_number, items, priority, estimated_ready_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(cafeId, orderId, `#${data.orderNumber}`, JSON.stringify(ticketItems), 'normal', readyAt, initialKitchenStatus);
+    db.prepare('INSERT INTO kitchen_tickets (cafe_id, branch_id, order_id, ticket_number, items, priority, estimated_ready_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(cafeId, orderBranchId, orderId, `#${data.orderNumber}`, JSON.stringify(ticketItems), 'normal', readyAt, initialKitchenStatus);
 
     // Timer
     db.prepare('INSERT INTO timers (cafe_id, order_id, table_id, type, duration_seconds, started_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
@@ -4479,8 +4536,8 @@ app.post('/api/orders', (req, res) => {
     const result = insertOrder({ orderNumber, type, table_id, customer_name, customer_phone, customer_id, subtotal: calculatedSubtotal, tax: finalTax, discount: finalDiscount, total: finalTotal, paymentStatus, payment_method, payment_details, amountPaid, amountDue, estimated_prep_time, staff_id, staff_name: staff ? staff.name : null, items: orderItems, notes, scheduled_for });
     const tracking_token = security.makeTrackingToken(db, 'order', result.orderId, cafeId);
     const slip_token = security.makeTrackingToken(db, 'slip', result.orderNumber || result.orderId, cafeId);
-    broadcast('order_created', { cafe_id: cafeId, id: result.orderId, order_number: result.orderNumber, type, total: finalTotal, table_id, scheduled_for, payment_status: paymentStatus, is_paid: paymentStatus === 'paid' });
-    res.json({ id: result.orderId, cafe_id: cafeId, order_number: result.orderNumber, subtotal: calculatedSubtotal, tax: finalTax, discount: finalDiscount, total: finalTotal, scheduled_for, tracking_token, slip_token });
+    broadcast('order_created', { cafe_id: cafeId, branch_id: orderBranchId, id: result.orderId, order_number: result.orderNumber, type, total: finalTotal, table_id, scheduled_for, payment_status: paymentStatus, is_paid: paymentStatus === 'paid' });
+    res.json({ id: result.orderId, cafe_id: cafeId, branch_id: orderBranchId, order_number: result.orderNumber, subtotal: calculatedSubtotal, tax: finalTax, discount: finalDiscount, total: finalTotal, scheduled_for, tracking_token, slip_token });
 
     // Asynchronous Auto WhatsApp Dispatch using THIS CAFE's Ops WhatsApp Gateway
     (async () => {
@@ -4594,15 +4651,17 @@ app.put('/api/orders/:id', (req, res) => {
     try {
       const updateOrderTx = db.transaction(() => {
         // Restore net deducted stock from prior items cleanly before replacing items
-        const priorMovements = db.prepare('SELECT inventory_item_id, type, quantity FROM stock_movements WHERE reference_id = ? AND cafe_id = ?').all(orderId, cafeId);
+        const priorMovements = db.prepare('SELECT inventory_item_id, branch_id, type, quantity FROM stock_movements WHERE reference_id = ? AND cafe_id = ?').all(orderId, cafeId);
         const netByInv = new Map();
         for (const m of priorMovements) {
-          const cur = netByInv.get(m.inventory_item_id) || 0;
-          netByInv.set(m.inventory_item_id, cur + (m.type === 'out' ? Number(m.quantity) : -Number(m.quantity)));
+          const key = `${m.inventory_item_id}|${m.branch_id || order.branch_id || ''}`;
+          const cur = netByInv.get(key) || 0;
+          netByInv.set(key, cur + (m.type === 'out' ? Number(m.quantity) : -Number(m.quantity)));
         }
-        for (const [invId, netQty] of netByInv.entries()) {
+        for (const [key, netQty] of netByInv.entries()) {
           if (netQty > 0) {
-            db.prepare('UPDATE inventory_items SET current_stock = current_stock + ? WHERE id = ? AND cafe_id = ?').run(netQty, invId, cafeId);
+            const [invId, brId] = key.split('|');
+            branchSvc.addStock(cafeId, brId ? Number(brId) : null, Number(invId), netQty);
           }
         }
         db.prepare('DELETE FROM stock_movements WHERE reference_id = ? AND cafe_id = ?').run(orderId, cafeId);
@@ -4622,7 +4681,7 @@ app.put('/api/orders/:id', (req, res) => {
         db.prepare(`UPDATE orders SET type = ?, table_id = ?, customer_name = ?, customer_phone = ?, customer_id = ?, subtotal = ?, tax = ?, discount = ?, total = ?, payment_status = ?, payment_method = ?, amount_paid = ?, amount_due = ?, estimated_prep_time = ?, notes = ?, scheduled_for = ?, status = ?, kitchen_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?`)
           .run(nextType, nextTableId, nextCustName, nextCustPhone, nextCustId, calculatedSubtotal, finalTax, finalDiscount, finalTotal, paymentStatus, nextPayMethod, effectivePaid, amountDue, nextEstPrep, nextNotes, nextSched, finalStatus, finalKitchenStatus, orderId, cafeId);
 
-        insertOrderItemsAndDeductStock(orderId, order.order_number, orderItems, itemKitchenStatus, cafeId);
+        insertOrderItemsAndDeductStock(orderId, order.order_number, orderItems, itemKitchenStatus, cafeId, order.branch_id || null);
 
         const ticketItems = orderItems.map(it => ({
           name: it.name,
@@ -4636,8 +4695,8 @@ app.put('/api/orders/:id', (req, res) => {
         if (existingTicket) {
           db.prepare('UPDATE kitchen_tickets SET items = ?, estimated_ready_at = ? WHERE order_id = ? AND cafe_id = ?').run(JSON.stringify(ticketItems), readyAt, orderId, cafeId);
         } else {
-          db.prepare('INSERT INTO kitchen_tickets (cafe_id, order_id, ticket_number, items, priority, estimated_ready_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            .run(cafeId, orderId, `#${order.order_number}`, JSON.stringify(ticketItems), 'normal', readyAt, finalKitchenStatus);
+          db.prepare('INSERT INTO kitchen_tickets (cafe_id, branch_id, order_id, ticket_number, items, priority, estimated_ready_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+            .run(cafeId, order.branch_id || null, orderId, `#${order.order_number}`, JSON.stringify(ticketItems), 'normal', readyAt, finalKitchenStatus);
         }
 
         if (order.table_id && Number(order.table_id) !== Number(nextTableId)) {
@@ -4721,11 +4780,12 @@ app.post('/api/orders/:id/cancel', (req, res) => {
   if (['completed', 'voided'].includes(order.status)) return res.status(400).json({ error: 'Cannot cancel this order' });
 
   // Idempotent Stock Reversal on Cancel:
-  const movements = db.prepare("SELECT * FROM stock_movements WHERE reference_id = ? AND type = 'out'").all(req.params.id);
+  const movements = db.prepare("SELECT * FROM stock_movements WHERE reference_id = ? AND type = 'out' AND cafe_id = ?").all(req.params.id, cafeId);
   for (const sm of movements) {
-    db.prepare("UPDATE inventory_items SET current_stock = current_stock + ? WHERE id = ? AND cafe_id = ?").run(sm.quantity, sm.inventory_item_id, cafeId);
-    db.prepare("INSERT INTO stock_movements (cafe_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, 'in', ?, ?, ?)")
-      .run(cafeId, sm.inventory_item_id, sm.quantity, `Order #${order.order_number} Cancelled / Stock Restored`, req.params.id);
+    const smBranch = sm.branch_id || order.branch_id || null;
+    branchSvc.addStock(cafeId, smBranch, sm.inventory_item_id, Number(sm.quantity));
+    db.prepare("INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, 'in', ?, ?, ?)")
+      .run(cafeId, smBranch, sm.inventory_item_id, sm.quantity, `Order #${order.order_number} Cancelled / Stock Restored`, req.params.id);
   }
 
   db.prepare("UPDATE orders SET status = 'voided', kitchen_status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?").run(req.params.id, cafeId);
@@ -5060,6 +5120,8 @@ app.get('/api/purchase-orders', (req, res) => {
   if (status) { sql += ' AND po.status = ?'; params.push(status); }
   if (start) { sql += ' AND date(po.order_date) >= ?'; params.push(start); }
   if (end) { sql += ' AND date(po.order_date) <= ?'; params.push(end); }
+  const bw = branchSvc.where(branchSvc.scopeFor(req), 'po.branch_id');
+  sql += bw.sql; params.push(...bw.params);
   sql += ' ORDER BY po.created_at DESC';
   res.json(db.prepare(sql).all(...params));
 });
@@ -5080,8 +5142,11 @@ app.post('/api/purchase-orders', (req, res) => {
   (items || []).forEach(it => { subtotal += (it.quantity || 0) * (it.unit_cost || 0); });
   const total = subtotal;
 
-  const info = db.prepare('INSERT INTO purchase_orders (cafe_id, po_number, supplier_id, supplier_name, order_date, expected_date, status, subtotal, total, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(cafeId, poNumber, supplier_id || null, supplier_name || null, order_date, expected_date || null, 'pending', subtotal, total, notes || null, created_by || null);
+  let poBranchId;
+  try { poBranchId = branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id }); }
+  catch (brErr) { return res.status(brErr.statusCode || 400).json({ error: brErr.message }); }
+  const info = db.prepare('INSERT INTO purchase_orders (cafe_id, branch_id, po_number, supplier_id, supplier_name, order_date, expected_date, status, subtotal, total, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(cafeId, poBranchId, poNumber, supplier_id || null, supplier_name || null, order_date, expected_date || null, 'pending', subtotal, total, notes || null, created_by || null);
   const poId = info.lastInsertRowid;
   const insertItem = db.prepare('INSERT INTO purchase_order_items (po_id, inventory_item_id, item_name, unit, quantity, unit_cost, line_total) VALUES (?, ?, ?, ?, ?, ?, ?)');
   (items || []).forEach(it => insertItem.run(poId, it.inventory_item_id || null, it.item_name, it.unit || 'pcs', it.quantity, it.unit_cost, it.quantity * it.unit_cost));
@@ -5102,10 +5167,12 @@ app.put('/api/purchase-orders/:id', (req, res) => {
     const poItems = db.prepare('SELECT * FROM purchase_order_items WHERE po_id = ?').all(req.params.id);
     for (const item of poItems) {
       if (item.inventory_item_id) {
-        db.prepare('UPDATE inventory_items SET current_stock = current_stock + ?, cost_per_unit = ? WHERE id = ? AND cafe_id = ?')
-          .run(item.quantity, item.unit_cost, item.inventory_item_id, cafeId);
-        db.prepare('INSERT INTO stock_movements (cafe_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?)')
-          .run(cafeId, item.inventory_item_id, 'in', item.quantity, `Purchase Order #${po.po_number}`, req.params.id);
+        // Phase 6: goods arrive at the branch that ordered them
+        const poBranch = po.branch_id || null;
+        db.prepare('UPDATE inventory_items SET cost_per_unit = ? WHERE id = ? AND cafe_id = ?').run(item.unit_cost, item.inventory_item_id, cafeId);
+        branchSvc.addStock(cafeId, poBranch, item.inventory_item_id, Number(item.quantity));
+        db.prepare('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
+          .run(cafeId, poBranch, item.inventory_item_id, 'in', item.quantity, `Purchase Order #${po.po_number}`, req.params.id);
       }
     }
   }
@@ -5126,6 +5193,8 @@ app.get('/api/expenses', (req, res) => {
   const params = [cafeId];
   if (start) { sql += ' AND date(e.date) >= ?'; params.push(start); }
   if (end) { sql += ' AND date(e.date) <= ?'; params.push(end); }
+  const bw = branchSvc.where(branchSvc.scopeFor(req), 'e.branch_id');
+  sql += bw.sql; params.push(...bw.params);
   sql += ' ORDER BY e.date DESC, e.id DESC';
   res.json(db.prepare(sql).all(...params));
 });
@@ -5134,6 +5203,9 @@ app.post('/api/expenses', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { category, amount, description, date, staff_id, receipt_number, payment_method, reference_no, notes, status, approved_by } = req.body;
   if (!category || !amount) return res.status(400).json({ error: 'Category and Amount are required' });
+  let expenseBranchId;
+  try { expenseBranchId = branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id }); }
+  catch (brErr) { return res.status(brErr.statusCode || 400).json({ error: brErr.message }); }
 
   const catExists = db.prepare('SELECT id FROM expense_categories WHERE cafe_id = ? AND LOWER(name) = LOWER(?)').get(cafeId, category.trim());
   if (!catExists) {
@@ -5143,10 +5215,11 @@ app.post('/api/expenses', (req, res) => {
   const expDate = date || new Date().toISOString().split('T')[0];
   const expStatus = status || 'approved';
   const info = db.prepare(`
-    INSERT INTO expenses (cafe_id, category, amount, description, date, staff_id, receipt_number, payment_method, reference_no, notes, status, approved_by)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO expenses (cafe_id, branch_id, category, amount, description, date, staff_id, receipt_number, payment_method, reference_no, notes, status, approved_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     cafeId,
+    expenseBranchId,
     category.trim(),
     parseFloat(amount) || 0,
     description || null,
@@ -5162,7 +5235,7 @@ app.post('/api/expenses', (req, res) => {
 
   auditLog(approved_by || null, null, 'create_expense', 'expense', info.lastInsertRowid, null, { category, amount, date: expDate, payment_method });
 
-  res.json({ id: info.lastInsertRowid, success: true });
+  res.json({ id: info.lastInsertRowid, branch_id: expenseBranchId, success: true });
 });
 
 app.put('/api/expenses/:id', (req, res) => {
@@ -5238,6 +5311,8 @@ app.get('/api/expenses/summary', (req, res) => {
   const params = [cafeId];
   if (start) { sql += ' AND date >= ?'; params.push(start); }
   if (end) { sql += ' AND date <= ?'; params.push(end); }
+  const bw = branchSvc.where(branchSvc.scopeFor(req), 'branch_id');
+  sql += bw.sql; params.push(...bw.params);
   sql += ' GROUP BY category ORDER BY total DESC';
   res.json(db.prepare(sql).all(...params));
 });
@@ -5250,9 +5325,9 @@ app.get('/api/kitchen', (req, res) => {
     FROM kitchen_tickets kt
     JOIN orders o ON kt.order_id = o.id
     LEFT JOIN tables t ON o.table_id = t.id
-    WHERE o.cafe_id = ? AND o.status != 'voided'
+    WHERE o.cafe_id = ? AND o.status != 'voided'${branchSvc.where(branchSvc.scopeFor(req), 'o.branch_id').sql}
     ORDER BY CASE kt.status WHEN 'scheduled' THEN 1 WHEN 'pending' THEN 2 WHEN 'preparing' THEN 3 WHEN 'ready' THEN 4 WHEN 'served' THEN 5 END, kt.created_at
-  `).all(cafeId);
+  `).all(cafeId, ...branchSvc.where(branchSvc.scopeFor(req), 'o.branch_id').params);
   res.json(tickets);
 });
 
@@ -5367,6 +5442,7 @@ app.get('/api/reports/sales', (req, res) => {
   const { start, end } = req.query;
   let sql = `SELECT date(created_at) as date, COUNT(*) as orders, SUM(total) as revenue, SUM(amount_paid) as paid, SUM(discount) as discounts FROM orders WHERE cafe_id = ? AND status != 'voided'`;
   const params = [cafeId];
+  { const bw = branchSvc.where(branchSvc.scopeFor(req), 'branch_id'); sql += bw.sql; params.push(...bw.params); }
   if (start) { sql += ` AND date(created_at) >= ?`; params.push(start); }
   if (end) { sql += ` AND date(created_at) <= ?`; params.push(end); }
   sql += ` GROUP BY date(created_at) ORDER BY date`;
@@ -5378,6 +5454,7 @@ app.get('/api/reports/product-sales', (req, res) => {
   const { start, end } = req.query;
   let sql = `SELECT oi.name, SUM(oi.qty) as qty, SUM(oi.line_total) as revenue FROM order_items oi JOIN orders o ON oi.order_id = o.id WHERE o.cafe_id = ? AND o.status != 'voided'`;
   const params = [cafeId];
+  { const bw = branchSvc.where(branchSvc.scopeFor(req), 'o.branch_id'); sql += bw.sql; params.push(...bw.params); }
   if (start) { sql += ` AND date(o.created_at) >= ?`; params.push(start); }
   if (end) { sql += ` AND date(o.created_at) <= ?`; params.push(end); }
   sql += ` GROUP BY oi.name ORDER BY revenue DESC`;
@@ -5389,6 +5466,7 @@ app.get('/api/reports/profit', (req, res) => {
   const { start, end } = req.query;
   let sql = `SELECT date(created_at) as date, SUM(total) as revenue, SUM(discount) as discounts, SUM(amount_paid) as paid FROM orders WHERE cafe_id = ? AND status != 'voided'`;
   const params = [cafeId];
+  { const bw = branchSvc.where(branchSvc.scopeFor(req), 'branch_id'); sql += bw.sql; params.push(...bw.params); }
   if (start) { sql += ` AND date(created_at) >= ?`; params.push(start); }
   if (end) { sql += ` AND date(created_at) <= ?`; params.push(end); }
   sql += ` GROUP BY date(created_at) ORDER BY date`;
@@ -5396,6 +5474,7 @@ app.get('/api/reports/profit', (req, res) => {
 
   let expSql = `SELECT date as order_date, SUM(amount) as expense FROM expenses WHERE cafe_id = ?`;
   const expParams = [cafeId];
+  { const bw = branchSvc.where(branchSvc.scopeFor(req), 'branch_id'); expSql += bw.sql; expParams.push(...bw.params); }
   if (start) { expSql += ` AND date >= ?`; expParams.push(start); }
   if (end) { expSql += ` AND date <= ?`; expParams.push(end); }
   expSql += ` GROUP BY order_date`;
@@ -5654,9 +5733,9 @@ app.post('/api/inventory/waste', (req, res) => {
   const { inventory_item_id, quantity, reason } = req.body;
   const item = db.prepare('SELECT * FROM inventory_items WHERE id = ? AND cafe_id = ?').get(inventory_item_id, cafeId);
   if (!item) return res.status(404).json({ error: 'Item not found' });
-  const newStock = Math.max(0, item.current_stock - quantity);
-  db.prepare('UPDATE inventory_items SET current_stock = ? WHERE id = ? AND cafe_id = ?').run(newStock, inventory_item_id, cafeId);
-  db.prepare('INSERT INTO stock_movements (cafe_id, inventory_item_id, type, quantity, reason) VALUES (?, ?, ?, ?, ?)').run(cafeId, inventory_item_id, 'waste', quantity, reason || null);
+  const wasteBranch = branchSvc.scopeFor(req).writeId;
+  const { after: newStock } = branchSvc.addStock(cafeId, wasteBranch, item.id, -Number(quantity));
+  db.prepare('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason) VALUES (?, ?, ?, ?, ?, ?)').run(cafeId, wasteBranch, inventory_item_id, 'waste', quantity, reason || null);
   broadcast('inventory_wasted', { cafe_id: cafeId, id: inventory_item_id, new_stock: newStock });
   res.json({ success: true, new_stock: newStock });
 });

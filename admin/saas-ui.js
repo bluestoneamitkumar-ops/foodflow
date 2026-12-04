@@ -37,17 +37,28 @@
     wrap.id = 'saas-topbar-group';
     wrap.className = 'saas-topbar-group';
     wrap.innerHTML = `
-      <select id="saas-branch-select" class="saas-branch-select" title="Active Branch"></select>
       <button type="button" id="saas-sync-pill" class="saas-pill-btn online" onclick="window.TownsideOfflinePOS?.flushOfflinePosQueue()" title="Offline POS Outbox Status">🟢 POS Synced</button>
       <button type="button" id="saas-theme-btn" class="saas-pill-btn" onclick="window.TownsideSaaS.toggleTheme()" title="Switch Light/Dark Theme">☀️ Light</button>
       <button type="button" class="saas-pill-btn" onclick="window.TownsideSaaS.openHub('overview')" title="Branches, Team, Global Tax, AI Forecast & Plans">🚀 SaaS Hub</button>
     `;
     topbarRight.prepend(wrap);
 
-    const sel = wrap.querySelector('#saas-branch-select');
+    // Phase 6: branch switcher sits next to the business name (stays visible on a phone)
+    const branchWrap = document.createElement('div');
+    branchWrap.className = 'ff-branch-wrap';
+    branchWrap.innerHTML = '<select id="saas-branch-select" class="saas-branch-select" title="Branch shown on every screen" aria-label="Branch"></select>';
+    const cafeSwitch = document.querySelector('.topbar-actions .admin-cafe-switcher-wrap');
+    if (cafeSwitch && cafeSwitch.parentNode) cafeSwitch.parentNode.insertBefore(branchWrap, cafeSwitch.nextSibling);
+    else wrap.prepend(branchWrap);
+
+    // Phase 6: the branch switcher really changes what every screen shows (X-Branch-Id on each API call)
+    const sel = branchWrap.querySelector('#saas-branch-select');
     sel.addEventListener('change', () => {
-      localStorage.setItem('townside_active_branch_id', sel.value);
-      if (typeof notify === 'function') notify(`🏪 Active branch switched`);
+      if (window.FF_BRANCH) window.FF_BRANCH.set(sel.value === 'all' ? null : sel.value);
+      const label = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].textContent.replace(/^\S+\s/, '') : '';
+      if (typeof notify === 'function') notify(`🏪 Now showing: ${label}`);
+      // Reload so POS, tables, kitchen, stock and reports all load for the chosen branch
+      setTimeout(() => location.reload(), 250);
     });
 
     applyUiTheme(localStorage.getItem(THEME_KEY) || 'light');
@@ -59,15 +70,33 @@
     if (!token) return;
     const apiBase = (typeof API !== 'undefined' && API) ? API : '/api';
     try {
-      const [brRes, locRes] = await Promise.all([
-        fetch(`${apiBase}/branches`).then(r => r.ok ? r.json() : null),
+      const [ctx, locRes] = await Promise.all([
+        fetch(`${apiBase}/branches/context`).then(r => r.ok ? r.json() : null),
         fetch(`${apiBase}/saas/locale-settings`).then(r => r.ok ? r.json() : null)
       ]);
       const sel = document.getElementById('saas-branch-select');
-      if (sel && brRes?.branches?.length) {
-        const saved = localStorage.getItem('townside_active_branch_id') || String(brRes.branches[0].id);
-        sel.innerHTML = brRes.branches.map(b => `<option value="${b.id}" ${String(b.id) === String(saved) ? 'selected' : ''}>🏪 ${b.name}</option>`).join('');
-        localStorage.setItem('townside_active_branch_id', sel.value);
+      const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+      if (sel && ctx && Array.isArray(ctx.branches)) {
+        const ids = ctx.branches.map(b => String(b.id));
+        let saved = window.FF_BRANCH ? window.FF_BRANCH.current() : null;
+        if (ctx.locked) {
+          // Staff tied to one branch: show it, no choice
+          saved = String(ctx.current_branch_id);
+          sel.innerHTML = ctx.branches.map(b => `<option value="${b.id}" selected>🏪 ${esc(b.name)}</option>`).join('');
+          sel.disabled = true;
+          sel.title = 'Your branch';
+        } else if (ctx.branches.length > 1) {
+          if (saved && !ids.includes(String(saved))) saved = null;
+          sel.innerHTML = `<option value="all" ${!saved ? 'selected' : ''}>🏢 All branches</option>` +
+            ctx.branches.map(b => `<option value="${b.id}" ${String(b.id) === String(saved) ? 'selected' : ''}>🏪 ${esc(b.name)}${b.is_primary ? ' (main)' : ''}</option>`).join('');
+          sel.disabled = false;
+          sel.title = 'Branch shown on every screen';
+        } else {
+          // One branch only (e.g. a single cafe): nothing to switch, keep the header clean
+          saved = null;
+          sel.innerHTML = '';
+        }
+        if (window.FF_BRANCH) window.FF_BRANCH.set(ctx.locked ? null : saved);
       }
       if (locRes && locRes.cafe_id) {
         cachedLocale = locRes;
@@ -157,7 +186,43 @@
           </div>
         `;
       } else if (tab === 'branches') {
-        const [br, cmp] = await Promise.all([apiJson('/branches'), apiJson('/reports/branch-comparison')]);
+        const [br, cmp, sum, inv, trs] = await Promise.all([
+          apiJson('/branches'), apiJson('/reports/branch-comparison'), apiJson('/reports/branch-summary'),
+          apiJson('/inventory').catch(() => []), apiJson('/inventory/transfers').catch(() => ({ transfers: [] }))
+        ]);
+        const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const activeBranches = (br.branches || []).filter(b => b.status === 'active');
+        const brOpts = (sel) => activeBranches.map(b => `<option value="${b.id}" ${String(b.id) === String(sel) ? 'selected' : ''}>${esc(b.name)}</option>`).join('');
+        const money = (n) => formatMoney(n);
+        const summaryPanel = `
+          <div class="saas-panel" style="margin-bottom:14px;" id="sb-summary">
+            <div style="font-weight:800;margin-bottom:8px;">🏪 Today by branch</div>
+            <table class="saas-table">
+              <thead><tr><th>Branch</th><th>Orders</th><th>Sales</th><th>Avg bill</th><th>Expenses</th><th>Sales − expenses</th><th>Best seller</th><th>Low stock</th></tr></thead>
+              <tbody>
+                ${(sum.branches || []).map(b => `<tr><td><b>${esc(b.branch_name)}</b> ${b.is_primary ? '⭐' : ''}</td><td>${b.orders}</td><td>${money(b.sales)}</td><td>${money(b.avg_bill)}</td><td>${money(b.expenses)}</td><td>${money(b.net)}</td><td>${esc(b.top_item || '—')}</td><td>${b.low_stock}</td></tr>`).join('')}
+                ${(sum.branches || []).length > 1 ? `<tr><td><b>Total</b></td><td><b>${sum.totals.orders}</b></td><td><b>${money(sum.totals.sales)}</b></td><td></td><td><b>${money(sum.totals.expenses)}</b></td><td><b>${money(sum.totals.net)}</b></td><td></td><td></td></tr>` : ''}
+              </tbody>
+            </table>
+          </div>`;
+        const transferPanel = activeBranches.length > 1 ? `
+          <div class="saas-panel" style="margin-bottom:14px;" id="sb-transfer">
+            <div style="font-weight:800;margin-bottom:8px;">🔁 Move stock between branches</div>
+            <div class="saas-form-row">
+              <select id="tr-item">${(Array.isArray(inv) ? inv : []).map(i => `<option value="${i.id}">${esc(i.name)} (${esc(i.unit || '')})</option>`).join('')}</select>
+              <select id="tr-from" title="From">${brOpts(activeBranches[0] && activeBranches[0].id)}</select>
+              <select id="tr-to" title="To">${brOpts(activeBranches[1] && activeBranches[1].id)}</select>
+              <input id="tr-qty" type="number" min="0" step="any" placeholder="Quantity" />
+              <input id="tr-notes" placeholder="Note (optional)" />
+            </div>
+            <button class="saas-btn" onclick="window.TownsideSaaS.transferStock()">Move stock</button>
+            <table class="saas-table" style="margin-top:10px;">
+              <thead><tr><th>When</th><th>Item</th><th>Qty</th><th>From</th><th>To</th><th>By</th></tr></thead>
+              <tbody>
+                ${((trs && trs.transfers) || []).slice(0, 10).map(t => `<tr><td>${esc((() => { const d = new Date(String(t.created_at || '').replace(' ', 'T') + 'Z'); return isNaN(d) ? String(t.created_at || '') : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }); })())}</td><td>${esc(t.item_name)}</td><td>${t.quantity} ${esc(t.unit || '')}</td><td>${esc(t.from_branch_name)}</td><td>${esc(t.to_branch_name)}</td><td>${esc(t.created_by_name || '')}</td></tr>`).join('') || '<tr><td colspan="6" style="opacity:.7">No transfers yet</td></tr>'}
+              </tbody>
+            </table>
+          </div>` : '';
         body.innerHTML = `
           <div class="saas-panel" style="margin-bottom:14px;">
             <div style="font-weight:800;margin-bottom:8px;">➕ Add New Branch Location</div>
@@ -170,6 +235,8 @@
             </div>
             <button class="saas-btn" onclick="window.TownsideSaaS.createBranch()">Create Branch</button>
           </div>
+          ${summaryPanel}
+          ${transferPanel}
           <div class="saas-panel">
             <div style="font-weight:800;margin-bottom:8px;">📊 Live Multi-Branch Performance Comparison</div>
             <table class="saas-table">
@@ -181,7 +248,9 @@
           </div>
         `;
       } else if (tab === 'team') {
-        const data = await apiJson('/team');
+        const [data, brData] = await Promise.all([apiJson('/team'), apiJson('/branches').catch(() => ({ branches: [] }))]);
+        const teamBranches = (brData.branches || []).filter(b => b.status === 'active');
+        const branchName = (id) => { const b = teamBranches.find(x => x.id === id); return b ? b.name : (id ? '—' : 'All branches'); };
         body.innerHTML = `
           <div class="saas-panel" style="margin-bottom:14px;">
             <div style="font-weight:800;margin-bottom:8px;">✉️ Invite Staff / Manager</div>
@@ -195,15 +264,16 @@
                 <option value="accountant">Accountant</option>
                 <option value="support">Support</option>
               </select>
+              ${teamBranches.length > 1 ? `<select id="st-branch" title="Works in branch"><option value="">All branches</option>${teamBranches.map(b => `<option value="${b.id}">${String(b.name).replace(/[&<>"']/g, '')}</option>`).join('')}</select>` : ''}
               <button class="saas-btn" onclick="window.TownsideSaaS.inviteTeam()">Send Invite</button>
             </div>
           </div>
           <div class="saas-panel">
             <div style="font-weight:800;margin-bottom:8px;">Active Organization Users</div>
             <table class="saas-table">
-              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Verified</th></tr></thead>
+              <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Branch</th><th>Verified</th></tr></thead>
               <tbody>
-                ${(data.members || []).map(m => `<tr><td><b>${m.name}</b></td><td>${m.email}</td><td>${m.role}</td><td>${m.email_verified ? '✅' : '⏳'}</td></tr>`).join('')}
+                ${(data.members || []).map(m => `<tr><td><b>${m.name}</b></td><td>${m.email}</td><td>${m.role}</td><td>${m.role === 'owner' ? 'All branches' : branchName(m.branch_id)}</td><td>${m.email_verified ? '✅' : '⏳'}</td></tr>`).join('')}
               </tbody>
             </table>
           </div>
@@ -472,10 +542,26 @@
     inviteTeam: async () => {
       const res = await apiJson('/team/invite', 'POST', {
         email: document.getElementById('st-email').value,
-        role: document.getElementById('st-role').value
+        role: document.getElementById('st-role').value,
+        branch_id: document.getElementById('st-branch')?.value || null
       });
       if (typeof notify === 'function') notify(`✅ Invitation sent${res.dev_invite_token ? ' (Token: ' + res.dev_invite_token + ')' : ''}`);
       renderTab('team');
+    },
+    transferStock: async () => {
+      try {
+        const r = await apiJson('/inventory/transfers', 'POST', {
+          inventory_item_id: Number(document.getElementById('tr-item').value),
+          from_branch_id: Number(document.getElementById('tr-from').value),
+          to_branch_id: Number(document.getElementById('tr-to').value),
+          quantity: Number(document.getElementById('tr-qty').value),
+          notes: document.getElementById('tr-notes').value
+        });
+        if (typeof notify === 'function') notify(`✅ Stock moved (left in source branch: ${r.from_branch_stock})`);
+        renderTab('branches');
+      } catch (err) {
+        if (typeof notify === 'function') notify(`⚠️ ${err.message}`, 'error'); else alert(err.message);
+      }
     },
     saveLocale: async () => {
       await apiJson('/saas/locale-settings', 'PUT', {

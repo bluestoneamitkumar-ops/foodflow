@@ -16,6 +16,7 @@ Read-only backups: `D:\Townside Cafe\FoodFlow_backups`. Rules for AI sessions: `
 | `phase4a-ui-polish` | Phase 4a finished: dark theme, receipts/print, welcome page, console on phone |
 | `phase4b-tenant-defaults` | Phase 4b: neutral defaults for new businesses, anonymised test database |
 | `phase5-subscriptions-billing` | Phase 5: subscriptions, Razorpay test-mode payments, trial/plan expiry, invoices |
+| `phase6-branches` | Phase 6: branches end-to-end (POS, QR, kitchen, tables, expenses, stock + transfers, reports per branch) |
 
 ## Phase 0 — Baseline (done, 2026-12-03)
 - Extracted the master ZIP (SHA-256 `72384C05…2E7D`) to `D:\FoodFlow`; read-only copies of ZIP and DB in `D:\FoodFlow_backups`.
@@ -131,3 +132,36 @@ then **new POS/QR orders are paused**; all old data stays visible and exportable
 2. Create a Razorpay account, use its **test** keys first, set `RAZORPAY_KEY_ID/SECRET/WEBHOOK_SECRET` on the server and add the webhook.
 3. GST on subscription invoices: the platform's own GSTIN/legal name are not in the invoice yet (needs the owner's details).
 4. Reminders are in-app only. Sending them by WhatsApp/email needs the owner's approval.
+
+## Phase 6 — Branches end-to-end (branch `phase6-branches`, 2026-12-04)
+Owner approved the plan on 2026-12-04. One module decides the branch of every request: `backend/branches.js`;
+new routes in `backend/branch_routes.js`.
+- **Which branch**: the owner picks a branch (or "All branches") in the header; the Web POS sends it as `X-Branch-Id`
+  on every API call. Staff whose account has a branch (`users.branch_id`, set when inviting or in Team) are locked to it:
+  asking for another branch answers 403, opening another branch's order/table/expense/kitchen ticket/PO by id answers 404,
+  and they cannot add or change branches. Owners and staff without a branch see every branch, as before.
+- **Old data is untouched**: rows from before Phase 6 have no branch and count as the main (primary) branch.
+  Nothing in the database is rewritten. A one-branch business (Townside today) sees no switcher and works exactly as before.
+- **Per branch**: POS and QR orders (a table's own branch wins), kitchen display, tables, expenses, purchase orders,
+  stock movements, dashboard stats, sales/product/profit reports, Owner dashboard headline numbers.
+- **Stock per branch**: the main branch keeps `inventory_items.current_stock`; every other branch has its own count in
+  `branch_stock`. Recipe deduction, order edits, cancel/restore, manual adjust, waste, purchase-order receipt and new batches
+  use the order's / chosen branch. "All branches" shows the total with a per-branch split.
+  **Stock transfers** (`POST /api/inventory/transfers`, SaaS Hub → Branches → Move stock) move stock between branches in one
+  transaction, refuse more than the source holds, and are audited (`STOCK_TRANSFER`). A branch that still holds stock cannot be deleted.
+- **Reports**: SaaS Hub → Branches shows "Today by branch" (orders, sales, average bill, expenses, sales − expenses, best seller,
+  low stock, total) from `GET /api/reports/branch-summary?start=&end=`; Team shows each member's branch and invites can pick one.
+- Fixed: offline POS sync trusted any `branch_id` from the device (another business's branch could be written); team invite and
+  role change accepted a branch of another business and could never clear a branch; Owner dashboard branch split showed 0 for the
+  main branch because old orders have no branch.
+- Tests: new `scripts/test_phase6_branches.js` 16/16 (scope rules, Townside unchanged, tables/orders/QR/kitchen/expenses per branch,
+  per-branch stock + cancel restore + transfers, branch-locked cashier, cross-business branch ids refused in header/QR/offline sync/team,
+  owner split, browser: header switcher on desktop and phone, Hub transfer). All earlier suites rerun on the anonymised database (see PR).
+
+### Not in Phase 6 (later)
+- Menu prices and availability are still shared by all branches of a business (per-branch prices/menus = later phase).
+- Staff directory/attendance/payroll are not split per branch yet (`staff.branch_id` exists but screens ignore it).
+- Financial dashboard, P&L summary, food costing, menu profitability and CSV exports are still business-wide.
+- In "All branches" view, stock changes go to the main branch; changing a stock count there asks to pick a branch first.
+- WebSocket live updates still reach every screen of the business; each screen reloads only its own branch's data.
+

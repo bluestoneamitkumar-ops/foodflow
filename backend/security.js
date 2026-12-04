@@ -1040,6 +1040,8 @@ function getRequiredPermissionForRequest(req) {
   }
   if (p === '/api/auth/change-password' || p === '/api/auth/me') return 'authenticated_self';
   if (p === '/api/auth/set-dynamic-passcode') return 'passcode';
+  // Phase 6: every signed-in role may read which branch it works in (for the header / branch switcher)
+  if (p === '/api/branches/context' && isRead) return 'authenticated_self';
   if (p.startsWith('/api/saas/') || p.startsWith('/api/branches')) return isRead ? 'pos' : 'settings';
   if (p.startsWith('/api/team')) return 'users';
   // Every signed-in role sees why orders might stop (banner); plans, checkout and invoices stay owner-only
