@@ -192,3 +192,11 @@ Looks only: no feature, API, database or id changes. Design preview the owner ap
 - Dashboard overview (`platform-console.js`): animated hero with sales today (counts up, settles on the exact figure) and last 7 days bars, setup progress ring, KPI tiles with icons, best sellers and low stock meters.
 - Brand colour still comes from each business; a second business never sees Townside. Reduced motion switches every animation off (older rules too) and shows everything at once.
 - Test: `npm run test:premium` (groups keep every allowed tab, quick find, exact sales figure, second business, reduced motion).
+
+### Premium look, part 3: customer menu
+- `app/foodflow-menu-pro.css|js`, loaded by `index.html`, `Menu/index.html` and `app/index.html` (looks only; menu, cart and orders unchanged).
+- Dish photos shimmer, then fade in once loaded; a photo already seen never fades again when the grid redraws.
+- Live food cues picked from the dish name: steam on hot drinks and bowls, bubbles on cold drinks and shakes, a warm glow on oven dishes.
+- Add to cart: the dish photo flies into the bag and the badge bumps. Category pill bob and underline, card entrance on category change, hover lift and light sweep, featured banner float, detail photo zoom.
+- Uses each business's own dish photos; no stock photos were added. Everything is off under reduced motion.
+- Tests: `scripts/test_premium_ui.js` (menu cues match dish names, cart count unchanged, no flicker, reduced motion still).

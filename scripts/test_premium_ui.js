@@ -197,6 +197,76 @@ async function main() {
       }
     });
 
+    async function openMenu(opts) {
+      const ctx = await browser.newContext(opts);
+      await ctx.addInitScript(() => { try { localStorage.setItem('ts_onb7', '1'); } catch (_) { } });
+      const page = await ctx.newPage(); page.errs = [];
+      page.on('pageerror', e => page.errs.push(e.message));
+      await page.goto(BASE + '/Menu/', { waitUntil: 'load' });
+      const guest = page.getByText(/Browse Menu as Guest/i).first();
+      if (await guest.isVisible().catch(() => false)) await guest.click();
+      await page.waitForSelector('#menu-cont .dc', { timeout: 15000 });
+      await page.waitForTimeout(800);
+      return { ctx, page };
+    }
+
+    await test('Customer menu: dish photos fade in, food cues match the dish, add-to-cart flies into the bag', async () => {
+      const { ctx, page } = await openMenu({ viewport: { width: 390, height: 844 } });
+      const r = await page.evaluate(() => {
+        const cards = [...document.querySelectorAll('#menu-cont .dc')];
+        const nameOf = c => c.querySelector('.dc-name').textContent;
+        const steam = cards.filter(c => c.querySelector('.ffm-steam')).map(nameOf);
+        const fizz = cards.filter(c => c.querySelector('.ffm-fizz')).map(nameOf);
+        return { n: cards.length, steam, fizz, both: cards.filter(c => c.querySelector('.ffm-steam') && c.querySelector('.ffm-fizz')).length };
+      });
+      assert(r.n > 0, 'no dishes');
+      assert(r.steam.length > 0 && r.steam.every(n => /tea|chai|coffee|kulhad|latte|cappuccino|espresso|americano|mocha|chocolate|soup|maggi|noodle|ramen|thukpa/i.test(n)), 'steam on: ' + r.steam.slice(0, 5));
+      assert(r.steam.every(n => !/cold|iced?\b|shake/i.test(n)), 'steam on a cold drink');
+      assert(r.fizz.length > 0 && r.fizz.every(n => /cold|ice|shake|smoothie|mojito|lemonade|soda|cooler|frapp|lassi|juice|mocktail|float|slush/i.test(n)), 'bubbles on: ' + r.fizz.slice(0, 5));
+      assert.strictEqual(r.both, 0, 'a dish has both steam and bubbles');
+      // photos settle to fully visible
+      await page.waitForTimeout(3800);
+      const waiting = await page.evaluate(() => document.querySelectorAll('#menu-cont .ffm-wait').length);
+      assert.strictEqual(waiting, 0, 'photos still hidden behind the shimmer');
+      // add to cart: the cart count goes up exactly as before, a flying photo appears and is cleaned up
+      const before = await page.evaluate(() => Number(document.getElementById('bag-dot').textContent) || 0);
+      await page.locator('#menu-cont .dc-add-btn').first().click();
+      await page.waitForTimeout(150);
+      const ghosts = await page.evaluate(() => document.querySelectorAll('.ffm-fly').length);
+      assert.strictEqual(ghosts, 1, 'no flying photo');
+      await page.waitForTimeout(1300);
+      const after = await page.evaluate(() => ({ n: Number(document.getElementById('bag-dot').textContent) || 0, ghosts: document.querySelectorAll('.ffm-fly').length, hiddenAgain: document.querySelectorAll('#menu-cont .ffm-wait').length }));
+      assert.strictEqual(after.n, before + 1, 'cart count changed wrongly');
+      assert.strictEqual(after.ghosts, 0, 'flying photo left behind');
+      assert.strictEqual(after.hiddenAgain, 0, 'photos flickered after adding to cart');
+      await page.screenshot({ path: path.join(OUT, 'menu_phone.png') });
+      assert.deepStrictEqual(page.errs, [], 'page errors: ' + page.errs.join(' | '));
+      await ctx.close();
+    });
+
+    await test('Customer menu with reduced motion: no steam, no bubbles, nothing animating or hidden', async () => {
+      const { ctx, page } = await openMenu({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+      await page.locator('#menu-cont .dc-add-btn').first().click();
+      await page.waitForTimeout(300);
+      const r = await page.evaluate(() => {
+        const vis = e => getComputedStyle(e).display !== 'none';
+        const scope = [...document.querySelectorAll('#menu-cont *, #cats *, .hero-card, .hero-card *')];
+        const moving = scope.filter(e => getComputedStyle(e).animationName !== 'none' && !e.classList.contains('ske'));
+        return {
+          cues: [...document.querySelectorAll('.ffm-steam, .ffm-fizz')].filter(vis).length,
+          ghosts: document.querySelectorAll('.ffm-fly').length,
+          faded: [...document.querySelectorAll('#menu-cont .dc-imgw img')].filter(i => getComputedStyle(i).opacity !== '1').length,
+          moving: moving.length, what: moving.slice(0, 3).map(e => e.tagName + '.' + e.className + ' ' + getComputedStyle(e).animationName)
+        };
+      });
+      assert.strictEqual(r.cues, 0, 'steam or bubbles visible');
+      assert.strictEqual(r.ghosts, 0, 'flying photo under reduced motion');
+      assert.strictEqual(r.faded, 0, 'dish photos not fully visible');
+      assert.strictEqual(r.moving, 0, 'still animating: ' + r.what.join(' | '));
+      assert.deepStrictEqual(page.errs, [], 'page errors: ' + page.errs.join(' | '));
+      await ctx.close();
+    });
+
     await test('Reduced motion: nothing stays hidden or animating, no page errors', async () => {
       const { ctx, page } = await signIn(browser, { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, '7696639192', TOWN_PIN);
       for (const s of ['dashboard', 'pos', 'tables', 'kds', 'inventory']) {
