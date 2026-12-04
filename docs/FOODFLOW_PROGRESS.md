@@ -165,3 +165,23 @@ new routes in `backend/branch_routes.js`.
 - In "All branches" view, stock changes go to the main branch; changing a stock count there asks to pick a branch first.
 - WebSocket live updates still reach every screen of the business; each screen reloads only its own branch's data.
 
+## Phase 7a — PostgreSQL foundation (branch `claude/project-thread-ymf535`, 2026-12-04)
+Owner approved 7a on 2026-12-04. SQLite stays the live engine; the running server is unchanged.
+- **Schema generator** (`backend/db/sqliteToPg.js`): builds PostgreSQL DDL from the live SQLite schema: 102 tables, 91 indexes,
+  primary keys, UNIQUE constraints, AUTOINCREMENT ids as identity columns, dates kept as text.
+- **Copy + verify**: parameterised batches in one transaction (all or nothing). Type mismatches abort instead of being coerced.
+  Every table is checked by row count and an order-independent SHA-256 digest, read back from PostgreSQL.
+- **CLI** (`scripts/migrate_sqlite_to_pg.js`, see `docs/PHASE7_POSTGRES.md`): `--dry-run` needs no database; otherwise the target must be empty.
+  The source is opened read-only.
+- **Tests** (`scripts/test_phase7_postgres.js`, `npm run test:pg`, needs `PG_TEST_URL`; prints SKIP without it): copy and verify the
+  anonymised fixture, detect a changed row, roll back a type mismatch, prove the source file is unchanged. 14/14 on PostgreSQL 16.
+- Full `npm test` with `PG_TEST_URL` set: all 13 suites green.
+
+### Not in 7a (moved to 7b)
+- **Foreign keys (51 tables) and CHECK constraints** are not created yet. Existing data may contain orphans; 7b reports them first.
+- **Query layer**: the ~1,600 synchronous SQLite calls are not converted. `DB_ENGINE` and `backend/db/pgAdapter.js` stay unused until 7b.
+  Billing and branches were in the plan for this PR; they move to 7b to keep 7a reviewable.
+- `backend/db/migrations/001_initial_postgres_saas.sql` and `scripts/migrate_sqlite_to_postgres.js` (unreviewed 3 Dec draft) are
+  superseded and not used. Remove them after review.
+- The real `backend/cafe.db` is not touched. A dry run on the PC copy is a 7c step and needs the owner's approval.
+
