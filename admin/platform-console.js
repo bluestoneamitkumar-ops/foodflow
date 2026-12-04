@@ -154,6 +154,10 @@
   }
 
   async function loadOwnerOverview() {
+    const holder = ensureOwnerPanel();
+    if (holder && !holder.firstElementChild) {
+      holder.innerHTML = '<div class="ff-ov-top" aria-hidden="true"><div class="ff-skel ff-skel-hero"></div><div class="ff-skel ff-skel-card"></div></div><div class="ff-kpis" aria-hidden="true"><div class="ff-skel ff-skel-kpi"></div><div class="ff-skel ff-skel-kpi"></div><div class="ff-skel ff-skel-kpi"></div><div class="ff-skel ff-skel-kpi"></div></div>';
+    }
     try {
       const d = await getJson('/api/owner/overview');
       renderOwnerOverview(d);

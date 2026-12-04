@@ -144,8 +144,9 @@
     if (typeof window.switchSection !== 'function' || window.switchSection._ffPro) return;
     const orig = window.switchSection;
     const wrapped = function (sectionId) {
+      lastSwitch = { sec: document.getElementById('section-' + sectionId), t: performance.now() };
       const out = orig.apply(this, arguments);
-      try { applyFolds(); enter(window.currentSection || sectionId); } catch (_) { }
+      try { applyFolds(); enter(sectionId); } catch (_) { }
       return out;
     };
     wrapped._ffPro = true;
@@ -182,7 +183,106 @@
     });
   }
 
+
+  // ── Loading and processing states ───────────────────────────────
+  // Purely visual: fetch still returns the same promise, buttons keep their handlers and text.
+  let lastPress = { el: null, t: 0 };
+  let lastSwitch = { sec: null, t: 0 };
+  let inflight = 0;
+  let barTimer = 0;
+
+  function bar() {
+    let b = document.getElementById('ff-progress');
+    if (!b) { b = document.createElement('div'); b.id = 'ff-progress'; b.setAttribute('aria-hidden', 'true'); document.body.appendChild(b); }
+    return b;
+  }
+  function busyStart() {
+    inflight++;
+    if (inflight === 1) {
+      clearTimeout(barTimer);
+      barTimer = setTimeout(() => { const b = bar(); b.className = 'run'; }, 150);
+    }
+  }
+  function busyEnd() {
+    inflight = Math.max(0, inflight - 1);
+    if (inflight === 0) {
+      clearTimeout(barTimer);
+      const b = document.getElementById('ff-progress');
+      if (b && b.className === 'run') { b.className = 'done'; setTimeout(() => { if (b.className === 'done') b.className = ''; }, 450); }
+    }
+  }
+
+  function pressTarget(e) {
+    const b = e.target.closest && e.target.closest('button, .btn-primary, .btn-outline, a.btn, [role="button"]');
+    if (!b || b.closest('#sidebar-nav') || b.closest('.mobile-bottom-nav') || b.classList.contains('ff-nav-group')) return;
+    lastPress = { el: b, t: performance.now() };
+  }
+
+  function markButton(btn, promise) {
+    if (!btn || !btn.isConnected) return;
+    const r = btn.getBoundingClientRect();
+    if (r.width < 44 || r.height < 24) return;
+    btn._ffJobs = (btn._ffJobs || 0) + 1;
+    const t0 = performance.now();
+    const show = setTimeout(() => { if (btn._ffJobs > 0) btn.classList.add('ff-busy'); btn.setAttribute('aria-busy', 'true'); }, 120);
+    const settle = (ok) => {
+      const wait = Math.max(0, 320 - (performance.now() - t0));
+      setTimeout(() => {
+        clearTimeout(show);
+        btn._ffJobs = Math.max(0, (btn._ffJobs || 1) - 1);
+        if (btn._ffJobs) return;
+        const was = btn.classList.contains('ff-busy');
+        btn.classList.remove('ff-busy');
+        btn.removeAttribute('aria-busy');
+        if (!was) return;
+        const cls = ok ? 'ff-done' : 'ff-fail';
+        btn.classList.add(cls);
+        setTimeout(() => btn.classList.remove(cls), ok ? 900 : 450);
+      }, wait);
+    };
+    promise.then((res) => settle(!!(res && res.ok)), () => settle(false));
+  }
+
+  function wrapFetch() {
+    if (!window.fetch || window.fetch._ffPro) return;
+    const orig = window.fetch;
+    const wrapped = function (input, init) {
+      const p = orig.apply(this, arguments);
+      try {
+        const method = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+        const now = performance.now();
+        busyStart();
+        p.then(busyEnd, busyEnd);
+        if (method !== 'GET' && lastPress.el && now - lastPress.t < 800) markButton(lastPress.el, p);
+        if (method === 'GET' && lastSwitch.sec && now - lastSwitch.t < 400) sectionLoading(lastSwitch.sec, p);
+      } catch (_) { }
+      return p;
+    };
+    wrapped._ffPro = true;
+    window.fetch = wrapped;
+  }
+
+  function sectionLoading(sec, p) {
+    sec._ffLoads = (sec._ffLoads || 0) + 1;
+    const show = setTimeout(() => { if (sec._ffLoads) sec.classList.add('ff-loading'); }, 220);
+    const done = () => { clearTimeout(show); sec._ffLoads = Math.max(0, sec._ffLoads - 1); if (!sec._ffLoads) sec.classList.remove('ff-loading'); };
+    p.then(done, done);
+    setTimeout(() => { sec._ffLoads = 0; sec.classList.remove('ff-loading'); }, 8000);
+  }
+
+  function bootDone() {
+    const boot = document.getElementById('ff-boot');
+    if (!boot) return;
+    boot.classList.add('gone');
+    setTimeout(() => boot.remove(), 600);
+  }
+
   function init() {
+    wrapFetch();
+    document.addEventListener('pointerdown', pressTarget, true);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && document.activeElement && document.activeElement.tagName === 'BUTTON') pressTarget({ target: document.activeElement }); }, true);
+    if (document.readyState === 'complete') bootDone(); else window.addEventListener('load', bootDone);
+    setTimeout(bootDone, 2500);
     buildFinder();
     buildGroups();
     wrapSwitch();

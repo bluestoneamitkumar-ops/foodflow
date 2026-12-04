@@ -143,6 +143,60 @@ async function main() {
       await ctx.close();
     });
 
+
+    await test('Processing: a button that saves shows a spinner, then settles; the top progress line runs and clears', async () => {
+      const { ctx, page } = await signIn(browser, { viewport: { width: 1440, height: 900 } }, '7696639192', TOWN_PIN);
+      const r = await page.evaluate(async () => {
+        const b = document.createElement('button'); b.className = 'btn-primary'; b.textContent = 'Save test'; b.style.cssText = 'position:fixed;left:400px;top:300px;width:140px;height:40px;z-index:5';
+        document.body.appendChild(b);
+        b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 460, clientY: 320 }));
+        // a real request to a harmless public endpoint, started right after the press
+        const p = window.fetch('/api/public/cafe-info', { method: 'POST' }).catch(() => null);
+        await new Promise(r => setTimeout(r, 300));
+        const during = { busy: b.classList.contains('ff-busy'), aria: b.getAttribute('aria-busy'), bar: (document.getElementById('ff-progress') || {}).className, text: b.textContent };
+        await p; await new Promise(r => setTimeout(r, 1300));
+        const after = { busy: b.classList.contains('ff-busy'), aria: b.getAttribute('aria-busy'), bar: (document.getElementById('ff-progress') || {}).className, text: b.textContent };
+        b.remove();
+        return { during, after };
+      });
+      assert.strictEqual(r.during.text, 'Save test', 'button text must never change');
+      assert.strictEqual(r.after.busy, false, 'button stuck in busy state');
+      assert.strictEqual(r.after.aria, null, 'aria-busy left behind');
+      assert.notStrictEqual(r.after.bar, 'run', 'progress line never cleared');
+      const boot = await page.evaluate(() => !!document.getElementById('ff-boot'));
+      assert.strictEqual(boot, false, 'start-up screen never left');
+      await ctx.close();
+    });
+
+
+    await test('Welcome page: honest reviews block, map loads only when asked, back-to-top, nothing left hidden', async () => {
+      for (const opts of [{ viewport: { width: 1440, height: 900 } }, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' }]) {
+        const ctx = await browser.newContext(opts);
+        const page = await ctx.newPage();
+        const errs = []; page.on('pageerror', e => errs.push(e.message));
+        await page.goto(`${BASE}/welcome/`, { waitUntil: 'load' });
+        await page.waitForTimeout(800);
+        const before = await page.evaluate(() => ({ iframes: document.querySelectorAll('#wp-map-card iframe').length, reviews: document.getElementById('reviews').innerText }));
+        assert.strictEqual(before.iframes, 0, 'map must not load before it is asked for');
+        assert(!/\d(\.\d)?\s*(★|stars?|rated)|“|"[^"]{20,}"/i.test(before.reviews), 'reviews block shows a rating or a quote: ' + before.reviews);
+        for (let y = 0; y < 9000; y += 450) { await page.mouse.wheel(0, 450); await page.waitForTimeout(50); }
+        await page.waitForTimeout(1500);
+        const r = await page.evaluate(() => ({
+          hidden: [...document.querySelectorAll('.wp-stagger > *, .reveal-on-scroll')].filter(e => getComputedStyle(e).opacity !== '1').length,
+          top: document.getElementById('wp-top').classList.contains('show'),
+          link: document.querySelector('.wp-review-link').href
+        }));
+        assert.strictEqual(r.hidden, 0, `${r.hidden} welcome block(s) left hidden`);
+        assert(r.top, 'back-to-top button never appeared');
+        assert(/google\.com\/maps\/search/.test(r.link), 'review link: ' + r.link);
+        await page.click('#wp-map-load');
+        const after = await page.evaluate(() => document.querySelector('#wp-map-card iframe') && document.querySelector('#wp-map-card iframe').getAttribute('src'));
+        assert(after && /maps\.google\.com\/maps\?q=.+output=embed/.test(after), 'map did not load on click');
+        assert.deepStrictEqual(errs, [], 'page errors: ' + errs.join(' | '));
+        await ctx.close();
+      }
+    });
+
     await test('Reduced motion: nothing stays hidden or animating, no page errors', async () => {
       const { ctx, page } = await signIn(browser, { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, '7696639192', TOWN_PIN);
       for (const s of ['dashboard', 'pos', 'tables', 'kds', 'inventory']) {

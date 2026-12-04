@@ -276,3 +276,51 @@ input[type=checkbox], input[type=radio] { accent-color: var(--ff-brand); }
 
 /* compact sidebar rows now that tabs sit in groups */
 #sidebar-nav .nav-item { padding: 8px 12px !important; margin: 0 !important; min-height: 0 !important; }
+
+/* ── Loading and processing ── */
+@keyframes ffSpin { to { transform: rotate(360deg); } }
+@keyframes ffIndet { 0% { transform: translateX(-100%) scaleX(.3); } 50% { transform: translateX(10%) scaleX(.6); } 100% { transform: translateX(110%) scaleX(.3); } }
+@keyframes ffShimmer { from { background-position: -200% 0; } to { background-position: 200% 0; } }
+@keyframes ffShake { 0%, 100% { transform: none; } 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+@keyframes ffCheck { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+@keyframes ffBreath { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(.94); opacity: .85; } }
+
+/* slim progress line at the very top while the app talks to the server */
+#ff-progress { position: fixed; left: 0; right: 0; top: 0; height: 3px; z-index: 100000; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity .3s; }
+#ff-progress::before { content: ""; position: absolute; inset: 0; background: var(--ff-grad); box-shadow: 0 0 10px color-mix(in srgb, var(--ff-brand) 60%, transparent); transform-origin: left; }
+#ff-progress.run { opacity: 1; }
+#ff-progress.run::before { animation: ffIndet 1.1s ease-in-out infinite; }
+#ff-progress.done { opacity: 0; }
+#ff-progress.done::before { transform: none; }
+
+/* a button that started a save, payment or other change shows a spinner, then a tick (or a shake) */
+.ff-busy, .ff-done { position: relative !important; color: transparent !important; cursor: progress !important; }
+.ff-busy > *, .ff-done > * { visibility: hidden !important; }
+.ff-busy::after { content: ""; position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2.5px solid currentColor; border-color: rgba(255, 255, 255, .45); border-top-color: #fff; animation: ffSpin .7s linear infinite; }
+.btn-outline.ff-busy::after, .ff-busy:not(.btn-primary):not(.topbar-shortcut)::after { border-color: color-mix(in srgb, var(--ff-brand) 25%, transparent); border-top-color: var(--ff-brand); }
+.ff-done::after { content: ""; position: absolute; left: 50%; top: 50%; width: 12px; height: 6px; margin: -6px 0 0 -6px; border: solid #16a34a; border-width: 0 0 2.5px 2.5px; transform: rotate(-45deg); animation: ffPop .3s var(--ff-ease) both; }
+.btn-primary.ff-done::after, .topbar-shortcut.ff-done::after { border-color: #fff; }
+.ff-fail { animation: ffShake .4s ease both !important; }
+
+/* cards shimmer while a tab fetches its data */
+.section.ff-loading :is(.card, .stat-card, .table-card, .kds-ticket-card, .order-card) {
+  background-image: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--ff-brand) 7%, transparent) 50%, transparent 70%) !important;
+  background-size: 200% 100% !important; animation: ffShimmer 1.2s linear infinite;
+}
+.spinner, .loader, .fa-spinner { border-top-color: var(--ff-brand) !important; }
+
+/* skeleton blocks (dashboard overview before data arrives) */
+.ff-skel { border-radius: 12px; background: linear-gradient(100deg, var(--ff-surface-2) 30%, var(--ff-border) 50%, var(--ff-surface-2) 70%); background-size: 200% 100%; animation: ffShimmer 1.3s linear infinite; }
+.ff-skel-hero { height: 300px; border-radius: 22px; }
+.ff-skel-card { height: 300px; border-radius: 20px; }
+.ff-skel-kpi { height: 150px; border-radius: 18px; }
+
+/* branded start-up screen; never blocks clicks and leaves as soon as the page is ready */
+#ff-boot { position: fixed; inset: 0; z-index: 100001; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; background: #0b1120; background-image: radial-gradient(60% 50% at 50% 40%, rgba(232, 89, 12, .25), transparent 70%); pointer-events: none; transition: opacity .5s ease, visibility .5s; }
+#ff-boot.gone { opacity: 0; visibility: hidden; }
+#ff-boot .ff-boot-mark { width: 64px; height: 64px; border-radius: 20px; background: linear-gradient(135deg, #e8590c, #f59e0b); display: flex; align-items: center; justify-content: center; box-shadow: 0 16px 40px rgba(232, 89, 12, .45); animation: ffBreath 1.6s ease-in-out infinite; }
+#ff-boot .ff-boot-mark svg { width: 34px; height: 34px; stroke: #fff; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+#ff-boot .ff-boot-name { font: 800 20px 'Plus Jakarta Sans', 'Inter', sans-serif; color: #fff; letter-spacing: -.01em; }
+#ff-boot .ff-boot-line { width: 120px; height: 3px; border-radius: 3px; overflow: hidden; background: rgba(255, 255, 255, .12); position: relative; }
+#ff-boot .ff-boot-line::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #e8590c, #f59e0b); animation: ffIndet 1.1s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { #ff-boot { display: none !important; } }
