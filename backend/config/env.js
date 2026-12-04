@@ -79,6 +79,10 @@ module.exports = {
   razorpayKeyId: (process.env.RAZORPAY_KEY_ID || '').trim(),
   razorpayKeySecret: (process.env.RAZORPAY_KEY_SECRET || '').trim(),
   razorpayWebhookSecret: (process.env.RAZORPAY_WEBHOOK_SECRET || '').trim(),
+  // API hosts can be pointed at a local mock in tests; defaults are the real gateways.
+  razorpayApiBase: (process.env.RAZORPAY_API_BASE || 'https://api.razorpay.com').trim().replace(/\/+$/, ''),
+  stripeApiBase: (process.env.STRIPE_API_BASE || 'https://api.stripe.com').trim().replace(/\/+$/, ''),
+  billingJobDisabled: process.env.BILLING_JOB_DISABLE === '1',
   smtpHost: (process.env.SMTP_HOST || '').trim(),
   smtpPort: Number(process.env.SMTP_PORT) || 587,
   smtpSecure: String(process.env.SMTP_SECURE || 'false').toLowerCase() === 'true',

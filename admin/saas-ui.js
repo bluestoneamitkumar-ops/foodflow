@@ -1,6 +1,7 @@
 /**
- * Townside Cafe — Modern SaaS Hub UI, Theme Switcher, Branch Selector,
+ * FoodFlow — SaaS Hub UI, Theme Switcher, Branch Selector,
  * Global Localization, AI Forecast, Inventory Expiry & Billing Controls
+ * Phase 5: Plans & Billing tab (Razorpay Checkout, invoices) and the plan-status banner.
  */
 (function () {
   'use strict';
@@ -83,7 +84,7 @@
       <div class="saas-hub-card">
         <div class="saas-hub-header">
           <div>
-            <div style="font-size:1.05rem;font-weight:900;">🌐 Townside Global SaaS &amp; Growth Hub</div>
+            <div style="font-size:1.05rem;font-weight:900;">🌐 SaaS &amp; Growth Hub</div>
             <div style="font-size:0.74rem;opacity:0.72;">Multi-Branch · Team RBAC · Worldwide Currency/Tax · Offline POS · AI Forecast · Subscriptions</div>
           </div>
           <button type="button" class="saas-btn secondary" onclick="window.TownsideSaaS.closeHub()">✕ Close</button>
@@ -268,28 +269,177 @@
           apiJson('/billing/subscription'),
           apiJson('/billing/invoices')
         ]);
-        const curCode = subRes.subscription?.plan_code;
+        const sub = subRes.subscription || {};
+        const st = subRes.state || {};
+        const curCode = sub.plan_code;
+        const inr = (sub.currency || 'INR') === 'INR';
+        const cycle = billingCycleChoice;
+        const price = (p) => inr
+          ? `₹${Number(cycle === 'annual' ? p.price_inr_annual : p.price_inr_monthly).toLocaleString('en-IN')}`
+          : `$${Number(cycle === 'annual' ? p.price_usd_annual : p.price_usd_monthly).toLocaleString('en-US')}`;
+        const phaseLabel = { complimentary: 'Complimentary', trialing: 'Free trial', active: 'Active', grace: 'Plan ended (grace)', locked: 'Orders paused' }[st.phase] || esc(st.phase || '');
+        const phaseColor = { complimentary: '#22c55e', trialing: '#3b82f6', active: '#22c55e', grace: '#f59e0b', locked: '#ef4444' }[st.phase] || '#64748b';
+        const endLine = st.phase === 'complimentary' ? 'No payment needed.'
+          : st.ends_at ? `${st.phase === 'trialing' || st.phase === 'active' ? 'Ends' : 'Ended'} ${fmtDate(st.ends_at)}${st.days_left > 0 ? ` · ${st.days_left} day${st.days_left === 1 ? '' : 's'} left` : ''}` : '';
+        const usage = subRes.usage || {};
+        const plan = sub.plan || {};
+        const bar = (used, max, label) => {
+          const pct = max ? Math.min(100, Math.round((used / max) * 100)) : 0;
+          return `<div style="margin:6px 0;font-size:0.74rem;">${label}: <b>${used}</b> / ${max >= 999 ? 'Unlimited' : max}
+            <div style="height:6px;border-radius:4px;background:rgba(127,127,127,0.2);margin-top:3px;"><div style="height:6px;border-radius:4px;width:${pct}%;background:${pct >= 90 ? '#ef4444' : 'var(--ff-brand, #3b82f6)'};"></div></div></div>`;
+        };
+        const canBuy = st.phase !== 'complimentary';
         body.innerHTML = `
+          <div class="saas-panel" style="border-left:4px solid ${phaseColor};">
+            <div style="display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:flex-start;">
+              <div>
+                <div style="font-size:0.72rem;opacity:0.7;">Current plan</div>
+                <div style="font-size:1.2rem;font-weight:900;margin:2px 0;">${esc(plan.name || st.plan_name || 'Free Trial')} <span style="font-size:0.72rem;padding:2px 8px;border-radius:10px;background:${phaseColor};color:#fff;vertical-align:middle;">${phaseLabel}</span></div>
+                <div style="font-size:0.78rem;opacity:0.85;">${esc(endLine)}</div>
+                ${st.banner ? `<div style="font-size:0.78rem;margin-top:6px;color:${phaseColor};font-weight:700;">${esc(st.banner.message)}</div>` : ''}
+              </div>
+              <div style="min-width:220px;flex:1;max-width:340px;">
+                ${bar(usage.branches || 0, plan.max_branches || 1, 'Branches')}
+                ${bar(usage.staff_users || 0, plan.max_staff || 5, 'Staff logins')}
+                ${bar(usage.menu_items || 0, plan.max_menu_items || 100, 'Menu items')}
+              </div>
+            </div>
+          </div>
+          ${canBuy ? `
+          <div style="display:flex;gap:8px;align-items:center;margin:10px 0;">
+            <span style="font-size:0.78rem;opacity:0.8;">Pay</span>
+            <button type="button" class="saas-btn ${cycle === 'monthly' ? '' : 'secondary'}" onclick="window.TownsideSaaS.setCycle('monthly')">Monthly</button>
+            <button type="button" class="saas-btn ${cycle === 'annual' ? '' : 'secondary'}" onclick="window.TownsideSaaS.setCycle('annual')">Yearly (2 months free)</button>
+          </div>
           <div class="saas-grid">
-            ${(plansRes.plans || []).map(p => `
-              <div class="saas-panel" style="${p.code === curCode ? 'border-color:#f5c842;' : ''}">
-                <div style="font-weight:900;font-size:0.95rem;">${p.name} ${p.code === curCode ? '✅' : ''}</div>
-                <div style="font-size:0.74rem;opacity:0.75;min-height:32px;margin:4px 0;">${p.description || ''}</div>
-                <div style="font-size:1.15rem;font-weight:900;margin:6px 0;">$${p.price_usd_monthly}/mo · ₹${p.price_inr_monthly}/mo</div>
-                <div style="font-size:0.72rem;opacity:0.8;margin-bottom:10px;">Branches: ${p.max_branches} · Users: ${p.max_staff}</div>
-                <button class="saas-btn" onclick="window.TownsideSaaS.upgradePlan('${p.code}')">${p.code === curCode ? 'Current Plan' : 'Select Plan'}</button>
+            ${(plansRes.plans || []).filter(p => Number(p.price_inr_monthly) > 0).map(p => `
+              <div class="saas-panel" style="${p.code === curCode ? 'border-color:var(--ff-brand, #3b82f6);' : ''}">
+                <div style="font-weight:900;font-size:0.95rem;">${esc(p.name)} ${p.code === curCode ? '✅' : ''}</div>
+                <div style="font-size:0.74rem;opacity:0.75;min-height:32px;margin:4px 0;">${esc(p.description || '')}</div>
+                <div style="font-size:1.15rem;font-weight:900;margin:6px 0;">${price(p)}<span style="font-size:0.72rem;font-weight:600;opacity:0.7;"> / ${cycle === 'annual' ? 'year' : 'month'}</span></div>
+                <div style="font-size:0.72rem;opacity:0.8;margin-bottom:10px;">Branches: ${p.max_branches >= 999 ? 'Unlimited' : p.max_branches} · Staff: ${p.max_staff >= 9999 ? 'Unlimited' : p.max_staff} · Menu items: ${Number(p.max_menu_items).toLocaleString('en-IN')}</div>
+                <button type="button" class="saas-btn" data-plan="${esc(p.code)}" onclick="window.TownsideSaaS.upgradePlan('${esc(p.code)}')">${p.code === curCode && st.phase === 'active' ? 'Renew' : 'Choose ' + esc(p.name)}</button>
               </div>
             `).join('')}
           </div>
+          <div style="font-size:0.72rem;opacity:0.7;margin:4px 0 10px;">Payments are processed by ${subRes.providers?.razorpay?.enabled ? 'Razorpay' : subRes.providers?.stripe?.enabled ? 'Stripe' : 'the payment gateway'}. Card or UPI details never reach this system.</div>
+          ` : ''}
           <div class="saas-panel">
-            <div style="font-weight:800;margin-bottom:6px;">🧾 Billing Invoices</div>
-            ${(invRes.invoices || []).length ? `<table class="saas-table"><thead><tr><th>Invoice</th><th>Plan</th><th>Amount</th><th>Status</th><th>Date</th></tr></thead><tbody>${invRes.invoices.map(i => `<tr><td>${i.invoice_number}</td><td>${i.plan_code}</td><td>${i.currency} ${i.amount}</td><td>${i.status}</td><td>${String(i.created_at).slice(0, 10)}</td></tr>`).join('')}</tbody></table>` : '<div style="font-size:0.78rem;opacity:0.7;">No paid invoices yet.</div>'}
+            <div style="font-weight:800;margin-bottom:6px;">🧾 Invoices</div>
+            ${(invRes.invoices || []).length ? `<table class="saas-table"><thead><tr><th>Invoice</th><th>Plan</th><th>Period</th><th>Amount</th><th>Status</th><th></th></tr></thead><tbody>${invRes.invoices.map(i => `<tr>
+              <td>${esc(i.invoice_number)}</td><td>${esc(i.plan_code)}</td>
+              <td>${esc(String(i.period_start || '').slice(0, 10))} → ${esc(String(i.period_end || '').slice(0, 10))}</td>
+              <td>${esc(i.currency)} ${Number(i.amount).toLocaleString('en-IN')}</td><td>${esc(i.status)}</td>
+              <td><button type="button" class="saas-btn secondary" onclick="window.TownsideSaaS.printInvoice('${esc(i.invoice_number)}')">View / Print</button></td></tr>`).join('')}</tbody></table>` : '<div style="font-size:0.78rem;opacity:0.7;">No invoices yet.</div>'}
           </div>
         `;
       }
     } catch (err) {
       body.innerHTML = `<div style="color:#f87171;padding:16px;">Error: ${err.message}</div>`;
     }
+  }
+
+  // ── Phase 5: Plans & Billing helpers ──
+  let billingCycleChoice = 'monthly';
+  const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const fmtDate = (ms) => { try { return new Date(Number(ms)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); } catch (_) { return ''; } };
+  const say = (msg) => { if (typeof notify === 'function') notify(msg); else alert(msg); };
+
+  function loadRazorpayScript() {
+    if (window.Razorpay) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const sc = document.createElement('script');
+      sc.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      sc.onload = () => resolve();
+      sc.onerror = () => reject(new Error('Could not load Razorpay Checkout. Check the internet connection.'));
+      document.head.appendChild(sc);
+    });
+  }
+
+  async function upgradePlan(planCode) {
+    const btn = document.querySelector(`[data-plan="${planCode}"]`);
+    if (btn) btn.disabled = true;
+    try {
+      const r = await apiJson('/billing/checkout', 'POST', { plan_code: planCode, billing_cycle: billingCycleChoice });
+      const it = r.intent || {};
+      if (it.mode === 'live' && it.provider === 'razorpay') {
+        await loadRazorpayScript();
+        const rzp = new window.Razorpay({
+          key: it.razorpay_key_id,
+          order_id: it.reference,
+          amount: Math.round(Number(it.amount) * 100),
+          currency: it.currency || 'INR',
+          name: 'FoodFlow',
+          description: `${it.plan_name || planCode} plan for ${it.business_name || 'your business'}`,
+          prefill: it.prefill || {},
+          handler: async (resp) => {
+            try {
+              const v = await apiJson('/billing/razorpay/verify', 'POST', resp);
+              say(`✅ Payment received. Invoice ${v.invoice_number}.`);
+            } catch (e) {
+              say('⚠️ Payment done but not confirmed yet: ' + e.message + '. It will update automatically when the gateway confirms.');
+            }
+            renderTab('billing');
+            refreshPlanBanner();
+          }
+        });
+        rzp.on('payment.failed', (resp) => say('❌ Payment failed: ' + ((resp && resp.error && resp.error.description) || 'try again')));
+        rzp.open();
+      } else if (it.mode === 'live' && it.checkout_url) {
+        window.location.href = it.checkout_url;
+      } else {
+        say('Online payment is not set up on this server yet. Please contact FoodFlow support to change your plan.');
+      }
+    } catch (e) {
+      say('❌ ' + e.message);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function printInvoice(number) {
+    try {
+      const r = await apiJson('/billing/invoices/' + encodeURIComponent(number));
+      const i = r.invoice; const b = r.business || {};
+      const w = window.open('', '_blank', 'width=720,height=860');
+      if (!w) return say('Allow pop-ups to print the invoice.');
+      w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Invoice ${esc(i.invoice_number)}</title>
+        <style>body{font-family:system-ui,Segoe UI,Arial,sans-serif;color:#111;margin:32px;}h1{font-size:20px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:18px}td,th{border-bottom:1px solid #ddd;padding:8px;text-align:left;font-size:14px}.r{text-align:right}.muted{color:#555;font-size:13px}@media print{button{display:none}}</style></head><body>
+        <h1>Subscription invoice</h1><div class="muted">FoodFlow</div>
+        <p><b>Invoice:</b> ${esc(i.invoice_number)}<br><b>Date:</b> ${esc(fmtDate(i.paid_at || Date.parse(i.created_at)))}<br><b>Status:</b> ${esc(i.status)}</p>
+        <p><b>Billed to:</b> ${esc(i.cafe_name || b.name)}<br><span class="muted">${esc([b.address, b.city].filter(Boolean).join(', '))}${b.email ? '<br>' + esc(b.email) : ''}${b.phone ? '<br>' + esc(b.phone) : ''}</span></p>
+        <table><thead><tr><th>Description</th><th>Period</th><th class="r">Amount</th></tr></thead><tbody>
+        <tr><td>${esc(i.plan_name)} plan (${esc(i.billing_cycle)})</td><td>${esc(String(i.period_start || '').slice(0, 10))} to ${esc(String(i.period_end || '').slice(0, 10))}</td><td class="r">${esc(i.currency)} ${Number(i.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td></tr>
+        </tbody></table>
+        <p class="muted">Paid via ${esc(i.provider)}${i.provider_ref ? ' · Ref ' + esc(i.provider_ref) : ''}</p>
+        <button onclick="window.print()">Print</button></body></html>`);
+      w.document.close();
+    } catch (e) { say('❌ ' + e.message); }
+  }
+
+  // Plan-status banner for every signed-in page (reminder 3 days before the end, grace, orders paused)
+  async function refreshPlanBanner() {
+    let data = null;
+    try {
+      const res = await fetch(((typeof API !== 'undefined' && API) ? API : '/api') + '/billing/status');
+      if (res.ok) data = await res.json();
+    } catch (_) { }
+    let bar = document.getElementById('ff-plan-banner');
+    if (!data || !data.banner) { if (bar) bar.remove(); return; }
+    const host = document.querySelector('.main-content');
+    if (!host) return;
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'ff-plan-banner';
+      bar.setAttribute('role', 'status');
+      host.prepend(bar);
+    }
+    const danger = data.banner.level === 'danger';
+    const role = (typeof currentUser !== 'undefined' && currentUser && currentUser.role) || '';
+    const isOwner = /owner|admin|superadmin/i.test(role);
+    bar.style.cssText = `margin:8px 12px;padding:10px 14px;border-radius:10px;font-size:0.85rem;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:${danger ? '#fee2e2' : '#fef3c7'};color:${danger ? '#991b1b' : '#92400e'};border:1px solid ${danger ? '#fca5a5' : '#fcd34d'};`;
+    bar.innerHTML = `<span>${danger ? '⛔' : '⏳'} ${esc(data.banner.message)}${isOwner ? '' : ' Please tell the owner.'}</span>` +
+      (isOwner ? `<button type="button" class="saas-btn" onclick="window.TownsideSaaS.openHub('billing')">Choose a plan</button>` : '');
   }
 
   function openHub(tab = 'overview') {
@@ -350,20 +500,29 @@
       if (typeof notify === 'function') notify(`📊 Daily report dispatched (${(r.dispatched_channels || []).join(', ') || 'logged'})`);
       renderTab('overview');
     },
-    upgradePlan: async (planCode) => {
-      const r = await apiJson('/billing/checkout', 'POST', { plan_code: planCode, billing_cycle: 'monthly' });
-      if (r.intent?.checkout_url) {
-        window.open(r.intent.checkout_url, '_blank');
-      } else if (typeof notify === 'function') {
-        notify(`💳 Checkout intent prepared (${r.intent?.provider}). Configure gateway keys in .env to go live.`);
-      }
-    }
+    setCycle: (c) => { billingCycleChoice = c === 'annual' ? 'annual' : 'monthly'; renderTab('billing'); },
+    upgradePlan,
+    printInvoice,
+    refreshPlanBanner
   };
 
   document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => {
       injectTopbarControls();
       refreshBranchDropdownAndLocale();
+      refreshPlanBanner();
+      if (/[?&]billing=success/.test(location.search)) openHub('billing');
     }, 350);
+    setInterval(refreshPlanBanner, 15 * 60 * 1000);
+    // Show the banner right after sign-in too (admin.js calls showDashboardView() once signed in)
+    if (typeof window.showDashboardView === 'function' && !window.showDashboardView.__ffPlanBanner) {
+      const orig = window.showDashboardView;
+      window.showDashboardView = function (...args) {
+        const out = orig.apply(this, args);
+        setTimeout(refreshPlanBanner, 600);
+        return out;
+      };
+      window.showDashboardView.__ffPlanBanner = true;
+    }
   });
 })();

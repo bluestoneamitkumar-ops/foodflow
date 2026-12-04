@@ -14,6 +14,8 @@ Read-only backups: `D:\Townside Cafe\FoodFlow_backups`. Rules for AI sessions: `
 | `phase2-tenancy` | Phase 2 tenant-safe data |
 | `phase3-console` | Phase 3 Super Admin console + Owner dashboard, Phase 4a redesign + themes |
 | `phase4a-ui-polish` | Phase 4a finished: dark theme, receipts/print, welcome page, console on phone |
+| `phase4b-tenant-defaults` | Phase 4b: neutral defaults for new businesses, anonymised test database |
+| `phase5-subscriptions-billing` | Phase 5: subscriptions, Razorpay test-mode payments, trial/plan expiry, invoices |
 
 ## Phase 0 — Baseline (done, 2026-12-03)
 - Extracted the master ZIP (SHA-256 `72384C05…2E7D`) to `D:\FoodFlow`; read-only copies of ZIP and DB in `D:\FoodFlow_backups`.
@@ -94,3 +96,38 @@ Read-only backups: `D:\Townside Cafe\FoodFlow_backups`. Rules for AI sessions: `
 2. WhatsApp auto-replies and AI prompts built from each business's own menu and settings.
 3. A small anonymised fixture database (no real customers) so the test suites run in cloud sessions without the live `cafe.db`.
 Then: Phase 5 subscriptions & billing (Razorpay/Stripe test mode, trial expiry jobs).
+
+## Phase 5 — Subscriptions & billing (branch `phase5-subscriptions-billing`, 2026-12-04)
+Owner decision (2026-12-04): when a free trial or a paid plan ends, the business gets **7 days' grace** with a warning,
+then **new POS/QR orders are paused**; all old data stays visible and exportable. Townside is complimentary and never locked.
+- **Billing rules** in one module (`backend/billing.js`): phases trialing → active → grace → locked; reminder 3 days and 1 day
+  before the end; `past_due` counts as ended. Paying again reopens orders at once.
+- **Order lock**: `POST /api/orders` (POS and QR menu) and `/api/pos/offline-sync` answer 402 `SUBSCRIPTION_LOCKED` after grace.
+  Adding branches/staff is blocked during grace and lock; menu-item plan limit added (`max_menu_items`).
+- **Razorpay test mode**: checkout creates a Razorpay order at the plan's own price (server side) and remembers it
+  (`billing_checkouts`). The plan is activated only by a correctly signed payment for an order of the SAME business
+  (`POST /api/billing/razorpay/verify`) or a signed webhook (`/api/billing/webhook?provider=razorpay`, checked over the raw request
+  bytes, amount must match). Each payment counts once; renewing early adds the new period after the current one.
+  Stripe checkout kept (signed `checkout.session.completed` webhook, 5-minute replay window). No real keys are in the code or tests:
+  the suite runs against a local mock of the Razorpay API.
+- **Invoices**: numbered `FF-YYYYMM-00001`, with the business's name; owners see and print only their own.
+- **Daily job** (every 6 hours): writes each reminder/grace/lock event once per period (`billing_events`) and an in-app notice.
+  It sends no WhatsApp or email. Super Admin can run it on demand.
+- **First start safety**: when this version first runs on a database, any business whose trial ended long ago gets the full 7 days
+  from that day (no instant lock). The anonymised test database has only Townside, so the live database should be the same.
+- **Owner UI**: SaaS Hub → Plans & Billing shows the plan, phase, days left, usage bars, monthly/yearly prices in ₹,
+  Razorpay Checkout and printable invoices. A banner on every signed-in page shows the reminder/grace/paused message
+  (cashiers are told to inform the owner). The hub title no longer says "Townside".
+- **Super Admin console**: grace/paused counts, "Set plan" (reason required, audited as `SUBSCRIPTION_SET`) and "Invoices" per business.
+- Fixed: checkout product name said "Townside SaaS"; webhook signature was checked against re-serialised JSON (real gateway
+  webhooks would always fail); new trials defaulted to USD.
+- Tests: new `scripts/test_phase5_billing.js` 18/18 (unit rules, mock-Razorpay checkout, forged/other-business payments, webhook,
+  invoice isolation, Super Admin controls, menu limit, browser banner + billing tab). All earlier suites rerun on the anonymised
+  database: auth 18/18, tenancy 8/8, security 13/13, SaaS 10/10, finance 11/11, Townside E2E 9/9, second business E2E 7/7,
+  console 9/9, console E2E 6/6, cross-tenant all APIs 0 findings (now 384 routes), themes 10/10, Phase 4a UI 8/8, Phase 4b defaults 9/9.
+
+### Before going live with payments (needs the owner)
+1. Confirm the plan prices (seeded: Starter ₹999, Professional ₹2,499, Enterprise ₹6,999 per month; yearly = 10 months).
+2. Create a Razorpay account, use its **test** keys first, set `RAZORPAY_KEY_ID/SECRET/WEBHOOK_SECRET` on the server and add the webhook.
+3. GST on subscription invoices: the platform's own GSTIN/legal name are not in the invoice yet (needs the owner's details).
+4. Reminders are in-app only. Sending them by WhatsApp/email needs the owner's approval.

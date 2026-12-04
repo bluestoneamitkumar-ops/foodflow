@@ -14,6 +14,7 @@
  */
 
 const security = require('./security');
+const billing = require('./billing');
 
 const IST_OFFSET = "'+330 minutes'";
 const LIVE_ORDER = "status NOT IN ('voided','cancelled','void','canceled')";
@@ -85,7 +86,7 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
       const st = businessStats();
       const now = Date.now();
       const plans = new Map(safe(() => db.prepare('SELECT * FROM saas_plans').all(), []).map(p => [p.code, p]));
-      const totals = { businesses: cafes.length, active: 0, suspended: 0, archived: 0, trialing: 0, trial_expired: 0, paying: 0, complimentary: 0, mrr_inr: 0, orders_today: 0, sales_today: 0, sales_30d: 0 };
+      const totals = { businesses: cafes.length, active: 0, suspended: 0, archived: 0, trialing: 0, trial_expired: 0, in_grace: 0, locked: 0, paying: 0, complimentary: 0, mrr_inr: 0, orders_today: 0, sales_today: 0, sales_30d: 0 };
 
       const businesses = cafes.map(c => {
         const sub = getSub ? safe(() => getSub(db, c.id), null) : null;
@@ -107,6 +108,9 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
         totals.sales_today += Number(o.sales_today) || 0;
         totals.sales_30d += Number(o.sales_30d) || 0;
         const trialEnds = sub && sub.trial_ends_at ? Number(sub.trial_ends_at) : null;
+        const bstate = safe(() => billing.billingState(db, c.id, now), null);
+        if (bstate && bstate.phase === 'grace') totals.in_grace++;
+        if (bstate && bstate.phase === 'locked') totals.locked++;
         return {
           id: c.id,
           slug: c.slug,
@@ -124,6 +128,8 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
           trial_ends_at: trialEnds,
           trial_days_left: trialEnds ? Math.ceil((trialEnds - now) / 86400000) : null,
           period_end: sub ? sub.current_period_end : null,
+          billing_phase: bstate ? bstate.phase : null,
+          grace_ends_at: bstate ? bstate.grace_ends_at : null,
           orders_today: Number(o.orders_today) || 0,
           sales_today: num(o.sales_today),
           orders_30d: Number(o.orders_30d) || 0,
@@ -269,7 +275,8 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
           status: sub.effective_status,
           trial_ends_at: trialEnds,
           trial_days_left: trialEnds ? Math.ceil((trialEnds - Date.now()) / 86400000) : null,
-          period_end: sub.current_period_end || null
+          period_end: sub.current_period_end || null,
+          billing: safe(() => billing.billingState(db, cafeId), null)
         } : null,
         setup,
         setup_done: setup.filter(s => s.done).length,

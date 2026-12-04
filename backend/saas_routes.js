@@ -17,6 +17,9 @@ const crypto = require('crypto');
 const security = require('./security');
 const notifySvc = require('./services/notificationService');
 const payGateway = require('./services/paymentGateway');
+const billing = require('./billing');
+const platformConsole = require('./platform_console');
+const env = require('./config/env');
 
 function ensureSaasSchema(db, updateCafeSettings) {
   db.exec(`
@@ -260,7 +263,7 @@ function getEffectiveSubscription(db, cafeId) {
     const now = Date.now();
     db.prepare(`
       INSERT OR IGNORE INTO tenant_subscriptions (cafe_id, plan_code, status, billing_cycle, currency, trial_ends_at, current_period_start, current_period_end)
-      VALUES (?, 'free_trial', 'trialing', 'monthly', 'USD', ?, ?, ?)
+      VALUES (?, 'free_trial', 'trialing', 'monthly', 'INR', ?, ?, ?)
     `).run(cafeId, now + 14 * 86400 * 1000, now, now + 14 * 86400 * 1000);
     sub = db.prepare('SELECT * FROM tenant_subscriptions WHERE cafe_id = ?').get(cafeId);
   }
@@ -277,8 +280,10 @@ function getEffectiveSubscription(db, cafeId) {
 
 function checkPlanLimit(db, cafeId, resource) {
   const sub = getEffectiveSubscription(db, cafeId);
-  if (sub.trial_expired) {
-    return { allowed: false, reason: 'Free trial expired. Please upgrade your subscription plan.' };
+  if (cafeId === billing.PRIMARY_CAFE) return { allowed: true };
+  const st = billing.billingState(db, cafeId);
+  if (st.phase === 'grace' || st.phase === 'locked') {
+    return { allowed: false, reason: 'Your plan has ended. Please choose a plan to add more.' };
   }
   if (!sub.plan) return { allowed: true };
   if (resource === 'branches') {
@@ -1046,13 +1051,25 @@ function setupSaasRoutes(app, deps) {
     res.json({ success: true, summary, dispatched_channels: dispatched });
   });
 
-  // ── 10. Commercial SaaS Subscriptions & Billing ──
+  // ── 10. Commercial SaaS Subscriptions & Billing (Phase 5, see backend/billing.js) ──
+  billing.ensureBillingSchema(db);
+  if (!env.billingJobDisabled) billing.startBillingJob(db);
+
+  const planView = (p) => ({ ...p, features: JSON.parse(p.features_json || '{}') });
+  const billingCurrency = (req, provider) => {
+    if (provider === 'razorpay') return 'INR';
+    const asked = String(req.body?.currency || '').toUpperCase();
+    if (asked === 'INR' || asked === 'USD') return asked;
+    // Plans are priced in INR and USD only; anything else is charged in USD.
+    return (req.cafe?.currency_code || 'INR') === 'INR' ? 'INR' : 'USD';
+  };
+
   app.get('/api/saas/plans', (req, res) => {
     const rows = db.prepare('SELECT * FROM saas_plans WHERE is_active = 1 ORDER BY sort_order ASC').all();
     res.json({
       success: true,
       providers: payGateway.getConfiguredProviders(),
-      plans: rows.map(p => ({ ...p, features: JSON.parse(p.features_json || '{}') }))
+      plans: rows.map(planView)
     });
   });
 
@@ -1065,9 +1082,17 @@ function setupSaasRoutes(app, deps) {
     res.json({
       success: true,
       subscription: sub,
+      state: billing.billingState(db, cafeId),
       usage: { branches: branchesUsed, staff_users: usersUsed, menu_items: menuUsed },
       providers: payGateway.getConfiguredProviders()
     });
+  });
+
+  // Small status for the banner every signed-in page shows (any role: cashiers must know why orders stop)
+  app.get('/api/billing/status', (req, res) => {
+    const cafeId = req.cafeId || getActiveCafeId('townside');
+    const st = billing.billingState(db, cafeId);
+    res.json({ success: true, phase: st.phase, days_left: st.days_left, ends_at: st.ends_at, grace_ends_at: st.grace_ends_at, can_take_orders: st.can_take_orders, banner: st.banner });
   });
 
   app.get('/api/billing/invoices', (req, res) => {
@@ -1076,51 +1101,99 @@ function setupSaasRoutes(app, deps) {
     res.json({ success: true, invoices: rows });
   });
 
+  app.get('/api/billing/invoices/:number', (req, res) => {
+    const cafeId = req.cafeId || getActiveCafeId('townside');
+    const inv = db.prepare('SELECT * FROM billing_invoices WHERE cafe_id = ? AND invoice_number = ?').get(cafeId, String(req.params.number));
+    if (!inv) return res.status(404).json({ success: false, error: 'Invoice not found' });
+    const plan = db.prepare('SELECT name FROM saas_plans WHERE code = ?').get(inv.plan_code);
+    const cafe = db.prepare('SELECT name, address, city, phone, email FROM cafes WHERE id = ?').get(cafeId) || {};
+    res.json({ success: true, invoice: { ...inv, plan_name: plan ? plan.name : inv.plan_code }, business: cafe });
+  });
+
   app.post('/api/billing/checkout', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
+    if (cafeId === billing.PRIMARY_CAFE) {
+      return res.status(400).json({ error: 'This business is on a complimentary plan. No payment is needed.' });
+    }
     const planCode = String(req.body?.plan_code || '').trim();
     const billingCycle = req.body?.billing_cycle === 'annual' ? 'annual' : 'monthly';
-    const provider = String(req.body?.provider || 'auto');
-    const currency = String(req.body?.currency || (req.cafe?.currency_code === 'INR' ? 'INR' : 'USD')).toUpperCase();
+    const provider = ['razorpay', 'stripe'].includes(req.body?.provider) ? req.body.provider : 'auto';
 
     const plan = db.prepare('SELECT * FROM saas_plans WHERE code = ? AND is_active = 1').get(planCode);
     if (!plan) return res.status(404).json({ error: 'Subscription plan not found' });
+    if (billing.planAmount(plan, billingCycle, 'INR') <= 0) return res.status(400).json({ error: 'The free trial cannot be bought. Choose a paid plan.' });
+    let currency = billingCurrency(req, provider);
+    if (provider === 'auto' && currency !== 'INR' && !payGateway.getConfiguredProviders().stripe.enabled && payGateway.getConfiguredProviders().razorpay.enabled) currency = 'INR';
 
     try {
       const intent = await payGateway.createCheckoutIntent({ cafeId, plan, billingCycle, provider, currency });
-      // For test/internal instant activation when explicit activate_now is requested in non-live key mode
+      const amount = billing.planAmount(plan, billingCycle, intent.currency || currency);
+      if (intent.mode === 'live') {
+        // Remember what this gateway order is for: the payment is matched back to it, never trusted from the browser.
+        db.prepare(`INSERT INTO billing_checkouts (reference, cafe_id, plan_code, billing_cycle, amount, currency, provider, status, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'created', ?)`).run(intent.reference, cafeId, plan.code, billingCycle, amount, intent.currency || currency, intent.provider, Date.now());
+        const cafe = db.prepare('SELECT name, email, phone FROM cafes WHERE id = ?').get(cafeId) || {};
+        return res.json({ success: true, activated: false, intent: { ...intent, plan_name: plan.name, business_name: cafe.name || '', prefill: { email: cafe.email || '', contact: cafe.phone || '' } } });
+      }
+      // No gateway keys: local/staging test activation only, never in production.
       if (intent.mode === 'test_pending_keys' && req.body?.confirm_test_activation && process.env.NODE_ENV !== 'production') {
-        const now = Date.now();
-        const dur = billingCycle === 'annual' ? 365 * 86400 * 1000 : 30 * 86400 * 1000;
-        db.prepare(`
-          INSERT INTO tenant_subscriptions (cafe_id, plan_code, status, billing_cycle, currency, trial_ends_at, current_period_start, current_period_end, gateway_provider, updated_at)
-          VALUES (?, ?, 'active', ?, ?, NULL, ?, ?, ?, CURRENT_TIMESTAMP)
-          ON CONFLICT(cafe_id) DO UPDATE SET
-            plan_code = excluded.plan_code, status = 'active', billing_cycle = excluded.billing_cycle,
-            currency = excluded.currency, trial_ends_at = NULL,
-            current_period_start = excluded.current_period_start, current_period_end = excluded.current_period_end,
-            gateway_provider = excluded.gateway_provider, updated_at = CURRENT_TIMESTAMP
-        `).run(cafeId, plan.code, billingCycle, currency, now, now + dur, intent.provider);
-
-        const invNo = `INV-${cafeId.toUpperCase().slice(0, 6)}-${Date.now()}`;
-        db.prepare(`
-          INSERT INTO billing_invoices (cafe_id, invoice_number, plan_code, billing_cycle, amount, currency, status, provider, provider_ref, period_start, period_end)
-          VALUES (?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?, ?)
-        `).run(cafeId, invNo, plan.code, billingCycle, intent.amount, currency, intent.provider, intent.reference, new Date(now).toISOString(), new Date(now + dur).toISOString());
-
-        return res.json({ success: true, activated: true, invoice_number: invNo, subscription: getEffectiveSubscription(db, cafeId), intent });
+        const r = billing.activatePayment(db, { cafeId, planCode: plan.code, cycle: billingCycle, amount, currency, provider: 'test', providerRef: intent.reference });
+        return res.json({ success: true, activated: true, invoice_number: r.invoice.invoice_number, subscription: getEffectiveSubscription(db, cafeId), intent });
       }
       res.json({ success: true, activated: false, intent });
     } catch (err) {
-      res.status(500).json({ error: err.message });
+      res.status(502).json({ error: err.message });
     }
   });
 
+  // Razorpay Checkout success callback (browser). The plan is activated only after the signature checks out
+  // and the order is one this business created.
+  app.post('/api/billing/razorpay/verify', (req, res) => {
+    const cafeId = req.cafeId || getActiveCafeId('townside');
+    const orderId = String(req.body?.razorpay_order_id || '');
+    const paymentId = String(req.body?.razorpay_payment_id || '');
+    const signature = String(req.body?.razorpay_signature || '');
+    if (!env.razorpayKeySecret) return res.status(503).json({ success: false, error: 'Razorpay is not configured.' });
+    const co = db.prepare("SELECT * FROM billing_checkouts WHERE reference = ? AND cafe_id = ? AND provider = 'razorpay'").get(orderId, cafeId);
+    if (!co) return res.status(404).json({ success: false, error: 'Checkout not found for this business.' });
+    if (!billing.verifyRazorpayPaymentSignature(env.razorpayKeySecret, orderId, paymentId, signature)) {
+      return res.status(400).json({ success: false, error: 'Payment signature did not match. The plan was not changed.' });
+    }
+    const r = billing.activatePayment(db, { cafeId, planCode: co.plan_code, cycle: co.billing_cycle, amount: co.amount, currency: co.currency, provider: 'razorpay', providerRef: paymentId });
+    db.prepare("UPDATE billing_checkouts SET status = 'paid', payment_ref = ?, paid_at = ? WHERE reference = ? AND cafe_id = ?").run(paymentId, Date.now(), orderId, cafeId);
+    res.json({ success: true, activated: true, duplicate: r.duplicate, invoice_number: r.invoice.invoice_number, subscription: getEffectiveSubscription(db, cafeId) });
+  });
+
+  // Gateway webhooks (public, signature-checked over the raw body). Activates the plan if the browser callback never arrived.
   app.post('/api/billing/webhook', (req, res) => {
-    const provider = String(req.query.provider || req.body?.provider || (req.get('stripe-signature') ? 'stripe' : 'razorpay')).toLowerCase();
-    const ok = payGateway.verifyWebhookSignature(provider, req.body, req.headers);
+    const provider = String(req.query.provider || (req.get('stripe-signature') ? 'stripe' : 'razorpay')).toLowerCase();
+    const ok = payGateway.verifyWebhookSignature(provider, req.rawBody, req.headers);
     if (!ok) return res.status(401).json({ error: 'Invalid billing webhook signature' });
-    res.json({ received: true, provider });
+    const ev = req.body || {};
+    let reference = null; let paymentRef = null; let paidMinor = null; let paid = false;
+    if (provider === 'razorpay' && (ev.event === 'payment.captured' || ev.event === 'order.paid')) {
+      const pay = ev.payload?.payment?.entity || {};
+      reference = pay.order_id || ev.payload?.order?.entity?.id || null;
+      paymentRef = pay.id || null;
+      paidMinor = Number(pay.amount);
+      paid = !!(reference && paymentRef);
+    } else if (provider === 'stripe' && ev.type === 'checkout.session.completed') {
+      const s = ev.data?.object || {};
+      reference = s.id || null;
+      paymentRef = s.subscription || s.payment_intent || s.id || null;
+      paidMinor = Number(s.amount_total);
+      paid = !!reference && (s.payment_status === 'paid' || s.payment_status === 'no_payment_required');
+    }
+    if (!paid) return res.json({ received: true, provider, handled: false });
+    const co = db.prepare('SELECT * FROM billing_checkouts WHERE reference = ? AND cafe_id IS NOT NULL AND provider = ?').get(reference, provider);
+    if (!co) return res.json({ received: true, provider, handled: false, reason: 'unknown checkout' });
+    if (Number.isFinite(paidMinor) && paidMinor > 0 && Math.round(co.amount * 100) !== paidMinor) {
+      billing.recordEvent(db, co.cafe_id, 'payment_amount_mismatch', Date.now(), { reference, paymentRef, paidMinor, expected: co.amount });
+      return res.json({ received: true, provider, handled: false, reason: 'amount mismatch' });
+    }
+    const r = billing.activatePayment(db, { cafeId: co.cafe_id, planCode: co.plan_code, cycle: co.billing_cycle, amount: co.amount, currency: co.currency, provider, providerRef: paymentRef });
+    db.prepare("UPDATE billing_checkouts SET status = 'paid', payment_ref = ?, paid_at = ? WHERE reference = ? AND cafe_id = ?").run(paymentRef, Date.now(), reference, co.cafe_id);
+    res.json({ received: true, provider, handled: true, duplicate: r.duplicate });
   });
 
   // Super Admin Subscription Controls
@@ -1135,23 +1208,49 @@ function setupSaasRoutes(app, deps) {
     res.json({ success: true, subscriptions: rows });
   });
 
+  // Super Admin: set a business's plan by hand (complimentary grant or manual period). Audited in platform_audit.
   app.put('/api/master/cafes/:id/subscription', security.requireSuperAdmin, (req, res) => {
-    const cafeId = req.params.id;
+    const cafeId = String(req.params.id);
     const cafe = db.prepare('SELECT id FROM cafes WHERE id = ?').get(cafeId);
     if (!cafe) return res.status(404).json({ error: 'Cafe not found' });
-    const planCode = String(req.body?.plan_code || 'professional');
+    if (cafeId === billing.PRIMARY_CAFE) return res.status(400).json({ error: 'The primary business keeps its complimentary plan.' });
+    const planCode = String(req.body?.plan_code || '').trim();
+    const plan = db.prepare('SELECT * FROM saas_plans WHERE code = ?').get(planCode);
+    if (!plan) return res.status(400).json({ error: 'Unknown plan.' });
     const status = String(req.body?.status || 'active');
+    if (!billing.SUB_STATUSES.has(status)) return res.status(400).json({ error: 'Status must be trialing, active, past_due or cancelled.' });
+    const days = Math.floor(Number(req.body?.days) || 30);
+    if (days < 1 || days > 3660) return res.status(400).json({ error: 'Days must be between 1 and 3660.' });
+    const reason = String(req.body?.reason || '').trim().slice(0, 300);
+    if (!reason) return res.status(400).json({ error: 'A reason is required.' });
+    const billingCycle = req.body?.billing_cycle === 'annual' ? 'annual' : 'monthly';
+    const before = db.prepare('SELECT plan_code, status, current_period_end, trial_ends_at FROM tenant_subscriptions WHERE cafe_id = ?').get(cafeId) || null;
     const now = Date.now();
-    const end = now + (Number(req.body?.days) || 30) * 86400 * 1000;
+    const end = now + days * 86400 * 1000;
     db.prepare(`
-      INSERT INTO tenant_subscriptions (cafe_id, plan_code, status, billing_cycle, current_period_start, current_period_end, gateway_provider, updated_at)
-      VALUES (?, ?, ?, 'monthly', ?, ?, 'superadmin', CURRENT_TIMESTAMP)
+      INSERT INTO tenant_subscriptions (cafe_id, plan_code, status, billing_cycle, trial_ends_at, current_period_start, current_period_end, gateway_provider, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'superadmin', CURRENT_TIMESTAMP)
       ON CONFLICT(cafe_id) DO UPDATE SET
-        plan_code = excluded.plan_code, status = excluded.status,
+        plan_code = excluded.plan_code, status = excluded.status, billing_cycle = excluded.billing_cycle,
+        trial_ends_at = excluded.trial_ends_at,
         current_period_start = excluded.current_period_start, current_period_end = excluded.current_period_end,
-        updated_at = CURRENT_TIMESTAMP
-    `).run(cafeId, planCode, status, now, end);
-    res.json({ success: true, subscription: getEffectiveSubscription(db, cafeId) });
+        gateway_provider = 'superadmin', updated_at = CURRENT_TIMESTAMP
+    `).run(cafeId, planCode, status, billingCycle, status === 'trialing' ? end : null, now, end);
+    platformConsole.platformAudit(db, req, 'SUBSCRIPTION_SET', cafeId, { before, plan_code: planCode, status, days, billing_cycle: billingCycle, reason });
+    res.json({ success: true, subscription: getEffectiveSubscription(db, cafeId), state: billing.billingState(db, cafeId) });
+  });
+
+  // Super Admin: one business's invoices, and the billing job on demand
+  app.get('/api/platform/cafes/:id/invoices', security.requireSuperAdmin, (req, res) => {
+    const rows = db.prepare('SELECT * FROM billing_invoices WHERE cafe_id = ? ORDER BY id DESC LIMIT 100').all(String(req.params.id));
+    const events = db.prepare('SELECT kind, period_end, detail, created_at FROM billing_events WHERE cafe_id = ? ORDER BY id DESC LIMIT 50').all(String(req.params.id));
+    res.json({ success: true, invoices: rows, events, state: billing.billingState(db, String(req.params.id)) });
+  });
+
+  app.post('/api/platform/billing/run-sweep', security.requireSuperAdmin, (req, res) => {
+    const r = billing.runBillingSweep(db);
+    platformConsole.platformAudit(db, req, 'BILLING_SWEEP_RUN', null, { events: r.events.length });
+    res.json({ success: true, ...r });
   });
 }
 
