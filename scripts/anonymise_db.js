@@ -47,7 +47,7 @@ const EMPTY_TABLES = new Set([
   'backup_log', 'leads', 'staff_invitations', 'theme_audit', 'integrations', 'testimonials',
   'wa_scheduled_broadcasts', 'wa_bot_ignore_list', 'daily_business_reports',
 ]);
-const EMPTY_TABLE_PATTERN = /(session|token|otp|secret|challenge|lockout|audit|backup|_logs?$|^logs?_|ignore_list|login_attempt|invitation|^leads?$)/i;
+const EMPTY_TABLE_PATTERN = /(session|token|otp|secret|challenge|lockout|audit|backup|_logs?$|^logs?_|ignore_list|login_attempt|invitation|^leads?$|shoutout|review|feedback|testimonial|social_post|social_media_post|claim)/i;
 // Tables whose rows are business configuration only (no people). Only secrets are removed there.
 const CONFIG_TABLES = new Set([
   'categories', 'subcategories', 'menu_items', 'attributes', 'attribute_values', 'item_attributes',
@@ -58,8 +58,20 @@ const CONFIG_TABLES = new Set([
   'wa_templates', 'wa_auto_replies', 'stock_movements', 'inventory_batches', 'order_item_customizations',
   'kitchen_tickets', 'timers', 'sqlite_sequence', 'ai_usage_log',
 ]);
+// Values that earlier versions SHIPPED as defaults (they are in the code and in the security
+// release notes, so they are not secrets). They are kept, so the security suites can prove that a
+// database still holding them is locked down at boot. Any other password or passcode is removed.
+const SHIPPED_DEFAULT_PASSCODES = new Set(['9988', '7788', '2026', '1234', '0000']);
+const shippedDefaultPasswords = (row) => {
+  const local = String(row.email || '').split('@')[0].toLowerCase();
+  const role = String(row.role || '').toLowerCase();
+  return new Set([local + '123', local + '@123', role + '123', 'admin123', 'password', '123456', '12345678', 'admin', 'townside', 'townside123']);
+};
+// Shared role mailboxes of the first business (not people), used by the test suites to sign in.
+const ROLE_MAILBOX = /^(admin|owner|manager|cashier|kitchen|chef|staff|waiter|info|accounts|orders|billing)@townsidecafe\.in$/i;
+
 // Columns always cleared (set to NULL) wherever they appear.
-const SECRET_COL = /(api_?key|secret|token|password|passcode|pin_hash|otp|mfa|_hash$|aadhar|aadhaar|pan_number|bank_account|ifsc|^dob$|birth|anniversary|emergency|user_agent|^ip$|gateway_customer_id|gateway_subscription_id|provider_ref|payment_details|upi_qr_image|webhook|smtp|credential)/i;
+const SECRET_COL = /(api_?key|secret|token|password|passcode|pin_hash|otp|mfa|_hash$|aadhar|aadhaar|pan_number|bank_account|ifsc|^dob$|birth|anniversary|emergency|user_agent|(^|_)ip$|ip_address|gateway_customer_id|gateway_subscription_id|provider_ref|payment_details|upi_qr_image|webhook|smtp|credential)/i;
 // Columns holding a person's name.
 const PERSON_NAME_COL = /^(name|person_name|customer_name|recipient_name|contact_person|owner_name|actor_name|admin_email|performed_by|created_by|approved_by|paid_by|marked_by|refunded_by|recorded_by|published_by|invited_by|staff_name|cashier_name|waiter_name|delivery_person|rider_name)$/i;
 // Tables in which a `name` column is a person (elsewhere `name` is a dish, category, theme…).
@@ -182,7 +194,9 @@ function anonymise(src, outPath) {
             continue;
           }
           let nv = v;
-          if (SECRET_COL.test(col)) nv = c.notnull ? (/password|hash|secret|token/i.test(col) ? 'disabled-' + crypto.randomBytes(12).toString('hex') : '') : null;
+          if (SECRET_COL.test(col) && /passcode/i.test(col) && !/hash/i.test(col) && SHIPPED_DEFAULT_PASSCODES.has(String(v).trim())) nv = v;
+          else if (SECRET_COL.test(col) && col === 'password' && shippedDefaultPasswords(row).has(String(v))) nv = v;
+          else if (SECRET_COL.test(col)) nv = c.notnull ? (/password|hash|secret|token/i.test(col) ? 'disabled-' + crypto.randomBytes(12).toString('hex') : '') : null;
           else if (t === 'cafes' || t === 'settings') {
             if (/upi_id$/i.test(col)) nv = isPrimaryCafeRow ? 'fixture.townside@testbank' : '';
             else if (/gst/i.test(col)) nv = '';
@@ -195,6 +209,7 @@ function anonymise(src, outPath) {
           } else if (t === 'cafe_settings' && col === 'settings_json') {
             nv = scrubSettingsJson(v, row.cafe_id === PRIMARY, mapPhone, scrubText);
           } else if (PHONE_COL.test(col)) nv = mapPhone(v);
+          else if (EMAIL_COL.test(col) && ROLE_MAILBOX.test(String(v).trim())) nv = v;
           else if (EMAIL_COL.test(col)) nv = `${prefix.toLowerCase()}${row.__rid}@example.test`;
           else if (ADDRESS_COL.test(col) && !CONFIG_TABLES.has(t)) nv = '';
           else if (PERSON_NAME_COL.test(col) && (isPersonTable || col !== 'name')) nv = mapName(v, isPersonTable ? prefix : 'Person');
@@ -202,6 +217,7 @@ function anonymise(src, outPath) {
           else if (t === 'inventory_items' && col === 'supplier') nv = mapName(v, 'Supplier');
           else if (t === 'purchase_orders' && col === 'supplier_name') nv = mapName(v, 'Supplier');
           else nv = scrubText(v);
+          if (nv === null && c.notnull) nv = '';
           if (nv !== v) patch[col] = nv;
         }
         // Staff salaries are personal: replace with a flat figure.
