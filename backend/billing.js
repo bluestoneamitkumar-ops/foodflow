@@ -22,6 +22,7 @@
  */
 
 const crypto = require('crypto');
+const { asRepo } = require('./db/repo');
 
 const DAY = 86400000;
 const GRACE_DAYS = 7;
@@ -63,15 +64,16 @@ function ensureBillingSchema(db) {
     if (!cols.has('cafe_name')) { try { db.exec('ALTER TABLE billing_invoices ADD COLUMN cafe_name TEXT'); } catch (_) { } }
   }
   try { db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_provider_ref ON billing_invoices(provider, provider_ref) WHERE provider_ref IS NOT NULL'); } catch (_) { }
-  firstRunNotice(db);
+  firstRunNoticeSqlite(db);
 }
 
 /**
  * Once, when Phase 5 first starts on a database: a business whose trial/plan ended long ago would be
  * locked at once, without the 7 days' notice the owner chose. Move such an end date to "now" so every
  * business gets the full grace period from the day this version goes live.
+ * SQLite-only and synchronous: it runs inside ensureBillingSchema at boot.
  */
-function firstRunNotice(db, now = Date.now()) {
+function firstRunNoticeSqlite(db, now = Date.now()) {
   try {
     if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='tenant_subscriptions'").get()) return;
     const done = db.prepare("SELECT 1 FROM billing_events WHERE cafe_id = '__platform__' AND kind = 'phase5_first_run'").get();
@@ -86,12 +88,13 @@ function firstRunNotice(db, now = Date.now()) {
       else db.prepare('UPDATE tenant_subscriptions SET current_period_end = ? WHERE cafe_id = ?').run(now, sub.cafe_id);
       moved.push({ cafe_id: sub.cafe_id, old_end: end });
     }
-    recordEvent(db, '__platform__', 'phase5_first_run', 0, { moved }, now);
+    db.prepare('INSERT INTO billing_events (cafe_id, kind, period_end, detail, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (cafe_id, kind, period_end) DO NOTHING')
+      .run('__platform__', 'phase5_first_run', 0, JSON.stringify({ moved }), now);
   } catch (e) { console.warn('[billing] first-run notice failed:', e.message); }
 }
 
-const readSub = (db, cafeId) => db.prepare('SELECT * FROM tenant_subscriptions WHERE cafe_id = ?').get(cafeId);
-const readPlan = (db, code) => code ? db.prepare('SELECT * FROM saas_plans WHERE code = ?').get(code) : null;
+const readSub = async (q, cafeId) => q.get('SELECT * FROM tenant_subscriptions WHERE cafe_id = ?', [cafeId]);
+const readPlan = async (q, code) => code ? q.get('SELECT * FROM saas_plans WHERE code = ?', [code]) : null;
 
 /** When the current trial or paid period ends (ms), or null for an open-ended plan. */
 function periodEnd(sub) {
@@ -110,9 +113,10 @@ function fmtDate(ms) {
  * Where a business stands. Pure read: never writes.
  * phase: complimentary | trialing | active | grace | locked
  */
-function billingState(db, cafeId, now = Date.now()) {
-  const sub = readSub(db, cafeId);
-  const plan = sub ? readPlan(db, sub.plan_code) : null;
+async function billingState(db, cafeId, now = Date.now()) {
+  const q = asRepo(db);
+  const sub = await readSub(q, cafeId);
+  const plan = sub ? await readPlan(q, sub.plan_code) : null;
   const base = {
     cafe_id: cafeId,
     plan_code: sub ? sub.plan_code : null,
@@ -163,17 +167,18 @@ function planAmount(plan, cycle, currency) {
     : (inr ? plan.price_inr_monthly : plan.price_usd_monthly)) || 0;
 }
 
-function nextInvoiceNumber(db, now) {
+async function nextInvoiceNumber(q, now) {
   const d = new Date(now + 5.5 * 3600000); // IST month
   const prefix = `FF-${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}-`;
-  const row = db.prepare("SELECT invoice_number FROM billing_invoices WHERE cafe_id IS NOT NULL AND invoice_number LIKE ? ORDER BY invoice_number DESC LIMIT 1").get(prefix + '%');
+  const row = await q.get("SELECT invoice_number FROM billing_invoices WHERE cafe_id IS NOT NULL AND invoice_number LIKE ? ORDER BY invoice_number DESC LIMIT 1", [prefix + '%']);
   const last = row ? Number(String(row.invoice_number).slice(prefix.length)) || 0 : 0;
   return prefix + String(last + 1).padStart(5, '0');
 }
 
-function recordEvent(db, cafeId, kind, periodEndMs, detail, now = Date.now()) {
-  const r = db.prepare('INSERT OR IGNORE INTO billing_events (cafe_id, kind, period_end, detail, created_at) VALUES (?, ?, ?, ?, ?)')
-    .run(cafeId, kind, periodEndMs || 0, detail == null ? null : JSON.stringify(detail), now);
+async function recordEvent(db, cafeId, kind, periodEndMs, detail, now = Date.now()) {
+  const r = await asRepo(db).run(
+    'INSERT INTO billing_events (cafe_id, kind, period_end, detail, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (cafe_id, kind, period_end) DO NOTHING',
+    [cafeId, kind, periodEndMs || 0, detail == null ? null : JSON.stringify(detail), now]);
   return r.changes > 0;
 }
 
@@ -181,44 +186,44 @@ function recordEvent(db, cafeId, kind, periodEndMs, detail, now = Date.now()) {
  * Activate (or renew) a plan from ONE verified payment. Returns { invoice, duplicate }.
  * A renewal of the same plan before its end is added on after the current period, so nobody loses paid days.
  */
-function activatePayment(db, { cafeId, planCode, cycle = 'monthly', amount, currency, provider, providerRef, now = Date.now() }) {
+async function activatePayment(db, { cafeId, planCode, cycle = 'monthly', amount, currency, provider, providerRef, now = Date.now() }) {
   if (!cafeId || !planCode || !provider || !providerRef) throw new Error('activatePayment: missing cafeId, planCode, provider or providerRef');
-  const plan = readPlan(db, planCode);
+  const q = asRepo(db);
+  const plan = await readPlan(q, planCode);
   if (!plan) throw new Error('Unknown plan ' + planCode);
-  const run = db.transaction(() => {
-    const existing = db.prepare('SELECT * FROM billing_invoices WHERE cafe_id IS NOT NULL AND provider = ? AND provider_ref = ?').get(provider, providerRef);
+  return q.tx(async (t) => {
+    const existing = await t.get('SELECT * FROM billing_invoices WHERE cafe_id IS NOT NULL AND provider = ? AND provider_ref = ?', [provider, providerRef]);
     if (existing) return { invoice: existing, duplicate: true };
-    const sub = readSub(db, cafeId);
+    const sub = await readSub(t, cafeId);
     const curEnd = sub ? Number(sub.current_period_end) || 0 : 0;
     const extendsCurrent = sub && sub.status === 'active' && sub.plan_code === planCode && curEnd > now;
     const start = extendsCurrent ? curEnd : now;
     const end = start + (cycle === 'annual' ? 365 : 30) * DAY;
-    db.prepare(`
+    await t.run(`
       INSERT INTO tenant_subscriptions (cafe_id, plan_code, status, billing_cycle, currency, trial_ends_at, current_period_start, current_period_end, gateway_provider, cancel_at_period_end, updated_at)
       VALUES (?, ?, 'active', ?, ?, NULL, ?, ?, ?, 0, CURRENT_TIMESTAMP)
       ON CONFLICT(cafe_id) DO UPDATE SET
         plan_code = excluded.plan_code, status = 'active', billing_cycle = excluded.billing_cycle, currency = excluded.currency,
         trial_ends_at = NULL, current_period_start = excluded.current_period_start, current_period_end = excluded.current_period_end,
         gateway_provider = excluded.gateway_provider, cancel_at_period_end = 0, updated_at = CURRENT_TIMESTAMP
-    `).run(cafeId, planCode, cycle, currency, extendsCurrent ? Number(sub.current_period_start) || now : now, end, provider);
-    const cafe = db.prepare('SELECT name FROM cafes WHERE id = ?').get(cafeId) || {};
-    const invNo = nextInvoiceNumber(db, now);
-    db.prepare(`
+    `, [cafeId, planCode, cycle, currency, extendsCurrent ? Number(sub.current_period_start) || now : now, end, provider]);
+    const cafe = (await t.get('SELECT name FROM cafes WHERE id = ?', [cafeId])) || {};
+    const invNo = await nextInvoiceNumber(t, now);
+    await t.run(`
       INSERT INTO billing_invoices (cafe_id, cafe_name, invoice_number, plan_code, billing_cycle, amount, currency, status, provider, provider_ref, period_start, period_end, paid_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?, ?, ?)
-    `).run(cafeId, cafe.name || cafeId, invNo, planCode, cycle, Number(amount) || 0, currency, provider, providerRef,
-      new Date(start).toISOString(), new Date(end).toISOString(), now);
-    recordEvent(db, cafeId, 'payment', end, { plan_code: planCode, cycle, amount, currency, provider, invoice_number: invNo }, now);
-    const invoice = db.prepare('SELECT * FROM billing_invoices WHERE cafe_id = ? AND invoice_number = ?').get(cafeId, invNo);
+    `, [cafeId, cafe.name || cafeId, invNo, planCode, cycle, Number(amount) || 0, currency, provider, providerRef,
+      new Date(start).toISOString(), new Date(end).toISOString(), now]);
+    await recordEvent(t, cafeId, 'payment', end, { plan_code: planCode, cycle, amount, currency, provider, invoice_number: invNo }, now);
+    const invoice = await t.get('SELECT * FROM billing_invoices WHERE cafe_id = ? AND invoice_number = ?', [cafeId, invNo]);
     return { invoice, duplicate: false };
   });
-  return run();
 }
 
-function notifyOwner(db, cafeId, subject, body) {
+async function notifyOwner(db, cafeId, subject, body) {
   try {
-    db.prepare(`INSERT INTO notification_logs (cafe_id, channel, recipient, subject, body_preview, status, provider)
-      VALUES (?, 'in_app', 'owner', ?, ?, 'delivered', 'billing')`).run(cafeId, subject.slice(0, 200), String(body || '').slice(0, 500));
+    await asRepo(db).run(`INSERT INTO notification_logs (cafe_id, channel, recipient, subject, body_preview, status, provider)
+      VALUES (?, 'in_app', 'owner', ?, ?, 'delivered', 'billing')`, [cafeId, subject.slice(0, 200), String(body || '').slice(0, 500)]);
   } catch (_) { }
 }
 
@@ -226,35 +231,36 @@ function notifyOwner(db, cafeId, subject, body) {
  * The daily billing job. Writes each reminder / grace / lock event once per period and an in-app
  * notification for the owner. Returns what it did, for the Super Admin console and tests.
  */
-function runBillingSweep(db, now = Date.now()) {
-  const cafes = db.prepare("SELECT id, name FROM cafes WHERE COALESCE(status, 'active') NOT IN ('archived', 'deleted')").all();
+async function runBillingSweep(db, now = Date.now()) {
+  const q = asRepo(db);
+  const cafes = await q.all("SELECT id, name FROM cafes WHERE COALESCE(status, 'active') NOT IN ('archived', 'deleted')");
   const done = [];
   for (const c of cafes) {
     if (c.id === PRIMARY_CAFE) continue;
-    const st = billingState(db, c.id, now);
+    const st = await billingState(q, c.id, now);
     if (!st.ends_at) continue;
-    const add = (kind, subject) => {
-      if (recordEvent(db, c.id, kind, st.ends_at, { phase: st.phase, days_left: st.days_left }, now)) {
-        notifyOwner(db, c.id, subject, st.banner ? st.banner.message : subject);
+    const add = async (kind, subject) => {
+      if (await recordEvent(q, c.id, kind, st.ends_at, { phase: st.phase, days_left: st.days_left }, now)) {
+        await notifyOwner(q, c.id, subject, st.banner ? st.banner.message : subject);
         done.push({ cafe_id: c.id, kind });
       }
     };
     if (st.phase === 'trialing' || st.phase === 'active') {
-      if (st.days_left <= REMINDER_DAYS[1]) add('reminder_1d', 'Your plan ends tomorrow');
-      else if (st.days_left <= REMINDER_DAYS[0]) add('reminder_3d', `Your plan ends in ${st.days_left} days`);
+      if (st.days_left <= REMINDER_DAYS[1]) await add('reminder_1d', 'Your plan ends tomorrow');
+      else if (st.days_left <= REMINDER_DAYS[0]) await add('reminder_3d', `Your plan ends in ${st.days_left} days`);
     } else if (st.phase === 'grace') {
-      add('grace_started', 'Your plan has ended: 7 days grace');
+      await add('grace_started', 'Your plan has ended: 7 days grace');
     } else if (st.phase === 'locked') {
-      add('locked', 'New orders paused: plan ended');
+      await add('locked', 'New orders paused: plan ended');
     }
   }
   return { checked: cafes.length, events: done, ran_at: now };
 }
 
 function startBillingJob(db, { intervalMs = 6 * 3600000, firstRunMs = 60000 } = {}) {
-  const tick = () => {
+  const tick = async () => {
     try {
-      const r = runBillingSweep(db);
+      const r = await runBillingSweep(db);
       if (r.events.length) console.log(`[billing] sweep: ${r.events.length} event(s)`, r.events.map(e => `${e.cafe_id}:${e.kind}`).join(', '));
     } catch (e) { console.warn('[billing] sweep failed:', e.message); }
   };
@@ -264,25 +270,27 @@ function startBillingJob(db, { intervalMs = 6 * 3600000, firstRunMs = 60000 } = 
 }
 
 /** Plan limit for menu items (branches and staff are checked in saas_routes.checkPlanLimit). */
-function menuLimit(db, cafeId) {
+async function menuLimit(db, cafeId) {
   if (cafeId === PRIMARY_CAFE) return { allowed: true };
-  const sub = readSub(db, cafeId);
-  const plan = sub ? readPlan(db, sub.plan_code) : null;
+  const q = asRepo(db);
+  const sub = await readSub(q, cafeId);
+  const plan = sub ? await readPlan(q, sub.plan_code) : null;
   if (!plan || !plan.max_menu_items) return { allowed: true };
-  const n = db.prepare('SELECT COUNT(*) AS c FROM menu_items WHERE cafe_id = ?').get(cafeId).c;
+  const n = (await q.get('SELECT COUNT(*) AS c FROM menu_items WHERE cafe_id = ?', [cafeId])).c;
   if (n >= plan.max_menu_items) return { allowed: false, reason: `Plan limit reached: max ${plan.max_menu_items} menu items on '${plan.name}' plan.` };
   return { allowed: true };
 }
 
 function subscriptionGate(db) {
-  return function (req, res, next) {
+  const q = asRepo(db);
+  return async function (req, res, next) {
     if (req.method !== 'POST') return next();
     const p = req.path;
     const cafeId = req.cafeId;
     if (!cafeId) return next();
     try {
       if (p === '/orders' || p === '/pos/offline-sync') {
-        const st = billingState(db, cafeId);
+        const st = await billingState(q, cafeId);
         if (!st.can_take_orders) {
           return res.status(402).json({
             success: false, code: 'SUBSCRIPTION_LOCKED', upgrade_required: true,
@@ -290,7 +298,7 @@ function subscriptionGate(db) {
           });
         }
       } else if (p === '/menu') {
-        const lim = menuLimit(db, cafeId);
+        const lim = await menuLimit(q, cafeId);
         if (!lim.allowed) return res.status(403).json({ success: false, upgrade_required: true, error: lim.reason });
       }
     } catch (e) {
@@ -314,7 +322,7 @@ function verifyRazorpayPaymentSignature(secret, orderId, paymentId, signature) {
 
 module.exports = {
   DAY, GRACE_DAYS, REMINDER_DAYS, PRIMARY_CAFE, SUB_STATUSES,
-  ensureBillingSchema, billingState, periodEnd, planAmount, activatePayment, recordEvent,
+  ensureBillingSchema, billingState, periodEnd, planAmount, activatePayment, recordEvent, nextInvoiceNumber,
   runBillingSweep, startBillingJob, subscriptionGate, menuLimit,
   verifyRazorpayPaymentSignature, hmacHex, safeEqualHex
 };

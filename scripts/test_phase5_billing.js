@@ -97,21 +97,21 @@ async function unitTests() {
     const db = memDb(); billing.ensureBillingSchema(db);
     const now = Date.now();
     setSub(db, 'alpha', 'free_trial', 'trialing', now + 10 * DAY);
-    let st = billing.billingState(db, 'alpha', now);
+    let st = await billing.billingState(db, 'alpha', now);
     assert.strictEqual(st.phase, 'trialing'); assert.strictEqual(st.banner, null); assert(st.can_take_orders);
     setSub(db, 'alpha', 'free_trial', 'trialing', now + 2 * DAY);
-    st = billing.billingState(db, 'alpha', now);
+    st = await billing.billingState(db, 'alpha', now);
     assert.strictEqual(st.days_left, 2); assert.strictEqual(st.banner.level, 'warn'); assert(/ends in 2 days/.test(st.banner.message));
     setSub(db, 'alpha', 'free_trial', 'trialing', now - 2 * DAY);
-    st = billing.billingState(db, 'alpha', now);
+    st = await billing.billingState(db, 'alpha', now);
     assert.strictEqual(st.phase, 'grace'); assert(st.can_take_orders, 'orders must still work during grace'); assert.strictEqual(st.grace_days_left, 5);
     setSub(db, 'alpha', 'starter', 'active', now - 8 * DAY);
-    st = billing.billingState(db, 'alpha', now);
+    st = await billing.billingState(db, 'alpha', now);
     assert.strictEqual(st.phase, 'locked'); assert.strictEqual(st.can_take_orders, false); assert(/data/.test(st.banner.message));
     setSub(db, 'alpha', 'starter', 'past_due', now + 5 * DAY);
-    assert.strictEqual(billing.billingState(db, 'alpha', now).phase, 'grace', 'past_due counts as ended');
+    assert.strictEqual((await billing.billingState(db, 'alpha', now)).phase, 'grace', 'past_due counts as ended');
     setSub(db, 'townside', 'free_trial', 'trialing', now - 400 * DAY);
-    st = billing.billingState(db, 'townside', now);
+    st = await billing.billingState(db, 'townside', now);
     assert.strictEqual(st.phase, 'complimentary'); assert(st.can_take_orders); assert.strictEqual(st.banner, null);
   });
 
@@ -121,13 +121,13 @@ async function unitTests() {
     setSub(db, 'alpha', 'free_trial', 'trialing', now + 2.5 * DAY);
     setSub(db, 'beta', 'starter', 'active', now - 9 * DAY);
     setSub(db, 'townside', 'free_trial', 'trialing', now - 30 * DAY);
-    const r1 = billing.runBillingSweep(db, now);
+    const r1 = await billing.runBillingSweep(db, now);
     const kinds = r1.events.map(e => `${e.cafe_id}:${e.kind}`).sort();
     assert.deepStrictEqual(kinds, ['alpha:reminder_3d', 'beta:locked']);
-    assert.strictEqual(billing.runBillingSweep(db, now + 3600000).events.length, 0, 'second run must not repeat events');
-    const r3 = billing.runBillingSweep(db, now + 2 * DAY);
+    assert.strictEqual((await billing.runBillingSweep(db, now + 3600000)).events.length, 0, 'second run must not repeat events');
+    const r3 = await billing.runBillingSweep(db, now + 2 * DAY);
     assert.deepStrictEqual(r3.events.map(e => e.kind), ['reminder_1d']);
-    const r4 = billing.runBillingSweep(db, now + 4 * DAY);
+    const r4 = await billing.runBillingSweep(db, now + 4 * DAY);
     assert.deepStrictEqual(r4.events.map(e => e.kind), ['grace_started']);
     const notes = db.prepare('SELECT cafe_id, channel FROM notification_logs').all();
     assert(notes.every(n => n.channel === 'in_app'), 'billing job must not send WhatsApp/email');
@@ -138,21 +138,21 @@ async function unitTests() {
     const db = memDb(); billing.ensureBillingSchema(db);
     const now = Date.now();
     setSub(db, 'alpha', 'free_trial', 'trialing', now - 3 * DAY);
-    const a = billing.activatePayment(db, { cafeId: 'alpha', planCode: 'starter', cycle: 'monthly', amount: 999, currency: 'INR', provider: 'razorpay', providerRef: 'pay_1', now });
+    const a = await billing.activatePayment(db, { cafeId: 'alpha', planCode: 'starter', cycle: 'monthly', amount: 999, currency: 'INR', provider: 'razorpay', providerRef: 'pay_1', now });
     assert.strictEqual(a.duplicate, false);
     assert(/^FF-\d{6}-00001$/.test(a.invoice.invoice_number), a.invoice.invoice_number);
     assert.strictEqual(a.invoice.cafe_name, 'Alpha Kitchen');
     let sub = db.prepare("SELECT * FROM tenant_subscriptions WHERE cafe_id = 'alpha'").get();
     assert.strictEqual(sub.status, 'active'); assert.strictEqual(sub.trial_ends_at, null);
     assert.strictEqual(sub.current_period_end, now + 30 * DAY);
-    const again = billing.activatePayment(db, { cafeId: 'alpha', planCode: 'starter', cycle: 'monthly', amount: 999, currency: 'INR', provider: 'razorpay', providerRef: 'pay_1', now: now + 1000 });
+    const again = await billing.activatePayment(db, { cafeId: 'alpha', planCode: 'starter', cycle: 'monthly', amount: 999, currency: 'INR', provider: 'razorpay', providerRef: 'pay_1', now: now + 1000 });
     assert.strictEqual(again.duplicate, true);
     assert.strictEqual(db.prepare("SELECT current_period_end e FROM tenant_subscriptions WHERE cafe_id = 'alpha'").get().e, now + 30 * DAY);
-    const renew = billing.activatePayment(db, { cafeId: 'alpha', planCode: 'starter', cycle: 'monthly', amount: 999, currency: 'INR', provider: 'razorpay', providerRef: 'pay_2', now: now + 20 * DAY });
+    const renew = await billing.activatePayment(db, { cafeId: 'alpha', planCode: 'starter', cycle: 'monthly', amount: 999, currency: 'INR', provider: 'razorpay', providerRef: 'pay_2', now: now + 20 * DAY });
     assert(/00002$/.test(renew.invoice.invoice_number));
     sub = db.prepare("SELECT * FROM tenant_subscriptions WHERE cafe_id = 'alpha'").get();
     assert.strictEqual(sub.current_period_end, now + 60 * DAY, 'renewal must not lose the 10 paid days left');
-    assert.strictEqual(billing.billingState(db, 'alpha', now + 20 * DAY).phase, 'active');
+    assert.strictEqual((await billing.billingState(db, 'alpha', now + 20 * DAY)).phase, 'active');
   });
 
   await test('First start of Phase 5: a business whose trial ended long ago gets the full 7 days\' notice, once', async () => {
@@ -162,12 +162,12 @@ async function unitTests() {
     setSub(db, 'alpha', 'free_trial', 'trialing', now - 60 * DAY);
     setSub(db, 'beta', 'starter', 'active', now + 10 * DAY);
     billing.ensureBillingSchema(db);
-    const st = billing.billingState(db, 'alpha');
+    const st = await billing.billingState(db, 'alpha');
     assert.strictEqual(st.phase, 'grace', 'long-expired trial must get grace, not an instant lock');
-    assert.strictEqual(billing.billingState(db, 'beta').ends_at, now + 10 * DAY, 'running plans untouched');
+    assert.strictEqual((await billing.billingState(db, 'beta')).ends_at, now + 10 * DAY, 'running plans untouched');
     setSub(db, 'alpha', 'free_trial', 'trialing', now - 60 * DAY);
     billing.ensureBillingSchema(db);
-    assert.strictEqual(billing.billingState(db, 'alpha').phase, 'locked', 'the notice is given only once');
+    assert.strictEqual((await billing.billingState(db, 'alpha')).phase, 'locked', 'the notice is given only once');
   });
 
   await test('Razorpay payment signature: only HMAC(order|payment, key secret) is accepted', async () => {

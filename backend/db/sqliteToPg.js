@@ -41,6 +41,7 @@ function pgDefault(dflt, type) {
   if (dflt === null || dflt === undefined) return null;
   const d = String(dflt).trim();
   if (/^CURRENT_TIMESTAMP$/i.test(d)) return "to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')";
+  if (/^CURRENT_DATE$/i.test(d)) return "to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD')";
   if (/^NULL$/i.test(d)) return null;
   if (/^-?\d+(\.\d+)?$/.test(d)) return d;
   if (/^'.*'$/s.test(d)) return d;
@@ -161,7 +162,7 @@ function buildSchema(sqlite) {
       const cname = `fk_${name}_${id}`;
       fkDdl.push(`ALTER TABLE ${quoteIdent(name)} ADD CONSTRAINT ${quoteIdent(cname)} FOREIGN KEY (${g.cols.map(quoteIdent).join(', ')}) REFERENCES ${quoteIdent(g.table)} (${refs.map(quoteIdent).join(', ')}) ON DELETE ${normaliseAction(g.on_delete)} ON UPDATE ${normaliseAction(g.on_update)};`);
     }
-    info[name] = { columns: cols.map(c => ({ name: c.name, type: pgType(c.type), sqlite: String(c.type || '').toUpperCase() })) };
+    info[name] = { columns: cols.map(c => ({ name: c.name, type: pgType(c.type), sqlite: String(c.type || '').toUpperCase(), serial: !!(autoinc && c.pk) })) };
   }
 
   // Plain (non-unique, non-PK) indexes, straight from SQLite: their syntax is compatible.
@@ -247,6 +248,14 @@ async function migrate({ sqlitePath, client, batchSize = 500, log = () => { } })
         }
         report.tables[name] = { rows: srcRows.length, digest: digest(hashes) };
         log(`[sqlite->pg] ${name}: ${srcRows.length} rows`);
+      }
+      // Identity sequences must continue after the copied ids, or the next insert reuses id 1.
+      for (const [name, meta] of Object.entries(tables)) {
+        for (const c of meta.columns) {
+          if (!c.serial) continue;
+          await client.query(`SELECT setval(pg_get_serial_sequence($1, $2), COALESCE((SELECT MAX(${quoteIdent(c.name)}) FROM ${quoteIdent(name)}), 0) + 1, false)`,
+            [quoteIdent(name), c.name]);
+        }
       }
       // Foreign keys after the copy, so load order does not matter. A violation here rolls back everything.
       for (const stmt of fkDdl) await client.query(stmt);
