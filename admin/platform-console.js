@@ -135,7 +135,7 @@
   }
 
   function statusPill(s) {
-    const cls = { active: 'ok', trialing: '', suspended: 'danger', archived: 'muted', expired: 'danger' }[s] || '';
+    const cls = { active: 'ok', trialing: '', suspended: 'danger', archived: 'muted', expired: 'danger', grace: 'danger', locked: 'danger' }[s] || '';
     return `<span class="ff-pill ${cls}">${esc(s || '—')}</span>`;
   }
 
@@ -147,7 +147,7 @@
           <tr data-id="${esc(b.id)}">
             <td class="ff-cell-title"><b>${esc(b.name)}</b>${b.is_primary ? ' <small class="ff-pill">primary</small>' : ''}<br><small>${esc(b.city || '')} ${b.phone ? '· ' + esc(b.phone) : ''}</small></td>
             <td data-label="Status">${statusPill(b.status)}</td>
-            <td data-label="Plan"><span class="ff-cell-v">${esc(b.plan_name || b.plan_code || '—')}${b.complimentary ? ' <small>(complimentary)</small>' : ''}<br><small>${statusPill(b.subscription_status)}${b.trial_days_left != null && b.subscription_status !== 'active' ? ` ${Math.max(0, b.trial_days_left)}d left` : ''}</small></span></td>
+            <td data-label="Plan"><span class="ff-cell-v">${esc(b.plan_name || b.plan_code || '—')}${b.complimentary ? ' <small>(complimentary)</small>' : ''}<br><small>${statusPill(b.billing_phase === 'grace' || b.billing_phase === 'locked' ? b.billing_phase : b.subscription_status)}${b.trial_days_left != null && b.subscription_status !== 'active' ? ` ${Math.max(0, b.trial_days_left)}d left` : ''}</small></span></td>
             <td class="num" data-label="Today">${b.orders_today} · ${esc(money(b.sales_today))}</td>
             <td class="num" data-label="30 days">${b.orders_30d} · ${esc(money(b.sales_30d))}</td>
             <td class="num" data-label="Menu / Staff / Branches">${b.menu_items} / ${b.staff} / ${b.branches}</td>
@@ -157,6 +157,7 @@
                 ? `<button type="button" class="btn-outline" data-act="suspend">Suspend</button>`
                 : `<button type="button" class="btn-outline" data-act="activate">Reactivate</button>`)}
               ${(b.subscription_status === 'trialing' || b.subscription_status === 'expired') ? `<button type="button" class="btn-outline" data-act="trial">+ Trial days</button>` : ''}
+              ${b.is_primary ? '' : `<button type="button" class="btn-outline" data-act="plan">Set plan</button><button type="button" class="btn-outline" data-act="invoices">Invoices</button>`}
               ${b.is_primary || b.status === 'archived' ? '' : `<button type="button" class="btn-outline" data-act="archive">Archive</button>`}
             </td>
           </tr>`).join('')}</tbody>
@@ -197,7 +198,7 @@
     panel.innerHTML = `
       <div class="ff-kpis">
         <div class="ff-kpi"><span>Businesses</span><b>${t.businesses}</b><small>${t.active} active · ${t.suspended} suspended · ${t.archived} archived</small></div>
-        <div class="ff-kpi"><span>Free trials</span><b>${t.trialing}</b><small>${t.trial_expired} expired</small></div>
+        <div class="ff-kpi"><span>Free trials</span><b>${t.trialing}</b><small>${t.trial_expired} expired · ${t.in_grace || 0} in grace · ${t.locked || 0} orders paused</small></div>
         <div class="ff-kpi"><span>Paying · MRR</span><b>${t.paying} · ${esc(money(t.mrr_inr))}</b><small>monthly recurring revenue · ${t.complimentary} complimentary</small></div>
         <div class="ff-kpi"><span>Platform sales today</span><b>${esc(money(t.sales_today))}</b><small>${t.orders_today} orders · ${esc(money(t.sales_30d))} in 30 days</small></div>
       </div>
@@ -232,6 +233,19 @@
         const days = Number(prompt(`Extend the free trial of "${b.name}" by how many days? (1-90)`, '7'));
         if (!days) return;
         await postJson(`/api/platform/cafes/${encodeURIComponent(id)}/extend-trial`, { days });
+      } else if (act === 'plan') {
+        const plan = prompt(`Set the plan of "${b.name}" by hand (no payment is taken; it counts as complimentary).\n\nPlan code: starter, professional or enterprise`, b.plan_code && b.plan_code !== 'free_trial' ? b.plan_code : 'starter');
+        if (!plan) return;
+        const days = Number(prompt('For how many days? (1-3660)', '30'));
+        if (!days) return;
+        const reason = prompt('Reason (kept in the platform audit):');
+        if (!reason || !reason.trim()) return;
+        await getJson(`/api/master/cafes/${encodeURIComponent(id)}/subscription`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan_code: plan.trim(), status: 'active', days, reason: reason.trim() }) });
+      } else if (act === 'invoices') {
+        const j = await getJson(`/api/platform/cafes/${encodeURIComponent(id)}/invoices`);
+        const lines = (j.invoices || []).map(i => `${i.invoice_number} · ${i.plan_code} · ${i.currency} ${i.amount} · ${i.status} · ${String(i.period_start || '').slice(0, 10)}`);
+        alert(`${b.name}: ${j.state ? j.state.phase : ''}\n\n${lines.length ? lines.join('\n') : 'No invoices yet.'}`);
+        return;
       }
       await loadPlatformConsole();
     } catch (e) { alert(e.message); }

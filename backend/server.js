@@ -98,7 +98,11 @@ function getPublicMenuUrl(req, cafeId = null) {
 }
 
 app.use(security.createCorsMiddleware(db));
-app.use(express.json({ limit: '30mb' }));
+// Billing webhooks are signed over the exact bytes the gateway sent: keep them for verification.
+app.use(express.json({
+  limit: '30mb',
+  verify: (req, _res, buf) => { if (req.originalUrl && req.originalUrl.startsWith('/api/billing/webhook')) req.rawBody = buf.toString('utf8'); }
+}));
 app.use(express.urlencoded({ extended: true, limit: '30mb' }));
 
 let customerAuthHelpers = null;
@@ -109,6 +113,8 @@ const { resolveCafeContext, authorizeApiRequest, authorizeSlipRequest } = securi
 });
 
 app.use('/api', resolveCafeContext, authorizeApiRequest);
+// Phase 5: after a plan's 7-day grace, new orders are refused; menu-item plan limit (backend/billing.js)
+app.use('/api', require('./billing').subscriptionGate(db));
 app.use('/slip', resolveCafeContext, authorizeSlipRequest);
 const staticOptions = {
   etag: false,
