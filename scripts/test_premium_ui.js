@@ -1,0 +1,172 @@
+'use strict';
+
+/**
+ * FoodFlow — premium look and motion layer (browser).   node scripts/test_premium_ui.js
+ *
+ * - Sidebar tabs sit in groups; every tab the role allows is still there and opens its section
+ * - "Jump to any tab" finds a tab and opens it with Enter
+ * - Dashboard overview shows the business's own name and settles on the exact sales figure
+ * - A second business never sees Townside on its overview
+ * - Reduced motion: nothing is left hidden or animating; no page errors
+ */
+
+const assert = require('assert');
+const { testDbSource } = require('./lib/testDb');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const http = require('http');
+const { spawn } = require('child_process');
+const Database = require('better-sqlite3');
+const { chromium } = require('playwright');
+const security = require(path.join(__dirname, '..', 'backend', 'security.js'));
+
+const ROOT = path.resolve(__dirname, '..');
+const PORT = 5097;
+const BASE = `http://127.0.0.1:${PORT}`;
+const TMP_DB = path.join(os.tmpdir(), `foodflow_premium_${Date.now()}.db`);
+const OUT = path.join(ROOT, 'test-results', 'premium');
+const TOWN_PIN = 'Town#Premium-1';
+const BETA_PHONE = '9000000007';
+const BETA_PIN = 'Beta#Premium-7';
+
+let passed = 0, failed = 0;
+async function test(name, fn) {
+  try { await fn(); passed++; console.log(`✅ PASS: ${name}`); }
+  catch (e) { failed++; console.error(`❌ FAIL: ${name}\n   -> ${e.message}`); }
+}
+function api(method, p, body) {
+  return new Promise((resolve, reject) => {
+    const payload = body ? JSON.stringify(body) : null;
+    const headers = payload ? { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) } : {};
+    const r = http.request({ hostname: '127.0.0.1', port: PORT, path: p, method, headers }, (res) => {
+      const ch = []; res.on('data', c => ch.push(c)); res.on('end', () => resolve({ status: res.statusCode, text: Buffer.concat(ch).toString() }));
+    });
+    r.on('error', reject); if (payload) r.write(payload); r.end();
+  });
+}
+async function signIn(browser, opts, phone, pin) {
+  const ctx = await browser.newContext(opts);
+  const page = await ctx.newPage();
+  page.errs = []; page.on('pageerror', e => page.errs.push(e.message));
+  await page.goto(`${BASE}/admin/`, { waitUntil: 'networkidle' });
+  await page.click('#admin-tab-pin');
+  await page.fill('#admin-input-phone-pin', phone);
+  await page.fill('#admin-input-passcode', pin);
+  await page.click('#btn-admin-verify-pin');
+  await page.waitForFunction(() => !!localStorage.getItem('townside_token'), null, { timeout: 15000 });
+  await page.waitForSelector('#owner-overview-panel .ff-hero', { timeout: 20000 });
+  await page.waitForTimeout(1800);
+  return { ctx, page };
+}
+
+async function main() {
+  fs.mkdirSync(OUT, { recursive: true });
+  const src = new Database(testDbSource(), { readonly: true });
+  await src.backup(TMP_DB); src.close();
+  { const d = new Database(TMP_DB); d.prepare("UPDATE cafes SET manager_passcode = ? WHERE id = 'townside'").run(TOWN_PIN); d.close(); }
+  const child = spawn(process.execPath, [path.join(ROOT, 'backend', 'server.js')], {
+    cwd: ROOT, stdio: 'ignore',
+    env: { ...process.env, PORT: String(PORT), CAFE_DB_NAME: TMP_DB, CAFE_DB_JOURNAL: 'MEMORY', WHATSAPP_DISABLE_AUTO_INIT: '1', TRUST_PROXY: '0' }
+  });
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+  try {
+    for (let i = 0; i < 80; i++) { try { if ((await api('GET', '/api/public/cafe-info')).status === 200) break; } catch (_) { } await new Promise(r => setTimeout(r, 250)); }
+
+    await test('Sidebar tabs are grouped and every allowed tab still opens its section', async () => {
+      const { ctx, page } = await signIn(browser, { viewport: { width: 1440, height: 900 } }, '7696639192', TOWN_PIN);
+      const r = await page.evaluate(() => {
+        const heads = [...document.querySelectorAll('#sidebar-nav .ff-nav-group')].filter(h => getComputedStyle(h).display !== 'none').map(h => h.dataset.ffGroup);
+        const items = [...document.querySelectorAll('#sidebar-nav .nav-item[data-section]')].filter(b => b.style.display !== 'none');
+        const grouped = items.filter(b => b.dataset.ffGroup || b.dataset.section === 'master-portal').length;
+        return { heads, count: items.length, grouped, sections: items.map(b => b.dataset.section) };
+      });
+      assert(r.heads.length >= 5, 'groups missing: ' + r.heads.join(', '));
+      assert(r.count >= 20, 'tabs missing: ' + r.count);
+      assert.strictEqual(r.grouped, r.count, 'some tabs are outside every group');
+      // open a tab from a folded group: the group opens and the section shows
+      await page.click('#sidebar-nav .ff-nav-group[data-ff-group="System"]');
+      await page.click('#sidebar-nav .ff-nav-group[data-ff-group="System"]').catch(() => { });
+      await page.evaluate(() => window.switchSection('settings'));
+      await page.waitForTimeout(600);
+      const s = await page.evaluate(() => ({ shown: getComputedStyle(document.getElementById('section-settings')).display, btn: getComputedStyle(document.querySelector('#sidebar-nav .nav-item[data-section="settings"]')).display }));
+      assert.strictEqual(s.shown, 'block', 'settings section not shown');
+      assert.notStrictEqual(s.btn, 'none', 'active tab hidden inside a folded group');
+      // the business owner never sees the platform-only tab
+      const master = await page.evaluate(() => getComputedStyle(document.querySelector('.master-portal-nav-btn')).display);
+      assert.strictEqual(master, 'none', 'Master Portal visible to an owner');
+      assert.deepStrictEqual(page.errs, [], 'page errors: ' + page.errs.join(' | '));
+      await ctx.close();
+    });
+
+    await test('Jump to any tab: typing filters the sidebar and Enter opens the match', async () => {
+      const { ctx, page } = await signIn(browser, { viewport: { width: 1440, height: 900 } }, '7696639192', TOWN_PIN);
+      await page.fill('#ff-nav-find', 'kitchen');
+      const shown = await page.evaluate(() => [...document.querySelectorAll('#sidebar-nav .nav-item[data-section]')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.dataset.section));
+      assert.deepStrictEqual(shown, ['kds'], 'filter result: ' + shown.join(', '));
+      await page.press('#ff-nav-find', 'Enter');
+      await page.waitForTimeout(800);
+      const cur = await page.evaluate(() => (document.querySelector('.section.active') || {}).id);
+      assert.strictEqual(cur, 'section-kds');
+      const all = await page.evaluate(() => [...document.querySelectorAll('#sidebar-nav .nav-item[data-section]')].filter(b => b.style.display !== 'none' && getComputedStyle(b).display === 'none' && !b.classList.contains('ff-folded')).length);
+      assert.strictEqual(all, 0, 'tabs still filtered out after opening');
+      await ctx.close();
+    });
+
+    await test('Overview hero shows the business name and settles on the exact sales figure', async () => {
+      const { ctx, page } = await signIn(browser, { viewport: { width: 1440, height: 900 } }, '7696639192', TOWN_PIN);
+      const r = await page.evaluate(() => ({
+        name: document.querySelector('.ff-hero h2').textContent,
+        shown: document.querySelector('.ff-hero .ff-hero-value').textContent,
+        bars: document.querySelectorAll('.ff-hero .ff-week-col').length,
+        kpis: document.querySelectorAll('#owner-overview-panel .ff-kpi').length
+      }));
+      const d = await page.evaluate(async () => (await fetch('/api/owner/overview')).json());
+      const money = '₹' + Number(d.today.sales || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+      assert.strictEqual(r.name, d.business.name);
+      assert.strictEqual(r.shown, money, `hero shows ${r.shown}, expected ${money}`);
+      assert.strictEqual(r.bars, 7, 'last 7 days bars');
+      assert(r.kpis >= 4, 'KPI tiles missing');
+      await page.screenshot({ path: path.join(OUT, 'dashboard_desktop.png') });
+      await ctx.close();
+    });
+
+    await test('A second business sees only its own name on the overview', async () => {
+      const reg = await api('POST', '/api/auth/register-restaurant', { restaurant_name: 'Cafe Gamma', name: 'Cafe Gamma', owner_name: 'Gamma Owner', email: 'owner@cafegamma.test', password: 'Gamma#Owner-2026', phone: BETA_PHONE, city: 'Jalandhar', business_type: 'cafe', food_type: 'Veg' });
+      assert([200, 201].includes(reg.status), 'register -> ' + reg.status);
+      { const d = new Database(TMP_DB); const id = d.prepare('SELECT id FROM cafes WHERE phone LIKE ?').get('%' + BETA_PHONE).id; d.prepare("UPDATE cafes SET status = 'active', manager_passcode_hash = ? WHERE id = ?").run(security.hashSecret(BETA_PIN), id); d.close(); }
+      const { ctx, page } = await signIn(browser, { viewport: { width: 390, height: 844 } }, BETA_PHONE, BETA_PIN);
+      const text = await page.locator('#owner-overview-panel').innerText();
+      assert(/Cafe Gamma/.test(text), 'own name missing');
+      assert(!/Townside|Bhatwan|Pathankot/i.test(text), 'Townside shown to another business');
+      await page.screenshot({ path: path.join(OUT, 'dashboard_phone_second_business.png') });
+      await ctx.close();
+    });
+
+    await test('Reduced motion: nothing stays hidden or animating, no page errors', async () => {
+      const { ctx, page } = await signIn(browser, { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, '7696639192', TOWN_PIN);
+      for (const s of ['dashboard', 'pos', 'tables', 'kds', 'inventory']) {
+        await page.evaluate((x) => window.switchSection(x), s);
+        await page.waitForTimeout(500);
+        const r = await page.evaluate(() => {
+          const sec = document.querySelector('.section.active');
+          const hidden = [...sec.querySelectorAll('.ff-reveal')].filter(e => getComputedStyle(e).opacity !== '1').length;
+          const mv = [...sec.querySelectorAll('*')].filter(e => getComputedStyle(e).animationName !== 'none');
+          return { hidden, moving: mv.length, what: mv.slice(0, 3).map(e => e.tagName + '.' + e.className + ' ' + getComputedStyle(e).animationName + ' ' + (e.getAttribute('style') || '').slice(0, 80)) };
+        });
+        assert.strictEqual(r.hidden, 0, `${s}: hidden cards`);
+        assert.strictEqual(r.moving, 0, `${s}: elements still animating: ${r.what.join(' | ')}`);
+      }
+      assert.deepStrictEqual(page.errs, [], 'page errors: ' + page.errs.join(' | '));
+      await ctx.close();
+    });
+  } finally {
+    await browser.close(); child.kill();
+    await new Promise(r => setTimeout(r, 700));
+    try { fs.unlinkSync(TMP_DB); } catch (_) { }
+  }
+  console.log(`\nPremium UI Result: ${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch(e => { console.error(e); process.exit(1); });
