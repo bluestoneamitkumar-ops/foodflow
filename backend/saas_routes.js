@@ -278,10 +278,10 @@ function getEffectiveSubscription(db, cafeId) {
   };
 }
 
-function checkPlanLimit(db, cafeId, resource) {
+async function checkPlanLimit(db, cafeId, resource) {
   const sub = getEffectiveSubscription(db, cafeId);
   if (cafeId === billing.PRIMARY_CAFE) return { allowed: true };
-  const st = billing.billingState(db, cafeId);
+  const st = await billing.billingState(db, cafeId);
   if (st.phase === 'grace' || st.phase === 'locked') {
     return { allowed: false, reason: 'Your plan has ended. Please choose a plan to add more.' };
   }
@@ -626,9 +626,9 @@ function setupSaasRoutes(app, deps) {
     res.json({ success: true, branches: rows });
   });
 
-  app.post('/api/branches', (req, res) => {
+  app.post('/api/branches', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
-    const quota = checkPlanLimit(db, cafeId, 'branches');
+    const quota = await checkPlanLimit(db, cafeId, 'branches');
     if (!quota.allowed) return res.status(403).json({ error: quota.reason, upgrade_required: true });
 
     const b = req.body || {};
@@ -741,7 +741,7 @@ function setupSaasRoutes(app, deps) {
 
   app.post('/api/team/invite', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
-    const quota = checkPlanLimit(db, cafeId, 'staff');
+    const quota = await checkPlanLimit(db, cafeId, 'staff');
     if (!quota.allowed) return res.status(403).json({ error: quota.reason, upgrade_required: true });
 
     const email = String(req.body?.email || '').trim().toLowerCase();
@@ -1109,7 +1109,7 @@ function setupSaasRoutes(app, deps) {
     });
   });
 
-  app.get('/api/billing/subscription', (req, res) => {
+  app.get('/api/billing/subscription', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const sub = getEffectiveSubscription(db, cafeId);
     const branchesUsed = db.prepare("SELECT COUNT(*) as c FROM branches WHERE cafe_id = ? AND status = 'active'").get(cafeId).c;
@@ -1118,16 +1118,16 @@ function setupSaasRoutes(app, deps) {
     res.json({
       success: true,
       subscription: sub,
-      state: billing.billingState(db, cafeId),
+      state: await billing.billingState(db, cafeId),
       usage: { branches: branchesUsed, staff_users: usersUsed, menu_items: menuUsed },
       providers: payGateway.getConfiguredProviders()
     });
   });
 
   // Small status for the banner every signed-in page shows (any role: cashiers must know why orders stop)
-  app.get('/api/billing/status', (req, res) => {
+  app.get('/api/billing/status', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
-    const st = billing.billingState(db, cafeId);
+    const st = await billing.billingState(db, cafeId);
     res.json({ success: true, phase: st.phase, days_left: st.days_left, ends_at: st.ends_at, grace_ends_at: st.grace_ends_at, can_take_orders: st.can_take_orders, banner: st.banner });
   });
 
@@ -1173,7 +1173,7 @@ function setupSaasRoutes(app, deps) {
       }
       // No gateway keys: local/staging test activation only, never in production.
       if (intent.mode === 'test_pending_keys' && req.body?.confirm_test_activation && process.env.NODE_ENV !== 'production') {
-        const r = billing.activatePayment(db, { cafeId, planCode: plan.code, cycle: billingCycle, amount, currency, provider: 'test', providerRef: intent.reference });
+        const r = await billing.activatePayment(db, { cafeId, planCode: plan.code, cycle: billingCycle, amount, currency, provider: 'test', providerRef: intent.reference });
         return res.json({ success: true, activated: true, invoice_number: r.invoice.invoice_number, subscription: getEffectiveSubscription(db, cafeId), intent });
       }
       res.json({ success: true, activated: false, intent });
@@ -1184,7 +1184,7 @@ function setupSaasRoutes(app, deps) {
 
   // Razorpay Checkout success callback (browser). The plan is activated only after the signature checks out
   // and the order is one this business created.
-  app.post('/api/billing/razorpay/verify', (req, res) => {
+  app.post('/api/billing/razorpay/verify', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const orderId = String(req.body?.razorpay_order_id || '');
     const paymentId = String(req.body?.razorpay_payment_id || '');
@@ -1195,13 +1195,13 @@ function setupSaasRoutes(app, deps) {
     if (!billing.verifyRazorpayPaymentSignature(env.razorpayKeySecret, orderId, paymentId, signature)) {
       return res.status(400).json({ success: false, error: 'Payment signature did not match. The plan was not changed.' });
     }
-    const r = billing.activatePayment(db, { cafeId, planCode: co.plan_code, cycle: co.billing_cycle, amount: co.amount, currency: co.currency, provider: 'razorpay', providerRef: paymentId });
+    const r = await billing.activatePayment(db, { cafeId, planCode: co.plan_code, cycle: co.billing_cycle, amount: co.amount, currency: co.currency, provider: 'razorpay', providerRef: paymentId });
     db.prepare("UPDATE billing_checkouts SET status = 'paid', payment_ref = ?, paid_at = ? WHERE reference = ? AND cafe_id = ?").run(paymentId, Date.now(), orderId, cafeId);
     res.json({ success: true, activated: true, duplicate: r.duplicate, invoice_number: r.invoice.invoice_number, subscription: getEffectiveSubscription(db, cafeId) });
   });
 
   // Gateway webhooks (public, signature-checked over the raw body). Activates the plan if the browser callback never arrived.
-  app.post('/api/billing/webhook', (req, res) => {
+  app.post('/api/billing/webhook', async (req, res) => {
     const provider = String(req.query.provider || (req.get('stripe-signature') ? 'stripe' : 'razorpay')).toLowerCase();
     const ok = payGateway.verifyWebhookSignature(provider, req.rawBody, req.headers);
     if (!ok) return res.status(401).json({ error: 'Invalid billing webhook signature' });
@@ -1224,10 +1224,10 @@ function setupSaasRoutes(app, deps) {
     const co = db.prepare('SELECT * FROM billing_checkouts WHERE reference = ? AND cafe_id IS NOT NULL AND provider = ?').get(reference, provider);
     if (!co) return res.json({ received: true, provider, handled: false, reason: 'unknown checkout' });
     if (Number.isFinite(paidMinor) && paidMinor > 0 && Math.round(co.amount * 100) !== paidMinor) {
-      billing.recordEvent(db, co.cafe_id, 'payment_amount_mismatch', Date.now(), { reference, paymentRef, paidMinor, expected: co.amount });
+      await billing.recordEvent(db, co.cafe_id, 'payment_amount_mismatch', Date.now(), { reference, paymentRef, paidMinor, expected: co.amount });
       return res.json({ received: true, provider, handled: false, reason: 'amount mismatch' });
     }
-    const r = billing.activatePayment(db, { cafeId: co.cafe_id, planCode: co.plan_code, cycle: co.billing_cycle, amount: co.amount, currency: co.currency, provider, providerRef: paymentRef });
+    const r = await billing.activatePayment(db, { cafeId: co.cafe_id, planCode: co.plan_code, cycle: co.billing_cycle, amount: co.amount, currency: co.currency, provider, providerRef: paymentRef });
     db.prepare("UPDATE billing_checkouts SET status = 'paid', payment_ref = ?, paid_at = ? WHERE reference = ? AND cafe_id = ?").run(paymentRef, Date.now(), reference, co.cafe_id);
     res.json({ received: true, provider, handled: true, duplicate: r.duplicate });
   });
@@ -1245,7 +1245,7 @@ function setupSaasRoutes(app, deps) {
   });
 
   // Super Admin: set a business's plan by hand (complimentary grant or manual period). Audited in platform_audit.
-  app.put('/api/master/cafes/:id/subscription', security.requireSuperAdmin, (req, res) => {
+  app.put('/api/master/cafes/:id/subscription', security.requireSuperAdmin, async (req, res) => {
     const cafeId = String(req.params.id);
     const cafe = db.prepare('SELECT id FROM cafes WHERE id = ?').get(cafeId);
     if (!cafe) return res.status(404).json({ error: 'Cafe not found' });
@@ -1273,18 +1273,18 @@ function setupSaasRoutes(app, deps) {
         gateway_provider = 'superadmin', updated_at = CURRENT_TIMESTAMP
     `).run(cafeId, planCode, status, billingCycle, status === 'trialing' ? end : null, now, end);
     platformConsole.platformAudit(db, req, 'SUBSCRIPTION_SET', cafeId, { before, plan_code: planCode, status, days, billing_cycle: billingCycle, reason });
-    res.json({ success: true, subscription: getEffectiveSubscription(db, cafeId), state: billing.billingState(db, cafeId) });
+    res.json({ success: true, subscription: getEffectiveSubscription(db, cafeId), state: await billing.billingState(db, cafeId) });
   });
 
   // Super Admin: one business's invoices, and the billing job on demand
-  app.get('/api/platform/cafes/:id/invoices', security.requireSuperAdmin, (req, res) => {
+  app.get('/api/platform/cafes/:id/invoices', security.requireSuperAdmin, async (req, res) => {
     const rows = db.prepare('SELECT * FROM billing_invoices WHERE cafe_id = ? ORDER BY id DESC LIMIT 100').all(String(req.params.id));
     const events = db.prepare('SELECT kind, period_end, detail, created_at FROM billing_events WHERE cafe_id = ? ORDER BY id DESC LIMIT 50').all(String(req.params.id));
-    res.json({ success: true, invoices: rows, events, state: billing.billingState(db, String(req.params.id)) });
+    res.json({ success: true, invoices: rows, events, state: await billing.billingState(db, String(req.params.id)) });
   });
 
-  app.post('/api/platform/billing/run-sweep', security.requireSuperAdmin, (req, res) => {
-    const r = billing.runBillingSweep(db);
+  app.post('/api/platform/billing/run-sweep', security.requireSuperAdmin, async (req, res) => {
+    const r = await billing.runBillingSweep(db);
     platformConsole.platformAudit(db, req, 'BILLING_SWEEP_RUN', null, { events: r.events.length });
     res.json({ success: true, ...r });
   });

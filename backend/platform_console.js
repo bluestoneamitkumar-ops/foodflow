@@ -51,6 +51,7 @@ function platformAudit(db, req, action, targetBusiness, detail) {
 
 const num = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const safe = (fn, fallback) => { try { return fn(); } catch (_) { return fallback; } };
+const safeAsync = async (fn, fallback) => { try { return await fn(); } catch (_) { return fallback; } };
 const tableExists = (db, t) => !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?").get(t);
 
 function setupPlatformConsoleRoutes(app, db, deps = {}) {
@@ -80,7 +81,7 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
     };
   }
 
-  app.get('/api/platform/overview', security.requireSuperAdmin, (req, res) => {
+  app.get('/api/platform/overview', security.requireSuperAdmin, async (req, res) => {
     try {
       const cafes = db.prepare('SELECT * FROM cafes ORDER BY created_at ASC').all();
       const st = businessStats();
@@ -88,7 +89,7 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
       const plans = new Map(safe(() => db.prepare('SELECT * FROM saas_plans').all(), []).map(p => [p.code, p]));
       const totals = { businesses: cafes.length, active: 0, suspended: 0, archived: 0, trialing: 0, trial_expired: 0, in_grace: 0, locked: 0, paying: 0, complimentary: 0, mrr_inr: 0, orders_today: 0, sales_today: 0, sales_30d: 0 };
 
-      const businesses = cafes.map(c => {
+      const businesses = await Promise.all(cafes.map(async c => {
         const sub = getSub ? safe(() => getSub(db, c.id), null) : null;
         const o = st.orders.get(c.id) || {};
         const status = c.status || 'active';
@@ -108,7 +109,7 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
         totals.sales_today += Number(o.sales_today) || 0;
         totals.sales_30d += Number(o.sales_30d) || 0;
         const trialEnds = sub && sub.trial_ends_at ? Number(sub.trial_ends_at) : null;
-        const bstate = safe(() => billing.billingState(db, c.id, now), null);
+        const bstate = await safeAsync(() => billing.billingState(db, c.id, now), null);
         if (bstate && bstate.phase === 'grace') totals.in_grace++;
         if (bstate && bstate.phase === 'locked') totals.locked++;
         return {
@@ -141,7 +142,7 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
           branches: (st.branches.get(c.id) || {}).n || 0,
           is_primary: c.id === PROTECTED_CAFE
         };
-      });
+      }));
       totals.mrr_inr = num(totals.mrr_inr);
       totals.sales_today = num(totals.sales_today);
       totals.sales_30d = num(totals.sales_30d);
@@ -189,7 +190,7 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
   });
 
   // ── Business Owner dashboard ──
-  app.get('/api/owner/overview', security.requireAuth, (req, res) => {
+  app.get('/api/owner/overview', security.requireAuth, async (req, res) => {
     try {
       const cafeId = req.cafeId;
       if (!cafeId) return res.status(400).json({ success: false, error: 'No business selected.' });
@@ -255,6 +256,7 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
         { key: 'first_order', label: 'Take your first order', done: !!anyOrder, section: 'pos' }
       ];
 
+      const billingNow = sub ? await safeAsync(() => billing.billingState(db, cafeId), null) : null;
       res.json({
         success: true,
         business: { id: cafe.id, name: cafe.name, city: cafe.city || '', status: cafe.status },
@@ -282,7 +284,7 @@ function setupPlatformConsoleRoutes(app, db, deps = {}) {
           trial_ends_at: trialEnds,
           trial_days_left: trialEnds ? Math.ceil((trialEnds - Date.now()) / 86400000) : null,
           period_end: sub.current_period_end || null,
-          billing: safe(() => billing.billingState(db, cafeId), null)
+          billing: billingNow
         } : null,
         setup,
         setup_done: setup.filter(s => s.done).length,

@@ -82,6 +82,11 @@ async function withDb(name, fn) {
     const money = await client.query(`SELECT data_type t FROM information_schema.columns WHERE table_name='orders' AND column_name='total'`);
     check('money columns are double precision as in SQLite REAL', money.rows[0].t === 'double precision');
 
+    // 2b. New rows after the copy get fresh ids (the sequence continues after the copied ids)
+    const maxBefore = await client.query('SELECT MAX(id)::int AS m FROM audit_log');
+    const ins = await client.query(`INSERT INTO audit_log (cafe_id, entity_type, action) VALUES ('townside', 'phase7', 'seq_check') RETURNING id`);
+    check('a new row after the copy gets an id above the copied ids', ins.rows[0].id > maxBefore.rows[0].m, `${ins.rows[0].id} vs ${maxBefore.rows[0].m}`);
+
     // 3. Tampering after the copy must be caught by verification
     await client.query(`UPDATE orders SET total = total + 1 WHERE id = (SELECT MIN(id) FROM orders)`);
     const tampered = await verify({ sqlitePath: src, client, report });
