@@ -82,6 +82,11 @@ async function withDb(name, fn) {
     const money = await client.query(`SELECT data_type t FROM information_schema.columns WHERE table_name='orders' AND column_name='total'`);
     check('money columns are double precision as in SQLite REAL', money.rows[0].t === 'double precision');
 
+    // 2b. New rows after the copy get fresh ids (the sequence continues after the copied ids)
+    const maxBefore = await client.query('SELECT MAX(id)::int AS m FROM audit_log');
+    const ins = await client.query(`INSERT INTO audit_log (cafe_id, entity_type, action) VALUES ('townside', 'phase7', 'seq_check') RETURNING id`);
+    check('a new row after the copy gets an id above the copied ids', ins.rows[0].id > maxBefore.rows[0].m, `${ins.rows[0].id} vs ${maxBefore.rows[0].m}`);
+
     // 3. Tampering after the copy must be caught by verification
     await client.query(`UPDATE orders SET total = total + 1 WHERE id = (SELECT MIN(id) FROM orders)`);
     const tampered = await verify({ sqlitePath: src, client, report });
@@ -109,7 +114,39 @@ async function withDb(name, fn) {
   const s1 = buildSchema(new Database(src, { readonly: true }));
   const s2 = buildSchema(new Database(src, { readonly: true }));
   check('generated DDL is identical across runs', JSON.stringify(s1.ddl) === JSON.stringify(s2.ddl));
-  check('deferred items are reported, not silently dropped', s1.deferred.length > 0);
+  check('every CHECK constraint is carried over (none left unparsed)', s1.deferred.length === 0, JSON.stringify(s1.deferred));
+  check('all foreign keys are generated (71 in the fixture)', s1.fkDdl.length === 71, String(s1.fkDdl.length));
+
+  // 7. Foreign keys and CHECK constraints are enforced in PostgreSQL
+  await withDb('constraints', async (client) => {
+    await migrate({ sqlitePath: src, client });
+    let fkErr = null;
+    try { await client.query(`INSERT INTO staff_invitations (cafe_id, email) SELECT 'townside', 'x@x.invalid' WHERE FALSE`); } catch (e) { fkErr = e; }
+    const fkCount = await client.query(`SELECT COUNT(*)::int c FROM information_schema.table_constraints WHERE constraint_type='FOREIGN KEY'`);
+    check('foreign keys exist in PostgreSQL', fkCount.rows[0].c === 71, String(fkCount.rows[0].c));
+    let chkErr = null;
+    try { await client.query(`UPDATE reward_wallets SET available_points = -1 WHERE id = (SELECT MIN(id) FROM reward_wallets)`); } catch (e) { chkErr = e; }
+    check('a CHECK constraint rejects a negative wallet balance', !!chkErr && /check/i.test(chkErr.message), chkErr ? chkErr.message : 'accepted');
+    let orphanErr = null;
+    try { await client.query(`INSERT INTO orders (cafe_id, order_number, table_id) VALUES ('townside', 'T-1', 999999999)`); } catch (e) { orphanErr = e; }
+    check('an order pointing at a missing table is rejected', !!orphanErr && /foreign key/i.test(orphanErr.message), orphanErr ? orphanErr.message : 'accepted');
+  });
+
+  // 8. Orphan rows block the copy before anything is written
+  const orphanSrc = path.join(tmp, 'orphan.db');
+  fs.copyFileSync(fixture, orphanSrc);
+  const od = new Database(orphanSrc);
+  od.pragma('foreign_keys = OFF');
+  od.prepare("INSERT INTO orders (cafe_id, order_number, table_id) VALUES ('townside', 'ORPHAN-1', 999999999)").run();
+  od.close();
+  await withDb('orphan', async (client) => {
+    let err = null;
+    try { await migrate({ sqlitePath: orphanSrc, client }); } catch (e) { err = e; }
+    check('an orphan order blocks the copy', !!err && /orphan rows found/.test(err.message), err ? err.message.slice(0, 120) : 'no error');
+    check('the orphan report names the table and count', !!err && (err.orphans || []).some(o => o.child === 'orders' && o.count === 1));
+    const left = await client.query("SELECT COUNT(*)::int c FROM information_schema.tables WHERE table_schema='public'");
+    check('nothing is written when orphans exist', left.rows[0].c === 0);
+  });
 
   fs.rmSync(tmp, { recursive: true, force: true });
   console.log(`\nPhase 7a PostgreSQL suite: ${passed} passed, ${failed} failed`);

@@ -5,8 +5,9 @@
  *
  * - Reads the SOURCE SQLite file read-only (never writes to it).
  * - Generates PostgreSQL DDL from the live SQLite schema: every table, column, primary key,
- *   UNIQUE constraint and plain index. Foreign keys and CHECK constraints are NOT created in 7a
- *   (existing SQLite data may contain orphans); they are listed in `deferred` for 7b.
+ *   UNIQUE constraint, CHECK constraint, plain index and foreign key.
+ * - Foreign keys are added AFTER the rows are copied. Before copying, `findOrphans` lists every
+ *   child row whose parent is missing; if any exist the migration refuses to start (7b).
  * - Copies rows with parameterised batches. Refuses to coerce: a value whose SQLite storage
  *   class does not match the column's affinity aborts the migration instead of being changed.
  * - Verifies every table: row count AND an order-independent SHA-256 over all rows, computed the
@@ -40,6 +41,7 @@ function pgDefault(dflt, type) {
   if (dflt === null || dflt === undefined) return null;
   const d = String(dflt).trim();
   if (/^CURRENT_TIMESTAMP$/i.test(d)) return "to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS')";
+  if (/^CURRENT_DATE$/i.test(d)) return "to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD')";
   if (/^NULL$/i.test(d)) return null;
   if (/^-?\d+(\.\d+)?$/.test(d)) return d;
   if (/^'.*'$/s.test(d)) return d;
@@ -47,18 +49,70 @@ function pgDefault(dflt, type) {
   throw new Error(`Unsupported SQLite default for ${type}: ${d}`);
 }
 
+/** Bodies of every CHECK (...) in a CREATE TABLE statement, balanced parentheses. */
+function checkExpressions(sql) {
+  const out = [];
+  const re = /CHECK\s*\(/gi;
+  let m;
+  while ((m = re.exec(sql))) {
+    let depth = 0, j = m.index + m[0].length - 1;
+    for (; j < sql.length; j++) {
+      if (sql[j] === '(') depth++;
+      else if (sql[j] === ')') { depth--; if (depth === 0) break; }
+    }
+    out.push(sql.slice(m.index + m[0].length, j).trim());
+  }
+  return out;
+}
+
+const FK_ACTIONS = new Set(['NO ACTION', 'RESTRICT', 'CASCADE', 'SET NULL', 'SET DEFAULT']);
+function normaliseAction(a) {
+  const v = String(a || 'NO ACTION').toUpperCase();
+  if (!FK_ACTIONS.has(v)) throw new Error(`Unknown foreign key action: ${a}`);
+  return v;
+}
+
+/**
+ * Child rows whose foreign key points at nothing. Same rule as SQLite's own check: NULL is allowed.
+ * Returns [{ child, column, parent, count }]; an empty list means the copy may run.
+ */
+function findOrphans(sqlite) {
+  const out = [];
+  const tables = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").all().map(r => r.name);
+  for (const t of tables) {
+    const groups = new Map();
+    for (const f of sqlite.prepare(`PRAGMA foreign_key_list(${quoteIdent(t)})`).all()) {
+      if (!groups.has(f.id)) groups.set(f.id, { parent: f.table, cols: [], refs: [] });
+      groups.get(f.id).cols.push(f.from);
+      groups.get(f.id).refs.push(f.to);
+    }
+    for (const g of groups.values()) {
+      const parentCols = g.refs.every(r => r) ? g.refs
+        : sqlite.prepare(`PRAGMA table_info(${quoteIdent(g.parent)})`).all().filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk).map(c => c.name);
+      if (!parentCols.length || parentCols.length !== g.cols.length) continue;
+      const notNull = g.cols.map(c => `x.${quoteIdent(c)} IS NOT NULL`).join(' AND ');
+      const join = g.cols.map((c, i) => `p.${quoteIdent(parentCols[i])} = x.${quoteIdent(c)}`).join(' AND ');
+      const row = sqlite.prepare(
+        `SELECT COUNT(*) AS c FROM ${quoteIdent(t)} x WHERE ${notNull} AND NOT EXISTS (SELECT 1 FROM ${quoteIdent(g.parent)} p WHERE ${join})`
+      ).get();
+      if (row.c > 0) out.push({ child: t, columns: g.cols, parent: g.parent, count: row.c });
+    }
+  }
+  return out;
+}
+
 /** Build the PostgreSQL DDL for every user table of an open SQLite database. */
 function buildSchema(sqlite) {
   const tables = sqlite.prepare("SELECT name, sql FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all();
   const ddl = [];
+  const fkDdl = [];
   const deferred = [];
   const info = {};
 
   for (const { name, sql } of tables) {
     const cols = sqlite.prepare(`PRAGMA table_info(${quoteIdent(name)})`).all();
     const fks = sqlite.prepare(`PRAGMA foreign_key_list(${quoteIdent(name)})`).all();
-    if (fks.length) deferred.push(`${name}: ${fks.length} foreign key(s)`);
-    if (/CHECK\s*\(/i.test(sql)) deferred.push(`${name}: CHECK constraint(s)`);
+    if (/CHECK\s*\(/i.test(sql) && checkExpressions(sql).length === 0) deferred.push(`${name}: CHECK not parsed`);
 
     const pkCols = cols.filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk);
     const singleIntPk = pkCols.length === 1 && INTEGER_TYPES.test(pkCols[0].type || '');
@@ -88,8 +142,27 @@ function buildSchema(sqlite) {
       lines.push(`UNIQUE (${ucols.map(c => quoteIdent(c.name)).join(', ')})`);
     }
 
+    for (const expr of checkExpressions(sql)) lines.push(`CHECK (${expr})`);
     ddl.push(`CREATE TABLE ${quoteIdent(name)} (\n  ${lines.join(',\n  ')}\n);`);
-    info[name] = { columns: cols.map(c => ({ name: c.name, type: pgType(c.type), sqlite: String(c.type || '').toUpperCase() })) };
+
+    // Foreign keys: grouped by SQLite's constraint id, added after the copy.
+    const groups = new Map();
+    for (const f of fks) {
+      if (!groups.has(f.id)) groups.set(f.id, { table: f.table, on_delete: f.on_delete, on_update: f.on_update, cols: [], refs: [] });
+      const g = groups.get(f.id);
+      g.cols.push(f.from);
+      g.refs.push(f.to);
+    }
+    for (const [id, g] of groups) {
+      let refs = g.refs;
+      if (refs.some(r => r === null || r === undefined)) {
+        // REFERENCES parent with no column list means the parent's primary key
+        refs = sqlite.prepare(`PRAGMA table_info(${quoteIdent(g.table)})`).all().filter(c => c.pk > 0).sort((a, b) => a.pk - b.pk).map(c => c.name);
+      }
+      const cname = `fk_${name}_${id}`;
+      fkDdl.push(`ALTER TABLE ${quoteIdent(name)} ADD CONSTRAINT ${quoteIdent(cname)} FOREIGN KEY (${g.cols.map(quoteIdent).join(', ')}) REFERENCES ${quoteIdent(g.table)} (${refs.map(quoteIdent).join(', ')}) ON DELETE ${normaliseAction(g.on_delete)} ON UPDATE ${normaliseAction(g.on_update)};`);
+    }
+    info[name] = { columns: cols.map(c => ({ name: c.name, type: pgType(c.type), sqlite: String(c.type || '').toUpperCase(), serial: !!(autoinc && c.pk) })) };
   }
 
   // Plain (non-unique, non-PK) indexes, straight from SQLite: their syntax is compatible.
@@ -98,7 +171,7 @@ function buildSchema(sqlite) {
     const sqlText = ix.sql.replace(/^CREATE\s+(UNIQUE\s+)?INDEX\s+(IF\s+NOT\s+EXISTS\s+)?/i, (m, u) => `CREATE ${u || ''}INDEX IF NOT EXISTS `);
     ddl.push(`${sqlText};`);
   }
-  return { ddl, deferred, tables: info };
+  return { ddl, fkDdl, deferred, tables: info };
 }
 
 function normaliseValue(v, col) {
@@ -137,7 +210,14 @@ async function migrate({ sqlitePath, client, batchSize = 500, log = () => { } })
     const integrity = sqlite.pragma('integrity_check', { simple: true });
     if (integrity !== 'ok') throw new Error(`SQLite integrity_check failed: ${integrity}`);
 
-    const { ddl, deferred, tables } = buildSchema(sqlite);
+    const orphans = findOrphans(sqlite);
+    if (orphans.length) {
+      const err = new Error(`orphan rows found; fix or confirm them before migrating: ${JSON.stringify(orphans)}`);
+      err.orphans = orphans;
+      throw err;
+    }
+
+    const { ddl, fkDdl, deferred, tables } = buildSchema(sqlite);
     report.deferred = deferred;
 
     await client.query('BEGIN');
@@ -169,6 +249,17 @@ async function migrate({ sqlitePath, client, batchSize = 500, log = () => { } })
         report.tables[name] = { rows: srcRows.length, digest: digest(hashes) };
         log(`[sqlite->pg] ${name}: ${srcRows.length} rows`);
       }
+      // Identity sequences must continue after the copied ids, or the next insert reuses id 1.
+      for (const [name, meta] of Object.entries(tables)) {
+        for (const c of meta.columns) {
+          if (!c.serial) continue;
+          await client.query(`SELECT setval(pg_get_serial_sequence($1, $2), COALESCE((SELECT MAX(${quoteIdent(c.name)}) FROM ${quoteIdent(name)}), 0) + 1, false)`,
+            [quoteIdent(name), c.name]);
+        }
+      }
+      // Foreign keys after the copy, so load order does not matter. A violation here rolls back everything.
+      for (const stmt of fkDdl) await client.query(stmt);
+      report.foreignKeys = fkDdl.length;
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK');
@@ -208,4 +299,4 @@ async function verify({ sqlitePath, client, report }) {
   return { ok: mismatches.length === 0, mismatches };
 }
 
-module.exports = { buildSchema, migrate, verify, pgType, pgDefault };
+module.exports = { buildSchema, findOrphans, checkExpressions, migrate, verify, pgType, pgDefault };
