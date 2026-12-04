@@ -88,7 +88,7 @@ async function main() {
   child.stdout.on('data', d => { logs += d; });
   child.stderr.on('data', d => { logs += d; });
 
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   try {
     for (let i = 0; i < 80; i++) {
       try { if ((await api('GET', '/api/public/cafe-info')).status === 200) break; } catch (_) { }

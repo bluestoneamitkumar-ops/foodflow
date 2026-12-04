@@ -62,7 +62,7 @@ async function main() {
     env: { ...process.env, PORT: String(PORT), CAFE_DB_NAME: TMP_DB, CAFE_DB_JOURNAL: 'MEMORY', WHATSAPP_DISABLE_AUTO_INIT: '1', TRUST_PROXY: '0' }
   });
   let logs = ''; child.stdout.on('data', d => logs += d); child.stderr.on('data', d => logs += d);
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   try {
     for (let i = 0; i < 80; i++) { if ((await req('GET', '/api/public/cafe-info')).status === 200) break; await new Promise(r => setTimeout(r, 250)); }
     const lt = await req('POST', '/api/auth/verify-master-passcode', { body: { phone: '7696639192', passcode: TOWN_PIN } });

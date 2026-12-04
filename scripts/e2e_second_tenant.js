@@ -64,7 +64,7 @@ async function main() {
   let logs = '';
   child.stdout.on('data', d => { logs += d; });
   child.stderr.on('data', d => { logs += d; });
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   const pageErrors = [];
   try {
     for (let i = 0; i < 80; i++) { try { if ((await api('GET', '/api/public/cafe-info')).status === 200) break; } catch (_) { } await new Promise(r => setTimeout(r, 250)); }

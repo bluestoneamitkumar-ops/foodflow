@@ -23,7 +23,7 @@ const get = (p) => new Promise((resolve, reject) => { http.get(BASE + p, (res) =
     cwd: ROOT, stdio: 'ignore',
     env: { ...process.env, PORT: String(PORT), CAFE_DB_NAME: TMP_DB, CAFE_DB_JOURNAL: 'MEMORY', WHATSAPP_DISABLE_AUTO_INIT: '1', TRUST_PROXY: '0' }
   });
-  const browser = await chromium.launch();
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
   try {
     for (let i = 0; i < 80; i++) { try { if (await get('/api/public/cafe-info') === 200) break; } catch (_) { } await new Promise(r => setTimeout(r, 250)); }
     for (const vp of [{ n: 'm', width: 390, height: 844 }, { n: 'd', width: 1280, height: 860 }]) {
