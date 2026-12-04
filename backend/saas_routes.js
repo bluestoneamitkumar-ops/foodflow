@@ -368,13 +368,13 @@ function setupSaasRoutes(app, deps) {
       const tx = db.transaction(() => {
         db.prepare(`
           INSERT INTO cafes
-          (id, slug, name, tagline, food_type, currency, phone, email, address, city, manager_passcode, manager_passcode_hash, status,
+          (id, slug, name, tagline, food_type, logo, currency, phone, email, address, city, manager_passcode, manager_passcode_hash, status,
            country_code, currency_code, timezone, locale, tax_system, tax_label, default_tax_rate, onboarding_json)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[HASHED]', ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)
+          VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, '[HASHED]', ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?)
         `).run(
           cafeId, cafeId, restaurantName,
-          String(b.tagline || 'Crafted Dining Experience'),
-          String(b.food_type || 'Multi-Cuisine'),
+          String(b.tagline || '').trim(),
+          String(b.food_type || '').trim(),
           currencySymbol, phone, email, String(b.address || ''), city, hashedPin,
           countryCode, currencyCode, timezone, String(b.locale || 'en-US'), taxSystem, taxSystem, taxRate, JSON.stringify(onboardingState)
         );

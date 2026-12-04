@@ -661,7 +661,8 @@ function sanitizeCafePublic(c) {
     name: c.name,
     tagline: c.tagline || '',
     food_type: c.food_type || '',
-    logo: c.logo || '/logo.png',
+    logo: require('./tenantDefaults').resolveLogo(c.id, c.logo),
+    logo_fallback: require('./tenantDefaults').initialsLogoDataUri(c.name, c.theme_color),
     currency: c.currency || '₹',
     address: c.address || '',
     city: c.city || '',
@@ -680,6 +681,8 @@ function sanitizeCafeAdmin(c) {
   delete out.manager_passcode;
   delete out.manager_passcode_hash;
   out.passcode_configured = !!(c.manager_passcode_hash || (c.manager_passcode && c.manager_passcode !== '[HASHED]'));
+  out.logo = require('./tenantDefaults').resolveLogo(c.id, c.logo);
+  out.logo_fallback = require('./tenantDefaults').initialsLogoDataUri(c.name, c.theme_color);
   return out;
 }
 

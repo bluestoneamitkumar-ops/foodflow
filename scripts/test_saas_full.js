@@ -15,6 +15,7 @@
  */
 
 const assert = require('assert');
+const { testDbSource } = require('./lib/testDb');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -88,7 +89,7 @@ async function waitForServer(timeoutMs = 15000) {
 }
 
 async function main() {
-  const srcDb = new Database(path.join(ROOT, 'backend', 'cafe.db'), { readonly: true });
+  const srcDb = new Database(testDbSource(), { readonly: true });
   await srcDb.backup(TMP_DB);
   srcDb.close();
 

@@ -99,10 +99,14 @@ window.applyPublicCafeBranding = function(info) {
       a.setAttribute('href', `https://wa.me/91${phone}?text=${txt}`);
     });
   }
-  const logoImg = info.logo || info.theme_config?.logo?.image || info.theme_config?.logo;
-  if (logoImg && !String(logoImg).startsWith('{{')) {
-    const el = document.getElementById('hero-logo-img');
-    if (el) el.src = logoImg;
+  let logoImg = info.cafe_logo || info.logo || info.theme_config?.logo?.image || info.theme_config?.logo;
+  if (typeof logoImg !== 'string' || logoImg.startsWith('{{')) logoImg = '';
+  // Another business without its own logo gets its initials badge, never the built-in Townside logo.
+  if (!logoImg && slug !== 'townside') logoImg = info.cafe_logo_fallback || info.logo_fallback || '';
+  if (logoImg) {
+    const targets = new Set([document.getElementById('hero-logo-img'), ...document.querySelectorAll('.nav-brand-img')]);
+    if (slug !== 'townside') document.querySelectorAll('img[src$="logo.png"]').forEach(img => targets.add(img));
+    targets.forEach(el => { if (el) el.src = logoImg; });
   }
   if (slug !== 'townside') {
     const offersTitle = document.getElementById('offers-headline-title');

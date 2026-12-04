@@ -14,6 +14,7 @@ const path = require('path');
 const QRCode = require('qrcode');
 const fs = require('fs');
 const security = require('./security');
+const tenantDefaults = require('./tenantDefaults');
 const lockout = require('./lockout');
 let sharp = null;
 try {
@@ -237,6 +238,21 @@ try {
 // Display name of the business for the current request (used in AI prompts, templates, receipts)
 function tenantBrandName(cafeId) {
   try { return getCafeSettings(cafeId || getActiveCafeId('townside')).cafe_name || 'Our Cafe'; } catch (_) { return 'Our Cafe'; }
+}
+
+// Phase 4b: messages and AI prompts are built from each business's own settings and menu.
+const businessProfile = require('./businessProfile');
+function getBusinessProfile(cafeId, menuUrlOverride) {
+  const id = cafeId || getActiveCafeId('townside');
+  const s = getCafeSettings(id) || {};
+  return businessProfile.buildBusinessProfile(db, id, s, { menuUrl: menuUrlOverride || s.whatsapp_menu_url || getPublicMenuUrl(null, id) });
+}
+/** Fills {cafe} {menu} {address} {menu_highlights} {offers} {review_link}; leaves {name} for per-customer sending. */
+function renderBusinessText(cafeId, text) {
+  try { return businessProfile.renderPlaceholders(text, getBusinessProfile(cafeId), { keepName: true }); } catch (_) { return text; }
+}
+function currentBusinessIsPureVeg(cafeId) {
+  try { return getBusinessProfile(cafeId).pureVeg; } catch (_) { return false; }
 }
 
 // ── Audit Log Helper ──
@@ -759,7 +775,7 @@ app.post('/api/whatsapp-gateway/share-social', async (req, res) => {
       res.json({ success: true, queued: targets.length });
       (async () => {
         for (const t of targets) {
-          try { await waGateway.sendCafeTextMessage(cafeId, t.phone, msg.replace(/{name}/gi, t.name || 'Valued Guest')); } catch (_) { }
+          try { await waGateway.sendCafeTextMessage(cafeId, t.phone, renderBusinessText(cafeId, msg).replace(/{name}/gi, t.name || 'Valued Guest')); } catch (_) { }
           await new Promise(r => setTimeout(r, 2500));
         }
         db.prepare('UPDATE social_media_posts SET share_count = share_count + 1 WHERE id = ? AND cafe_id = ?').run(post_id, cafeId);
@@ -803,9 +819,10 @@ app.get('/api/public/cafe-info', (req, res) => {
     id: cafeId,
     slug: c?.slug || cafeId,
     cafe_name: s?.cafe_name || c?.name || 'Our Cafe',
-    cafe_tagline: s?.cafe_tagline || c?.tagline || 'Sip · Bite · Vibe',
-    cafe_food_type: s?.cafe_food_type || c?.food_type || '100% Pure Vegetarian',
-    cafe_logo: s?.cafe_logo || c?.logo || '/logo.png',
+    cafe_tagline: tenantDefaults.resolveTagline(cafeId, s?.cafe_tagline, c?.tagline),
+    cafe_food_type: tenantDefaults.resolveFoodType(cafeId, s?.cafe_food_type, c?.food_type),
+    cafe_logo: tenantDefaults.resolveLogo(cafeId, s?.cafe_logo, c?.logo),
+    cafe_logo_fallback: s?.cafe_logo_fallback || tenantDefaults.initialsLogoDataUri(s?.cafe_name || c?.name, c?.theme_color),
     cafe_address: s?.cafe_address || c?.address || '',
     currency_symbol: s?.currency_symbol || c?.currency || '₹'
   });
@@ -887,8 +904,8 @@ app.post('/api/cafes/:id/activate', security.requireAuth, (req, res) => {
 
     updateCafeSettings(cafe.id, {
       cafe_name: cafe.name,
-      cafe_tagline: cafe.tagline || 'Sip · Bite · Vibe',
-      cafe_food_type: cafe.food_type || '100% Pure Vegetarian',
+      cafe_tagline: tenantDefaults.resolveTagline(cafe.id, cafe.tagline),
+      cafe_food_type: tenantDefaults.resolveFoodType(cafe.id, cafe.food_type),
       cafe_phone: cafe.phone || '',
       cafe_email: cafe.email || '',
       cafe_address: cafe.address || ''
@@ -1754,9 +1771,10 @@ app.get('/api/public/theme', (req, res) => {
   res.json({
     cafe_id: cafeId,
     cafe_name: s?.cafe_name || 'Our Cafe',
-    cafe_tagline: s?.cafe_tagline || 'Sip · Bite · Vibe',
-    cafe_food_type: s?.cafe_food_type || '100% Pure Vegetarian',
-    cafe_logo: s?.cafe_logo || '/logo.png',
+    cafe_tagline: tenantDefaults.resolveTagline(cafeId, s?.cafe_tagline),
+    cafe_food_type: tenantDefaults.resolveFoodType(cafeId, s?.cafe_food_type),
+    cafe_logo: tenantDefaults.resolveLogo(cafeId, s?.cafe_logo),
+    cafe_logo_fallback: s?.cafe_logo_fallback || tenantDefaults.initialsLogoDataUri(s?.cafe_name, null),
     cafe_phone: s?.cafe_phone || '',
     cafe_address: s?.cafe_address || '',
     active_theme: s?.active_theme || 'classic',
@@ -2089,17 +2107,7 @@ try {
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
   `);
-  const testCount = db.prepare('SELECT count(*) as c FROM testimonials').get()?.c || 0;
-  if (testCount === 0) {
-    const seedReviews = [
-      { person_name: 'Rohit Sharma', title: 'Food Explorer', message: 'Best handcrafted thin-crust pizza and creamy hazelnut cold coffee on Dalhousie Road! The ambience is pure bliss with family and friends.', rating: 5 },
-      { person_name: 'Simran Kaur', title: 'Local Guide', message: 'The Kulhad Chai paired with their grilled cheese paneer sandwich is pure soul food. The 100% vegetarian guarantee gives total peace of mind!', rating: 5 },
-      { person_name: 'Amit Verma', title: 'Regular Visitor', message: 'Townside Super Combos are unbeatable value for money. Fresh gourmet burger buns, thick shakes, and impeccable hospitality every single visit.', rating: 5 },
-      { person_name: 'Pooja Mahajan', title: 'Pathankot Diner', message: 'Super clean, lovely soothing lighting and authentic gourmet taste. The spicy peri-peri fries and mocha frappe are must-try!', rating: 5 }
-    ];
-    const insStmt = db.prepare('INSERT INTO testimonials (type, person_name, title, message, rating, is_active) VALUES (?, ?, ?, ?, ?, 1)');
-    seedReviews.forEach(r => insStmt.run('review', r.person_name, r.title, r.message, r.rating));
-  }
+  // No seeded testimonials: reviews shown to guests must be real (CLAUDE.md rule 1).
 } catch (e) {
   console.warn('Testimonials table init note:', e.message);
 }
@@ -2275,7 +2283,7 @@ CRITICAL AESTHETIC RULES:
   "theme_name": "Luxury Title e.g. Royal Diwali Radiance",
   "badge_text": "✦ MODERN BADGE IN ALL CAPS ✦",
   "headline": "Luxury headline e.g. Golden Radiance & Festive Feasts",
-  "subheadline": "Appetizing description e.g. Handcrafted Pure Veg Specialties with Sparkling Celebration Combos",
+  "subheadline": "Appetizing description e.g. Handcrafted Specialties with Sparkling Celebration Combos",
   "particle_type": "golden_lanterns",
   "palette": {
     "bg_dark": "#090212",
@@ -2333,7 +2341,7 @@ Available Dishes with Real Raw Ingredient Costs:
 ${menuSample}
 
 Financial Constraints & Cafe Rules:
-1. Pure Vegetarian Only.
+1. ${businessProfile.dietRule(getBusinessProfile())}
 2. Overhead/LPG packaging cost is ${(overheadRate * 100).toFixed(0)}% of selling price.
 3. Total Cafe Cost = Raw Making Cost + Overhead.
 4. Selling price MUST be strictly greater than Total Cafe Cost (Positive Net Profit, zero-loss).
@@ -2514,7 +2522,7 @@ function runSmartCafeThemeEngine(prompt) {
       theme_name: 'Royal Navratri Utsav',
       badge_text: '✦ SHUBH NAVRATRI UTSAV ✦',
       headline: 'Divine Delights & Festive Feasting',
-      subheadline: 'Pure Vegetarian Special Combos, Fresh Fruit Coolers & Sacred Flavors',
+      subheadline: `${currentBusinessIsPureVeg() ? 'Pure Vegetarian ' : ''}Special Combos, Fresh Fruit Coolers & Sacred Flavors`,
       particle_type: 'golden_lanterns',
       palette: {
         bg_dark: '#080a21',
@@ -2527,7 +2535,7 @@ function runSmartCafeThemeEngine(prompt) {
         text_gold: '#fde68a',
         nav_bg: 'rgba(8, 10, 33, 0.94)'
       },
-      banner_text: 'Navratri Festive Specials — Fasting-Friendly Delights & Pure Veg Feasts Live!',
+      banner_text: `Navratri Festive Specials — Fasting-Friendly Delights & ${currentBusinessIsPureVeg() ? 'Pure Veg ' : ''}Feasts Live!`,
       rationale: 'Sapphire midnight blue with warm temple gold and celestial lanterns evokes festive divinity.'
     };
   } else {
@@ -2537,7 +2545,7 @@ function runSmartCafeThemeEngine(prompt) {
       theme_name: 'Royal Diwali Radiance',
       badge_text: '✦ ROYAL DIWALI CELEBRATION ✦',
       headline: 'Golden Radiance & Festive Feasts',
-      subheadline: 'Handcrafted Pure Veg Specialties with Sparkling Celebration Combos',
+      subheadline: `Handcrafted ${currentBusinessIsPureVeg() ? 'Pure Veg ' : ''}Specialties with Sparkling Celebration Combos`,
       particle_type: 'golden_lanterns',
       palette: {
         bg_dark: '#090212',
@@ -3128,7 +3136,7 @@ app.post('/api/whatsapp/bill-link', (req, res) => {
   const billSlipTok = security.makeTrackingToken(db, 'slip', billSlipIdent, cafeId);
   msg += `${req.protocol}://${req.get('host')}/slip/bill/${billSlipIdent}?t=${encodeURIComponent(billSlipTok)}\n`;
   msg += `────────────────────\n`;
-  msg += `✨ *Thank you for dining with Townside Cafe!* Visit again soon! 💖`;
+  msg += `✨ *Thank you for dining with ${settings.cafe_name || 'us'}!* Visit again soon! 💖`;
   if (custom_note || settings.receipt_footer) {
     msg += `\n${custom_note || settings.receipt_footer}\n`;
   }
@@ -5922,7 +5930,7 @@ Your task:
         name: titleWords ? `${tenantBrandName()} Special: ${titleWords}` : `${tenantBrandName()} Super Value Feast`,
         category: cat,
         festival_tag: lower.includes('diwali') ? 'diwali' : (lower.includes('holi') ? 'holi' : 'special'),
-        description: `Handcrafted gourmet combo featuring ${matched.map(m => m.name).join(' + ')}. 100% Pure Vegetarian deliciousness!`,
+        description: `Handcrafted gourmet combo featuring ${matched.map(m => m.name).join(' + ')}.${currentBusinessIsPureVeg() ? ' 100% Pure Vegetarian deliciousness!' : ''}`,
         banner_badge: `🔥 ${Math.round(((normalSum - op) / normalSum) * 100)}% OFF COMBO DEAL`,
         items: matched,
         offer_price: op
@@ -6056,6 +6064,9 @@ app.get('/api/ai/master-combos-prompt', (req, res) => {
       ORDER BY c.name, m.name
     `).all();
 
+    // Example items come from this business's own menu (never another business's dishes).
+    const exampleItems = dishes.slice(0, 3).map(d => d.name);
+    while (exampleItems.length < 2) exampleItems.push(`Dish ${exampleItems.length + 1} from the menu`);
     const dishesFormatted = dishes.map(d => `- ${d.name} [Category: ${d.category_name || 'Dish'}, Selling Price: ₹${d.price}, Recipe Cost: ₹${d.cost}]`).join('\n');
 
     const promptText = `Act as the Chief Culinary & Commercial Profitability Officer for ${tenantBrandName()}.
@@ -6071,29 +6082,27 @@ Categories to cover:
 1. BOGO 1+1 Free Deals (e.g. Buy Burger get Fries & Drink free, or Pizza + Shake)
 2. 3-in-1 Pizza Trio / Feast Packs
 3. Family / Group Feast Combo
-4. Evening Tea & Snack Combo (Kulhad Chai / Coffee + Sandwiches / Garlic Bread)
+4. Evening Snack & Beverage Combo
 5. Chiller / Shake Refreshment Duo
 6. Festival Specials (Diwali / New Year / Weekend Dhamaka)
 
 FINANCIAL & MARGIN ENGINEERING RULES:
 - Discount: Offer price should be 20% to 35% lower than normal MRP to make it irresistible.
 - Cafe Profitability: The Offer Price MUST maintain at least 48% to 65% gross profit margin over the total raw making cost!
-- Pure Vegetarian: Only vegetarian items.
+- ${businessProfile.dietRule(getBusinessProfile())}
 
 OUTPUT FORMAT INSTRUCTION:
 Return ONLY a valid JSON Array of objects (no markdown, no markdown backticks, no comments, no surrounding text).
 Use this exact JSON schema for each item:
 [
   {
-    "name": "BOGO Burger Dhamaka (1+1 Free Feast)",
+    "name": "Combo title",
     "category": "bogo",
     "festival_tag": "All Days",
-    "banner_badge": "🔥 BUY 1 GET 2 FREE",
-    "description": "Buy 1 Gourmet Burger and get Regular Salted Fries + Chilled Pepsi FREE!",
+    "banner_badge": "🔥 BUY 1 GET 1 FREE",
+    "description": "Short description using only dishes from the menu above",
     "items": [
-      { "name": "Veggie Burger", "qty": 1 },
-      { "name": "Salted Fries", "qty": 1 },
-      { "name": "Pepsi Glass", "qty": 1 }
+${exampleItems.map(n => `      { "name": ${JSON.stringify(n)}, "qty": 1 }`).join(',\n')}
     ],
     "offer_price": 179
   }
@@ -6411,10 +6420,11 @@ Rules:
           "height_desktop": "540px",
           "height_mobile": "420px",
           "headline": tenantBrandName(),
-          "tagline": "Sip · Bite · Vibe | 100% Pure Vegetarian",
-          "address_badge": "Bhanguri Mor, Dalhousie Road, Nalloh",
-          "call_phone": "7696639192",
-          "insta_handle": "@townsidecafe"
+          // The business's own details (these used to be Townside's for every business).
+          "tagline": [getCafeSettings(getActiveCafeId('townside')).cafe_tagline, getCafeSettings(getActiveCafeId('townside')).cafe_food_type].filter(Boolean).join(' | '),
+          "address_badge": getCafeSettings(getActiveCafeId('townside')).cafe_address || '',
+          "call_phone": String(getCafeSettings(getActiveCafeId('townside')).cafe_phone || '').replace(/\D/g, '').slice(-10),
+          "insta_handle": getCafeSettings(getActiveCafeId('townside')).instagram_handle || (getActiveCafeId('townside') === 'townside' ? '@townsidecafe' : '')
         },
         "logo": {
           "image": "{{LOGO}}",
@@ -9352,33 +9362,8 @@ try {
   `);
 
   // Seed default templates if empty
-  const tmplCount = db.prepare('SELECT count(*) as c FROM wa_templates').get()?.c || 0;
-  if (tmplCount === 0) {
-    const templates = [
-      { name: 'Weekend Feast Offer', category: 'offer', icon: '🍕', body: '🍕 *Weekend Special at Townside Cafe!* 🎉\n\nHi {name}! This weekend only:\n✨ Flat *20% OFF* on all Pizzas & Combos!\n🕐 Valid: Saturday & Sunday only\n🏷️ Code: *WKND20*\n\n👉 Order Now: https://townsidecafe.in/Menu/\n\nHurry, limited time! 🔥' },
-      { name: 'Chai & Maggi Combo', category: 'offer', icon: '☕', body: '☕ *Chai + Maggi Combo — Only ₹99!* 🍜\n\nNamaste {name}! 🙏\nEnjoy our legendary *Kulhad Chai* paired with steaming hot *Spicy Maggi* for just ₹99!\n\n📍 Townside Cafe, Bhanguri Mor, Dalhousie Road\n👉 Order: https://townsidecafe.in/Menu/\n\nSee you soon! ☕✨' },
-      { name: 'Festival Greeting', category: 'greeting', icon: '🎉', body: '🎉 *Festival Greetings from Townside Cafe!* 🪔\n\nDear {name},\nWishing you and your family a joyful and blessed celebration! 🙏✨\n\n🎁 *Festival Special:* 15% OFF on all orders today!\n🏷️ Code: *FESTIVE15*\n\nCome celebrate with us! 🌸\nTownside Cafe 💚' },
-      { name: 'Loyalty Points Update', category: 'loyalty', icon: '💎', body: '💎 *Your Loyalty Rewards Update!* 🎁\n\nHi {name}! Your account has been updated.\n⭐ Check your loyalty balance at the counter!\n\nRemember: Every ₹100 = 1 Loyalty Point\nRedeem anytime for instant discounts!\n\nThank you for choosing Townside Cafe! 💚' },
-      { name: 'Google Review Request', category: 'feedback', icon: '⭐', body: '⭐ *How was your experience, {name}?*\n\nThank you for dining at Townside Cafe! 🍕☕\nYour feedback helps us serve you better.\n\n🌟 Please take 1 minute to review us:\nhttps://g.page/r/townsidecafe/review\n\nOr reply: ⭐ 1-5 stars!\nWe appreciate every word! 💖' },
-      { name: 'New Menu Launch', category: 'menu', icon: '📋', body: '📋 *Exciting New Menu at Townside Cafe!* 🚀\n\nHi {name}! We just launched our brand new digital menu with fresh items, seasonal specials & combo deals!\n\n🍔 New Gourmet Burgers\n🍕 Artisanal Thin-Crust Pizzas\n🧃 Fresh Smoothie Bar\n\n👉 Explore Now: https://townsidecafe.in/Menu/\n\nFirst order gets surprise discount! 🎁' }
-    ];
-    const insT = db.prepare('INSERT INTO wa_templates (name, category, icon, body) VALUES (?, ?, ?, ?)');
-    templates.forEach(t => insT.run(t.name, t.category, t.icon, t.body));
-  }
-
-  // Seed default auto-replies if empty
-  const arCount = db.prepare('SELECT count(*) as c FROM wa_auto_replies').get()?.c || 0;
-  if (arCount === 0) {
-    const replies = [
-      { keyword: 'hi', response: '👋 Namaste! Welcome to *Townside Cafe* 🍕☕\n\nReply with:\n📋 *MENU* — View our digital menu\n🎁 *OFFERS* — Today\'s special deals\n💎 *LOYALTY* — Check your reward points\n⭐ *FEEDBACK* — Share your experience\n\nOr just visit us at Bhanguri Mor, Dalhousie Road! 🌸', match_type: 'starts_with' },
-      { keyword: 'menu', response: '📋 *Townside Cafe — Digital Menu* ☕\n\nExplore our 100% Pure Vegetarian menu with live photos:\n🍕 Artisanal Pizzas\n🍔 Gourmet Burgers\n🌯 Wraps & Sandwiches\n☕ Handcrafted Coffee & Shakes\n\n👉 *View Full Menu:* https://townsidecafe.in/Menu/\n\nOrder online or walk in anytime! 🌸', match_type: 'contains' },
-      { keyword: 'offers', response: '🎉 *Today\'s Special Offers at Townside Cafe!*\n\n🍕 20% OFF on all Pizzas (Code: PIZZA20)\n☕ Chai + Maggi Combo @ ₹99\n🎂 Birthday? Get 15% OFF (Code: BDAY15)\n💎 Loyalty members get extra 5% OFF!\n\n👉 Order Now: https://townsidecafe.in/Menu/ 🔥', match_type: 'contains' },
-      { keyword: 'loyalty', response: '💎 *Your Loyalty Points Balance*\n\nThank you for being a valued Townside Cafe member! 🙏\n\nTo check your exact balance, visit the cafe and show your registered mobile number at the counter.\n\n💡 Every ₹100 spent = 1 Loyalty Point\n💰 Redeem anytime for instant discounts!\n\nKeep ordering, keep earning! ✨', match_type: 'contains' },
-      { keyword: 'feedback', response: '⭐ *Your Opinion Matters to Us!*\n\nThank you for dining at Townside Cafe! 💚\n\nPlease share your experience:\n🌟 Google Review: https://g.page/r/townsidecafe/review\n\nOr reply with a rating (1-5 stars) + your comments!\n\nEvery review helps us serve you better! 💖', match_type: 'contains' }
-    ];
-    const insR = db.prepare('INSERT INTO wa_auto_replies (keyword, response, match_type, is_active) VALUES (?, ?, ?, 1)');
-    replies.forEach(r => insR.run(r.keyword, r.response, r.match_type));
-  }
+  // Starter templates and auto-replies are created per business when it is provisioned
+  // (database.provisionNewCafeData), from that business's own menu and settings.
 } catch (waTableErr) {
   console.warn('[WA Advanced] Table init warning:', waTableErr.message);
 }
@@ -9519,7 +9504,7 @@ Return strict JSON only:
 
     const aiRes = await geminiService.generateJSON({
       prompt,
-      systemInstruction: 'You are an expert AI Marketing Director for Townside Cafe. Analyze the scrap notes and choose the most effective category and tone.',
+      systemInstruction: `You are an expert AI Marketing Director for ${tenantBrandName(req.cafeId)}. Analyze the scrap notes and choose the most effective category and tone.`,
       module: 'whatsapp_gateway'
     });
 
@@ -9558,9 +9543,7 @@ ROUGH NOTES / SCRAP IDEA:
 "${rough_notes.trim()}"
 
 CAFE CONTEXT:
-- Name: ${cafeName} (100% Pure Vegetarian Gourmet Cafe & Bakery)
-- Location: Bhanguri Mor, Dalhousie Road
-- Digital Menu: ${menuUrl}
+${businessProfile.describeForAI(getBusinessProfile(cafeId, menuUrl))}
 - Requested Tone: ${isAutoTone ? 'Analyze the scrap notes and choose the most impactful tone (Exciting & Viral, Warm & Welcoming, Urgent, Festive, or Elegant)' : tone}
 - Preferred Category: ${isAutoCategory ? 'Analyze the scrap notes and choose the most suitable category (offer, menu, greeting, loyalty, feedback)' : category}
 
@@ -9598,7 +9581,9 @@ Return strict JSON with this exact structure:
       const chosenIcon = iconMap[cat] || '✨';
 
       const hasDiscount = raw.match(/(\d+)%\s*(off|discount)/i);
-      const promoCode = hasDiscount ? `SAVE${hasDiscount[1]}` : 'TOWNSIDE';
+      const promoCode = hasDiscount ? `SAVE${hasDiscount[1]}` : '';
+      const fbProfile = getBusinessProfile(cafeId, menuUrl);
+      const fbWhere = [fbProfile.address, fbProfile.city].filter(Boolean).join(', ');
 
       aiResult = {
         name: raw.length > 35 ? raw.slice(0, 32) + '...' : raw,
@@ -9607,10 +9592,10 @@ Return strict JSON with this exact structure:
         body: `${chosenIcon} *Special Announcement from ${cafeName}!* 🎉\n\n` +
           `Hi *{name}*! We have something delightful for you:\n\n` +
           `✨ *${raw}*\n\n` +
-          `🎁 Use Promo Code: *${promoCode}*\n` +
-          `📍 Location: Bhanguri Mor, Dalhousie Road\n` +
+          (promoCode ? `🎁 Use Promo Code: *${promoCode}*\n` : '') +
+          (fbWhere ? `📍 Location: ${fbWhere}\n` : '') +
           `👉 *Order Online / View Menu:* ${menuUrl}\n\n` +
-          `Freshly made, 100% Pure Vegetarian gourmet delights! 🌸☕\n` +
+          (fbProfile.pureVeg ? `Freshly made, 100% Pure Vegetarian! 🌸☕\n` : `Freshly made for you! 🌸☕\n`) +
           `We look forward to serving you!`
       };
     }
@@ -9782,7 +9767,7 @@ app.post('/api/whatsapp-gateway/broadcast-segment', async (req, res) => {
       for (let i = 0; i < targets.length; i++) {
         const t = targets[i];
         try {
-          const msg = message.replace(/{name}/gi, t.name || 'Valued Guest');
+          const msg = renderBusinessText(cafeId, message).replace(/{name}/gi, t.name || 'Valued Guest');
           await waGateway.sendCafeTextMessage(cafeId, t.phone, msg);
           logWAMessage('text', t.phone, t.name, msg, 'sent', `broadcast_${segment}`, cafeId);
           sent++;
@@ -10134,7 +10119,7 @@ app.post('/api/whatsapp-gateway/broadcast', async (req, res) => {
       for (let i = 0; i < targets.length; i++) {
         const target = targets[i];
         try {
-          const personalizedMsg = message.replace(/{name}/gi, target.name || 'Valued Guest');
+          const personalizedMsg = renderBusinessText(cafeId, message).replace(/{name}/gi, target.name || 'Valued Guest');
           await waGateway.sendCafeTextMessage(cafeId, target.phone, personalizedMsg);
           console.log(`[WA Broadcast:${cafeId}] (${i + 1}/${targets.length}) Sent to ${target.phone}`);
         } catch (e) {
@@ -10380,7 +10365,7 @@ app.get('/slip/bill/:orderIdentifier', (req, res) => {
   const tables = order.table_id ? db.prepare('SELECT * FROM tables WHERE id = ? AND cafe_id = ?').get(order.table_id, resolvedCafeId) : null;
   const cafeName = settings.cafe_name || 'Restaurant';
   const cafeTagline = settings.cafe_tagline || 'Freshly Prepared For You';
-  const cafeLogo = settings.cafe_logo || '/logo.png';
+  const cafeLogo = settings.cafe_logo || settings.cafe_logo_fallback || '';
   const currSym = settings.currency_symbol || '₹';
 
   const dateStr = new Date(order.created_at || Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -10945,12 +10930,16 @@ function generateThermalBillSVG(order, items, settings = {}) {
   const elements = [];
 
   elements.push(`<rect width="${W}" height="100%" fill="#ffffff" />`);
-  elements.push(svgVectorText((settings.cafe_name || 'TOWNSIDE CAFE').toUpperCase(), W / 2, Y, { size: 18, bold: true, align: 'middle', fill: '#000000', maxWidth: 340 }));
+  elements.push(svgVectorText((settings.cafe_name || 'Restaurant').toUpperCase(), W / 2, Y, { size: 18, bold: true, align: 'middle', fill: '#000000', maxWidth: 340 }));
   Y += 18;
-  elements.push(svgVectorText(settings.cafe_tagline || 'Sip · Bite · Vibe', W / 2, Y, { size: 11, bold: true, align: 'middle', fill: '#222222', maxWidth: 340 }));
-  Y += 16;
-  elements.push(svgVectorText(settings.cafe_address || 'Bhanguri Mor, Dalhousie Rd, Bhatwan', W / 2, Y, { size: 9.5, align: 'middle', fill: '#444444', maxWidth: 340 }));
-  Y += 15;
+  if (settings.cafe_tagline) {
+    elements.push(svgVectorText(settings.cafe_tagline, W / 2, Y, { size: 11, bold: true, align: 'middle', fill: '#222222', maxWidth: 340 }));
+    Y += 16;
+  }
+  if (settings.cafe_address) {
+    elements.push(svgVectorText(settings.cafe_address, W / 2, Y, { size: 9.5, align: 'middle', fill: '#444444', maxWidth: 340 }));
+    Y += 15;
+  }
   elements.push(svgVectorText(`${settings.cafe_phone ? 'Ph: +91 ' + settings.cafe_phone + ' · ' : ''}${settings.cafe_food_type || settings.food_type || ''}`, W / 2, Y, { size: 9.5, align: 'middle', fill: '#444444', maxWidth: 340 }));
   Y += 18;
 
@@ -11081,7 +11070,8 @@ function generateThermalBillSVG(order, items, settings = {}) {
   Y += 20;
   elements.push(svgVectorText('Thank you for dining with us!', W / 2, Y, { size: 11, bold: true, align: 'middle', fill: '#000000' }));
   Y += 15;
-  elements.push(svgVectorText(`${cafeName} · Pathankot`, W / 2, Y, { size: 9.5, align: 'middle', fill: '#666666', maxWidth: 340 }));
+  const cafeCity = String(settings.cafe_city || (db.prepare('SELECT city FROM cafes WHERE id = ?').get(settings.cafe_id || 'townside') || {}).city || '').trim();
+  elements.push(svgVectorText(cafeCity ? `${cafeName} · ${cafeCity}` : cafeName, W / 2, Y, { size: 9.5, align: 'middle', fill: '#666666', maxWidth: 340 }));
   Y += 25;
 
   return `
@@ -11411,7 +11401,8 @@ server.listen(PORT, () => {
               'timing', 'timings', 'time', 'open', 'close', 'opening', 'closing', 'kab khulega',
               'table', 'seat', 'booking', 'reserve', 'reservation', 'dine', 'dine in',
               'delivery', 'parcel', 'pack', 'takeaway', 'deliver',
-              'cafe', 'townside', 'location', 'address', 'kaha par hai',
+              'cafe', 'restaurant', 'location', 'address', 'kaha par hai',
+              ...String(cafeName).toLowerCase().split(/\s+/).filter(w => w.length >= 4 && !['cafe', 'restaurant', 'kitchen'].includes(w)),
               'loyalty', 'points', 'cashback', 'review', 'feedback', 'namaste'
             ];
             const hasCafeIntent = cafeKeywords.some(kw => lower.includes(kw));
@@ -11435,10 +11426,7 @@ server.listen(PORT, () => {
                 }
 
                 if (matched) {
-                  const reply = rawReply
-                    .replace(/{name}/gi, customerName)
-                    .replace(/{cafe}/gi, cafeName)
-                    .replace(/{menu}/gi, menuUrl);
+                  const reply = businessProfile.renderPlaceholders(rawReply, getBusinessProfile(cafeId, menuUrl), { customerName });
                   if (reply && reply.trim()) {
                     await waGateway.sendCafeTextMessage(cafeId, targetRecipient, reply.trim());
                     logWAMessage('text', cleanPhone || phone, customerName, reply.trim(), 'sent', 'auto_reply_rule', cafeId);

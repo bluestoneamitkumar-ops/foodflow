@@ -15,6 +15,7 @@
  */
 
 const assert = require('assert');
+const { testDbSource } = require('./lib/testDb');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -67,7 +68,7 @@ const listOf = (j, ...keys) => {
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
-  const src = new Database(path.join(ROOT, 'backend', 'cafe.db'), { readonly: true });
+  const src = new Database(testDbSource(), { readonly: true });
   const baseline = {
     menu: src.prepare("SELECT COUNT(*) n FROM menu_items WHERE cafe_id = 'townside' OR cafe_id IS NULL").get().n,
     inventory: src.prepare('SELECT COUNT(*) n FROM inventory_items').get().n,

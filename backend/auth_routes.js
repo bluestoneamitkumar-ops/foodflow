@@ -6,6 +6,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const security = require('./security');
+const tenantDefaults = require('./tenantDefaults');
 const lockout = require('./lockout');
 
 function setupAuthRoutes(app, db, waGateway, broadcast, auditLog) {
@@ -867,9 +868,9 @@ _Antigravity Multi - Cafe SaaS Platform_`;
         id,
         id,
         name.trim(),
-        tagline ? tagline.trim() : 'Taste the Authentic Vibe',
-        food_type ? food_type.trim() : '100% Pure Vegetarian',
-        logo ? logo.trim() : '/logo.png',
+        tagline ? tagline.trim() : '',
+        food_type ? food_type.trim() : '',
+        tenantDefaults.resolveLogo(id, logo),
         '₹',
         cleanPhone,
         email ? email.trim() : '',

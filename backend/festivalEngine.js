@@ -142,7 +142,7 @@ const CALENDAR_FESTIVALS = [
     badge: 'SHUBH NAVRATRI',
     tag: 'Navratri Feast',
     match: (m, d) => m === 9 || (m === 10 && d < 18),
-    greetingGen: (name) => `Shubh Navratri from ${name}! 100% Pure Vegetarian Feasts, Combos & Shakes!`,
+    greetingGen: (name, p = {}) => `Shubh Navratri from ${name}! ${p.pureVeg ? '100% Pure Vegetarian Feasts' : 'Festive Feasts'}, Combos & Shakes!`,
     preset: 'diwali',
     palette: { start: '#2e0827', mid: '#5c093a', end: '#160213', gold: '#fbbf24', angle: '135deg' },
     border: { width: '3px', glow: '24px', color: '#fbbf24' },
@@ -151,11 +151,11 @@ const CALENDAR_FESTIVALS = [
   },
   {
     id: 'classic_emerald',
-    name: 'Townside Signature Classic Emerald',
+    name: 'Signature Classic Emerald',
     badge: 'SIGNATURE DELIGHT',
     tag: '✦ Everyday Feast',
     match: () => true,
-    greetingGen: (name) => `✦ Welcome to ${name}! 100% Pure Vegetarian Delights & Great Vibes! ✦`,
+    greetingGen: (name, p = {}) => `✦ Welcome to ${name}! ${p.pureVeg ? '100% Pure Vegetarian Delights' : 'Fresh Food'} & Great Vibes! ✦`,
     preset: 'classic',
     palette: { start: '#071a10', mid: '#113a23', end: '#05130b', gold: '#f5c842', angle: '135deg' },
     border: { width: '2.5px', glow: '20px', color: '#f5c842' },
@@ -165,6 +165,7 @@ const CALENDAR_FESTIVALS = [
 ];
 
 const { getCafeSettings, updateCafeSettings, getActiveCafeId } = require('./database');
+const tenantDefaults = require('./tenantDefaults');
 
 class FestivalEngine {
   constructor(db, geminiService) {
@@ -175,9 +176,22 @@ class FestivalEngine {
   getCafeName() {
     try {
       const s = getCafeSettings(getActiveCafeId('townside'));
-      return (s?.cafe_name || 'Townside Cafe').trim();
+      return (s?.cafe_name || 'Our Cafe').trim();
     } catch (_) {
-      return 'Townside Cafe';
+      return 'Our Cafe';
+    }
+  }
+
+  /** Food type and city of the signed-in business, for greetings and AI prompts. */
+  getCafeProfile() {
+    try {
+      const s = getCafeSettings(getActiveCafeId('townside')) || {};
+      const foodType = String(s.cafe_food_type || '').trim();
+      let city = '';
+      try { city = (this.db.prepare('SELECT city FROM cafes WHERE id = ?').get(s.cafe_id) || {}).city || ''; } catch (_) {}
+      return { foodType, pureVeg: tenantDefaults.isPureVeg(foodType), city: String(city).trim() };
+    } catch (_) {
+      return { foodType: '', pureVeg: false, city: '' };
     }
   }
 
@@ -201,9 +215,9 @@ class FestivalEngine {
 
     const cloned = JSON.parse(JSON.stringify(matched));
     if (typeof matched.greetingGen === 'function') {
-      cloned.greeting = matched.greetingGen(cafeName);
+      cloned.greeting = matched.greetingGen(cafeName, this.getCafeProfile());
     } else {
-      cloned.greeting = `✦ Welcome to ${cafeName}! Pure Veg Delights & Great Vibes! ✦`;
+      cloned.greeting = `✦ Welcome to ${cafeName}! ✦`;
     }
     return cloned;
   }
@@ -215,6 +229,7 @@ class FestivalEngine {
     const fallback = this.getCalendarFestival(date);
     const dateStr = date.toISOString().split('T')[0];
     const cafeName = this.getCafeName();
+    const profile = this.getCafeProfile();
 
     // Check if Gemini is configured
     const s = getCafeSettings(getActiveCafeId('townside'));
@@ -229,7 +244,7 @@ class FestivalEngine {
 
     try {
       const prompt = `Today's date is ${dateStr}.
-You are an expert Indian cafe festival, celebration and cultural marketing intelligence engine for '${cafeName}' (Gourmet Pure Vegetarian Cafe in Punjab/India).
+You are an expert Indian cafe festival, celebration and cultural marketing intelligence engine for '${cafeName}' (${[profile.foodType || 'food business', profile.city || 'India'].join(' in ')}).
 Identify what active or upcoming festival, cultural occasion, national holiday, or seasonal event applies right now or in the next 3 days.
 
 CRITICAL REQUIREMENT:
@@ -399,7 +414,7 @@ Return ONLY a valid JSON object matching this schema:
         f.greeting = overrides.custom_greeting.trim();
       }
       // Guarantee zero 'Artisan' per user requirement
-      f.greeting = (f.greeting || '✦ Welcome to Townside Cafe! Celebrate with Fresh Pizzas, Sparkling Drinks & Festival Combos! ✦')
+      f.greeting = (f.greeting || `✦ Welcome to ${s.cafe_name || 'our cafe'}! ✦`)
         .replace(/artisan\s*pizzas?/gi, 'Fresh Pizzas')
         .replace(/artisan\s*/gi, '');
 

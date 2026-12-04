@@ -2,6 +2,7 @@
 // Screenshot helper for design review: node scripts/shoot_ui.js [section ...]
 // Runs the server on a temporary DB copy and saves screenshots to test-results/ui/
 const fs = require('fs');
+const { testDbSource } = require('./lib/testDb');
 const path = require('path');
 const os = require('os');
 const http = require('http');
@@ -23,7 +24,7 @@ const get = (p) => new Promise((resolve, reject) => { http.get(BASE + p, (res) =
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const src = new Database(path.join(ROOT, 'backend', 'cafe.db'), { readonly: true });
+  const src = new Database(testDbSource(), { readonly: true });
   await src.backup(TMP_DB); src.close();
   { const d = new Database(TMP_DB); d.prepare("UPDATE cafes SET manager_passcode = ? WHERE id = 'townside'").run(PIN); d.close(); }
   const child = spawn(process.execPath, [path.join(ROOT, 'backend', 'server.js')], {

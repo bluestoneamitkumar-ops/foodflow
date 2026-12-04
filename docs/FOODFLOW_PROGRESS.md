@@ -79,7 +79,16 @@ Read-only backups: `D:\Townside Cafe\FoodFlow_backups`. Rules for AI sessions: `
 - Tests: new `scripts/test_phase4a_ui.js` 8/8; all earlier suites rerun: auth 18/18, tenancy 8/8, security 13/13, SaaS 10/10, finance 11/11, Townside E2E 9/9, second business E2E 7/7, console 9/9, console E2E 6/6, themes 10/10, cross-tenant all APIs 0 findings, smoke crawl no 5xx.
 - Still Townside-specific on the server (next tenancy pass): new businesses default to `/logo.png`, tagline "Sip · Bite · Vibe" and "100% Pure Vegetarian" in `backend/server.js` / `database.js` / `auth_routes.js`; WhatsApp auto-reply texts and AI prompt describe Townside's menu; welcome page `/` is Townside's own site.
 
-## Next phase (proposed): Phase 4b — server-side tenant defaults + test fixture database
+## Phase 4b — Neutral defaults for new businesses + anonymised test database (branch `phase4b-tenant-defaults`, 2026-12-04)
+- **New businesses get neutral branding**: no logo (an initials badge is shown), empty tagline and food type, from one module (`backend/tenantDefaults.js`). Businesses created earlier that still carry Townside's `/logo.png` or "Sip · Bite · Vibe" stop showing them. Townside keeps its own values as its fallback; nothing is written to its row.
+- Receipts/bill SVG/slips: no Townside tagline, address or "Pathankot" for other businesses; the WhatsApp bill message thanks the business by its own name (it said "Townside Cafe" for everyone).
+- **WhatsApp**: new businesses get starter auto-replies and templates with placeholders (`{cafe}`, `{menu}`, `{menu_highlights}`, `{offers}`, `{address}`, `{review_link}`) filled from their own live menu, offers and settings when sent (`backend/businessProfile.js`); a line whose fact is missing is left out. Broadcasts fill the same placeholders. Townside's existing rules are untouched; the Townside-only seed on a fresh install was removed.
+- **AI prompts**: business context, diet rule (pure veg only when the business says so and its menu has no non-veg item), festival greetings and example combo items come from the business itself; no more "Bhanguri Mor", "Punjab" or `TOWNSIDE` promo code. The combo prompt no longer leaks Townside dish names (cross-tenant suite finding on a fresh-install database).
+- Invented data removed: seeded guest testimonials on fresh installs; "★ 4.8" on every dish and business in the customer app.
+- **Test database**: `scripts/anonymise_db.js` builds `test/fixtures/foodflow_fixture.db` from the PC's `backend/cafe.db` (read-only) and deletes the output if its leak check finds any real name, phone, email or UPI ID. Suites use `scripts/lib/testDb.js`: `FOODFLOW_TEST_DB`, else the fixture, else `backend/cafe.db`.
+- Tests: new `scripts/test_phase4b_defaults.js` 9/9. All suites compared with `main` on a stand-in database: same results, plus the cross-tenant fix. Full run on the anonymised database: pending the fixture.
+
+## Previously proposed: Phase 4b — server-side tenant defaults + test fixture database
 1. New businesses get neutral defaults (no Townside logo/tagline/food type); customer app and QR menu follow.
 2. WhatsApp auto-replies and AI prompts built from each business's own menu and settings.
 3. A small anonymised fixture database (no real customers) so the test suites run in cloud sessions without the live `cafe.db`.

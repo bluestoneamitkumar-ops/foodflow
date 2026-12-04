@@ -5,6 +5,7 @@
  * and the customer app actually rendering them (browser).   node scripts/test_themes.js
  */
 const assert = require('assert');
+const { testDbSource } = require('./lib/testDb');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -47,7 +48,7 @@ const todayIst = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0,
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
-  const src = new Database(path.join(ROOT, 'backend', 'cafe.db'), { readonly: true });
+  const src = new Database(testDbSource(), { readonly: true });
   await src.backup(TMP_DB); src.close();
   {
     const d = new Database(TMP_DB);
