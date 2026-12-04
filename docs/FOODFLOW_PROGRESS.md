@@ -1,7 +1,8 @@
 # FoodFlow — Development Progress
 
-Working copy: `D:\FoodFlow` (local git, no remote yet). Read-only backups: `D:\FoodFlow_backups`.
-Original project folder `D:\Townside Cafe` and its `_backups` are untouched.
+Working copy on the PC: `D:\Townside Cafe\FoodFlow` (moved there from `D:\FoodFlow`).
+GitHub (private): `bluestoneamitkumar-ops/foodflow` — each phase is a branch + pull request into `main`.
+Read-only backups: `D:\Townside Cafe\FoodFlow_backups`. Rules for AI sessions: `CLAUDE.md`.
 
 ## Branches
 
@@ -11,7 +12,8 @@ Original project folder `D:\Townside Cafe` and its `_backups` are untouched.
 | `review/ai-session-2026-12-03` | Snapshot of the unreviewed AI changes made on 2026-12-03, kept for comparison |
 | `phase1-security` | Phase 1 security (release built from here) |
 | `phase2-tenancy` | Phase 2 tenant-safe data |
-| `phase3-console` | Phase 3 Super Admin console + Owner dashboard |
+| `phase3-console` | Phase 3 Super Admin console + Owner dashboard, Phase 4a redesign + themes |
+| `phase4a-ui-polish` | Phase 4a finished: dark theme, receipts/print, welcome page, console on phone |
 
 ## Phase 0 — Baseline (done, 2026-12-03)
 - Extracted the master ZIP (SHA-256 `72384C05…2E7D`) to `D:\FoodFlow`; read-only copies of ZIP and DB in `D:\FoodFlow_backups`.
@@ -63,4 +65,22 @@ Original project folder `D:\Townside Cafe` and its `_backups` are untouched.
 - **Professional redesign, same features**: `admin/foodflow-ui.css|js` (sidebar with line icons, tidy top bar, cards/tables/forms/buttons/modals, POS, mobile) and `app/foodflow-app.css` (customer QR app). Light by default, dark still available. Each business's own theme colour becomes its brand colour in both the portal and the customer app (`--ff-brand`).
 - Bug found by the redesign work: role-hidden menu items must keep inline `display:none` (guarded by a browser test: business owner never sees the Master Portal item).
 - Bug fixed: Reports "Qty sold" showed `undefined` (API sends `qty`).
-- Not done yet: dark theme polish, receipt/print styling, welcome page, Super Admin console visual pass on phone.
+- Themes engine (calendar/festival auto themes, owner look settings, per-business isolation): suite 10/10.
+
+## Phase 4a — finished (branch `phase4a-ui-polish`, 2026-12-04)
+- **Receipts / print**: bills of other businesses no longer print Townside's greeting, `@townsidecafe`, "100% Pure Vegetarian Cafe" or the default Townside logo; footer = the business's own *Bill / receipt footer note*; GST label shows the real rate; thermal print fits 58/80 mm rolls in pure black.
+- **Settings form** no longer pre-fills Townside's name/address/email/footer for a business with empty fields (saving used to copy them).
+- Print title, shared/downloaded slip names, audit/directory CSV names and the UPI standee use the business's own name.
+- **Dark theme**: readable badges, dark form controls, profit/loss colours.
+- **Reports**: `-₹53,513.95` (was `₹-53,513.95`); honest labels — food cost is an estimate (35% of sales), salaries are monthly.
+- Settings tabs scroll instead of clipping; header buttons and the top-bar business switcher never clipped.
+- **Phone**: toasts above the bottom navigation; Super Admin console KPIs in two columns, one card per business, scrolling tabs.
+- **Welcome page**: removed invented guest reviews and the "4.9 Rated" claim, removed a customer's name from the WhatsApp mock; sections can no longer stay invisible.
+- Tests: new `scripts/test_phase4a_ui.js` 8/8; all earlier suites rerun: auth 18/18, tenancy 8/8, security 13/13, SaaS 10/10, finance 11/11, Townside E2E 9/9, second business E2E 7/7, console 9/9, console E2E 6/6, themes 10/10, cross-tenant all APIs 0 findings, smoke crawl no 5xx.
+- Still Townside-specific on the server (next tenancy pass): new businesses default to `/logo.png`, tagline "Sip · Bite · Vibe" and "100% Pure Vegetarian" in `backend/server.js` / `database.js` / `auth_routes.js`; WhatsApp auto-reply texts and AI prompt describe Townside's menu; welcome page `/` is Townside's own site.
+
+## Next phase (proposed): Phase 4b — server-side tenant defaults + test fixture database
+1. New businesses get neutral defaults (no Townside logo/tagline/food type); customer app and QR menu follow.
+2. WhatsApp auto-replies and AI prompts built from each business's own menu and settings.
+3. A small anonymised fixture database (no real customers) so the test suites run in cloud sessions without the live `cafe.db`.
+Then: Phase 5 subscriptions & billing (Razorpay/Stripe test mode, trial expiry jobs).
