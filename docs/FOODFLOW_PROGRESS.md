@@ -185,3 +185,18 @@ Owner approved 7a on 2026-12-04. SQLite stays the live engine; the running serve
   superseded and not used. Remove them after review.
 - The real `backend/cafe.db` is not touched. A dry run on the PC copy is a 7c step and needs the owner's approval.
 
+
+## Premium look and motion (branch `claude/project-thread-d5ep1f`, 2026-12-05)
+Looks only: no feature, API, database or id changes. Design preview the owner approved: a private canvas of Dashboard, POS, Tables, Kitchen and the phone view.
+- `admin/foodflow-pro.css` + `admin/foodflow-pro.js`, loaded after the Phase 4a layer: sidebar tabs in collapsible groups with "Jump to any tab" (Ctrl K), glass top bar with a shining New POS Bill action, softer cards that lift on hover, gradient primary buttons with press and ripple, page entrance animation per tab, scroll reveal for long tabs, ringing bell while alerts wait, pulsing late kitchen tickets.
+- Dashboard overview (`platform-console.js`): animated hero with sales today (counts up, settles on the exact figure) and last 7 days bars, setup progress ring, KPI tiles with icons, best sellers and low stock meters.
+- Brand colour still comes from each business; a second business never sees Townside. Reduced motion switches every animation off (older rules too) and shows everything at once.
+- Test: `npm run test:premium` (groups keep every allowed tab, quick find, exact sales figure, second business, reduced motion).
+
+### Premium look, part 3: customer menu
+- `app/foodflow-menu-pro.css|js`, loaded by `index.html`, `Menu/index.html` and `app/index.html` (looks only; menu, cart and orders unchanged).
+- Dish photos shimmer, then fade in once loaded; a photo already seen never fades again when the grid redraws.
+- Live food cues picked from the dish name: steam on hot drinks and bowls, bubbles on cold drinks and shakes, a warm glow on oven dishes.
+- Add to cart: the dish photo flies into the bag and the badge bumps. Category pill bob and underline, card entrance on category change, hover lift and light sweep, featured banner float, detail photo zoom.
+- Uses each business's own dish photos; no stock photos were added. Everything is off under reduced motion.
+- Tests: `scripts/test_premium_ui.js` (menu cues match dish names, cart count unchanged, no flicker, reduced motion still).
