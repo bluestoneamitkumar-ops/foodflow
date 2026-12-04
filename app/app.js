@@ -1818,7 +1818,7 @@ function renderOrders() {
     const trkHead = `<div class="trk-head"><span>Live Order Progress</span><span class="trk-eta">${idx >= steps.length ? '✅ Completed' : `⏱ ETA ~${etaMin} min`}</span></div>`;
     return `<div class="ocard">
       <div style="display:flex;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--border);">
-        <div><strong>#${o.id}</strong> · <span style="font-size:11px;color:var(--gold);font-weight:700;">${o.cafeName||'Townside Cafe'}</span>
+        <div><strong>#${o.id}</strong> · <span style="font-size:11px;color:var(--gold);font-weight:700;">${escHtml(o.cafeName||S.activeCafe?.name||'Cafe')}</span>
           <div style="font-size:11px;color:var(--text2);">${new Date(o.date).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})} · ${o.mode}</div>
         </div>
         <span class="sbadge s-${st==='voided'?'cancelled':idx>=steps.length?'delivered':ks}">${statusLbl}</span>

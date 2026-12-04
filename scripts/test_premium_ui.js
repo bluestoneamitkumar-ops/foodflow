@@ -244,13 +244,84 @@ async function main() {
       await ctx.close();
     });
 
+    await test('QR menu new look: home regrouped, every part kept once, tabs pick categories, cart pill works', async () => {
+      const { ctx, page } = await openMenu({ viewport: { width: 390, height: 844 } });
+      const r = await page.evaluate(() => {
+        const ids = ['sinp', 'cats', 'subcat-bar', 'menu-cont', 'menu-title', 'offer-strip', 'hero-card', 'reviews-strip', 'gallery-strip', 'nearby-sec', 'float-cart', 'bag-dot'];
+        const once = ids.filter(id => document.querySelectorAll('#' + id).length !== 1);
+        const top = document.querySelector('#pg-home > .ffq-top'), sheet = document.querySelector('#pg-home > .ffq-sheet');
+        return {
+          ffq: document.body.classList.contains('ffq'), once,
+          topHas: !!(top && top.contains(document.getElementById('cats')) && top.contains(document.getElementById('sinp'))),
+          sheetHas: !!(sheet && sheet.contains(document.getElementById('menu-cont')) && sheet.contains(document.getElementById('offer-strip'))),
+          strays: [...document.getElementById('pg-home').children].filter(c => !c.matches('.ffq-top,.ffq-sheet')).length,
+          tabs: document.querySelectorAll('.ffq-tab').length, tiles: document.querySelectorAll('#cats .cat-item').length,
+          hero: document.querySelector('.ffq-hero h1').textContent
+        };
+      });
+      assert(r.ffq, 'new look not applied');
+      assert.deepStrictEqual(r.once, [], 'missing or duplicated parts: ' + r.once.join(','));
+      assert(r.topHas && r.sheetHas, 'home not regrouped');
+      assert.strictEqual(r.strays, 0, 'parts left outside the two groups');
+      assert(r.tabs > 1 && r.tabs === r.tiles, `tabs ${r.tabs} vs tiles ${r.tiles}`);
+      assert(!/Townside|Pathankot/i.test(r.hero), 'headline names a business');
+      // a tab picks the real category and lists only its dishes
+      const slug = await page.evaluate(() => [...document.querySelectorAll('.ffq-tab')].find(t => t.dataset.s && t.dataset.s !== 'all').dataset.s);
+      await page.click(`.ffq-tab[data-s="${slug}"]`);
+      await page.waitForTimeout(900);
+      const t = await page.evaluate((slug) => ({
+        tile: document.querySelector('#cats .cat-item.on')?.dataset.s, tab: document.querySelector('.ffq-tab.on')?.dataset.s,
+        shown: document.querySelectorAll('#menu-cont .dc').length, expected: S.items.filter(i => i.available !== 0 && i.category_slug === slug).length,
+        menuTop: document.getElementById('menu-title').getBoundingClientRect().top
+      }), slug);
+      assert.strictEqual(t.tile, slug, 'tab did not pick the category');
+      assert.strictEqual(t.tab, slug, 'tab not marked');
+      assert.strictEqual(t.shown, t.expected, 'wrong dishes listed');
+      assert(t.menuTop < 300, 'did not scroll to the dishes: ' + t.menuTop);
+      await page.locator('#menu-cont .dc-add-btn').first().click();
+      await page.waitForTimeout(900);
+      const c = await page.evaluate(() => ({ show: document.getElementById('float-cart').classList.contains('show'), cnt: document.getElementById('fc-cnt').textContent, bag: document.getElementById('bag-dot').textContent }));
+      assert(c.show && c.cnt === '1x' && c.bag === '1', 'cart pill wrong: ' + JSON.stringify(c));
+      // order tracking: the ETA becomes a big number, the text stays the same
+      const eta = await page.evaluate(async () => {
+        const box = document.createElement('div'); box.innerHTML = '<div class="trk-head"><span>Live Order Progress</span><span class="trk-eta">⏱ ETA ~14 min</span></div>';
+        document.getElementById('pg-orders').appendChild(box);
+        await new Promise(r => setTimeout(r, 120));
+        const big = box.querySelector('.ffq-eta'); const out = { big: big && big.firstChild.textContent, text: box.querySelector('.trk-eta').textContent };
+        box.remove(); return out;
+      });
+      assert.strictEqual(eta.big, '14', 'ETA not shown big');
+      await page.screenshot({ path: path.join(OUT, 'qr_menu_new_look.png') });
+      assert.deepStrictEqual(page.errs, [], 'page errors: ' + page.errs.join(' | '));
+      await ctx.close();
+    });
+
+    await test('One theme: QR menu, welcome page and owner app share the same ink and brand tokens', async () => {
+      const read = async (page) => page.evaluate(() => { const cs = getComputedStyle(document.documentElement); return ['--ffx-ink', '--ffx-paper', '--ffx-font'].map(k => cs.getPropertyValue(k).trim()).join(' | '); });
+      const { ctx, page } = await openMenu({ viewport: { width: 390, height: 844 } });
+      const menuT = await read(page);
+      await page.goto(BASE + '/welcome/', { waitUntil: 'load' });
+      const welT = await read(page);
+      await ctx.close();
+      const s = await signIn(browser, { viewport: { width: 1440, height: 900 } }, '7696639192', TOWN_PIN);
+      const admT = await read(s.page);
+      const side = await s.page.evaluate(() => getComputedStyle(document.querySelector('.sidebar, #sidebar')).backgroundColor);
+      await s.ctx.close();
+      assert(menuT.startsWith('#0b1a13'), 'menu tokens: ' + menuT);
+      assert.strictEqual(welT, menuT, 'welcome page theme differs');
+      assert.strictEqual(admT, menuT, 'owner app theme differs');
+      assert.strictEqual(side, 'rgb(11, 26, 19)', 'sidebar not on the theme ink: ' + side);
+      // bug fix: order cards in the customer app fell back to Townside's name for any business
+      assert(!/cafeName\s*\|\|\s*'Townside Cafe'/.test(fs.readFileSync(path.join(ROOT, 'app', 'app.js'), 'utf8')), 'order card still falls back to Townside');
+    });
+
     await test('Customer menu with reduced motion: no steam, no bubbles, nothing animating or hidden', async () => {
       const { ctx, page } = await openMenu({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
       await page.locator('#menu-cont .dc-add-btn').first().click();
       await page.waitForTimeout(300);
       const r = await page.evaluate(() => {
         const vis = e => getComputedStyle(e).display !== 'none';
-        const scope = [...document.querySelectorAll('#menu-cont *, #cats *, .hero-card, .hero-card *')];
+        const scope = [...document.querySelectorAll('#menu-cont *, #cats *, .hero-card, .hero-card *, .ffq-top *, .ffq-tabs *, #float-cart, .page.active')];
         const moving = scope.filter(e => getComputedStyle(e).animationName !== 'none' && !e.classList.contains('ske'));
         return {
           cues: [...document.querySelectorAll('.ffm-steam, .ffm-fizz')].filter(vis).length,
