@@ -67,12 +67,14 @@ function unitTests() {
     db.exec(`CREATE TABLE branches (id INTEGER PRIMARY KEY, cafe_id TEXT, name TEXT, code TEXT, city TEXT, is_primary INTEGER, status TEXT);
       INSERT INTO branches VALUES (1,'a','Main','M','',1,'active'),(2,'a','North','N','',0,'active'),(3,'b','Other','O','',1,'active');`);
     const svc = createBranchService(db);
-    assert.deepStrictEqual(svc.where(svc.makeScope('a', null, false)), { sql: '', params: [] });
-    assert.deepStrictEqual(svc.where(svc.makeScope('a', 1, false), 'o.branch_id'), { sql: ' AND (o.branch_id = ? OR o.branch_id IS NULL)', params: [1] });
-    assert.deepStrictEqual(svc.where(svc.makeScope('a', 2, false)), { sql: ' AND branch_id = ?', params: [2] });
-    assert.strictEqual(svc.rowInScope(svc.makeScope('a', 1, true), null), true, 'old row belongs to primary');
-    assert.strictEqual(svc.rowInScope(svc.makeScope('a', 2, true), null), false);
-    assert.strictEqual(svc.getActiveBranch('a', 3), null, 'branch of another business is not found');
+    // primary branch id is passed in (the service looks it up once per request in middleware)
+    assert.deepStrictEqual(svc.where(svc.makeScope('a', null, false, 1)), { sql: '', params: [] });
+    assert.deepStrictEqual(svc.where(svc.makeScope('a', 1, false, 1), 'o.branch_id'), { sql: ' AND (o.branch_id = ? OR o.branch_id IS NULL)', params: [1] });
+    assert.deepStrictEqual(svc.where(svc.makeScope('a', 2, false, 1)), { sql: ' AND branch_id = ?', params: [2] });
+    assert.strictEqual(svc.rowInScope(svc.makeScope('a', 1, true, 1), null), true, 'old row belongs to primary');
+    assert.strictEqual(svc.rowInScope(svc.makeScope('a', 2, true, 1), null), false);
+    assert.strictEqual(await svc.primaryId('a'), 1, 'primary of business a');
+    assert.strictEqual(await svc.getActiveBranch('a', 3), null, 'branch of another business is not found');
     db.close();
   });
 }
