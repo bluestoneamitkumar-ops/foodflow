@@ -848,7 +848,7 @@ Return exactly TWO code blocks:
         active_theme: 'classic',
         theme_config: cfgStr,
         theme_banner_active: 0,
-        theme_greeting: `✦ Welcome to ${getCafeSettings(cafeId).cafe_name || 'Townside Cafe'} — Sip · Bite · Vibe ✦`
+        theme_greeting: (() => { const cs = getCafeSettings(cafeId); return `✦ Welcome to ${cs.cafe_name || 'our cafe'}${cs.cafe_tagline ? ' — ' + cs.cafe_tagline : ''} ✦`; })()
       });
 
       db.prepare('UPDATE saved_themes SET is_active = 0').run();

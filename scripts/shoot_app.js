@@ -1,6 +1,7 @@
 'use strict';
 // Screenshot the customer QR-menu app (mobile + desktop): node scripts/shoot_app.js
 const fs = require('fs');
+const { testDbSource } = require('./lib/testDb');
 const path = require('path');
 const os = require('os');
 const http = require('http');
@@ -17,7 +18,7 @@ const get = (p) => new Promise((resolve, reject) => { http.get(BASE + p, (res) =
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
-  const src = new Database(path.join(ROOT, 'backend', 'cafe.db'), { readonly: true });
+  const src = new Database(testDbSource(), { readonly: true });
   await src.backup(TMP_DB); src.close();
   const child = spawn(process.execPath, [path.join(ROOT, 'backend', 'server.js')], {
     cwd: ROOT, stdio: 'ignore',

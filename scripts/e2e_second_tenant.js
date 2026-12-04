@@ -9,6 +9,7 @@
  */
 
 const assert = require('assert');
+const { testDbSource } = require('./lib/testDb');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -52,7 +53,7 @@ const listOf = (j, ...k) => Array.isArray(j) ? j : (k.map(x => j && j[x]).find(A
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
-  const src = new Database(path.join(ROOT, 'backend', 'cafe.db'), { readonly: true });
+  const src = new Database(testDbSource(), { readonly: true });
   await src.backup(TMP_DB);
   src.close();
 

@@ -43,8 +43,10 @@ npm run test:ui        # one suite; see package.json for the others
 ```
 - Browser tests use Playwright. Where Playwright's Chromium cannot be downloaded (cloud sessions),
   point them at an installed Chrome: `CHROME_PATH=/usr/bin/google-chrome npm test`.
-- **`backend/cafe.db` is not in git** (it holds real customer and sales data). A cloud session
-  has no database until the owner provides a copy; without it the suites cannot run. Never commit it.
+- **`backend/cafe.db` is not in git** (it holds real customer and sales data). Never commit it.
+- Suites copy `test/fixtures/foodflow_fixture.db` (anonymised, committed) when it exists, else `backend/cafe.db`;
+  `FOODFLOW_TEST_DB=<path>` overrides. Rebuild the fixture on the PC with `npm run build-test-db`
+  (reads `backend/cafe.db` read-only, refuses to write if its leak check finds a real person).
 - Screenshots for design review: `node scripts/shoot_ui.js [section ...]` (`THEME=dark` for dark mode) → `test-results/ui/`.
 
 ## Git workflow

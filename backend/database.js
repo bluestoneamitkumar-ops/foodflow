@@ -2,6 +2,7 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const fs = require('fs');
 const { AsyncLocalStorage } = require('async_hooks');
+const tenantDefaults = require('./tenantDefaults');
 
 const tenantStorage = new AsyncLocalStorage();
 function getActiveCafeId(fallback = 'townside') {
@@ -1098,9 +1099,9 @@ function seed() {
       id TEXT PRIMARY KEY,
       slug TEXT UNIQUE,
       name TEXT NOT NULL,
-      tagline TEXT DEFAULT 'Sip · Bite · Vibe',
-      food_type TEXT DEFAULT '100% Pure Vegetarian',
-      logo TEXT DEFAULT '/logo.png',
+      tagline TEXT DEFAULT '',
+      food_type TEXT DEFAULT '',
+      logo TEXT DEFAULT '',
       currency TEXT DEFAULT '₹',
       phone TEXT,
       email TEXT,
@@ -1299,7 +1300,10 @@ function getCafeSettings(cafeId = null) {
   const id = String(cafeId || getActiveCafeId() || 'townside').trim() || 'townside';
   const primary = db.prepare('SELECT * FROM settings WHERE id = 1').get() || {};
   if (id === 'townside') {
-    return Object.assign({}, primary, { cafe_id: 'townside' });
+    return Object.assign({}, primary, {
+      cafe_id: 'townside',
+      cafe_logo_fallback: tenantDefaults.initialsLogoDataUri(primary.cafe_name || 'Townside Cafe', '#10b981')
+    });
   }
 
   let cafeRow = null;
@@ -1321,9 +1325,9 @@ function getCafeSettings(cafeId = null) {
     id: 1,
     cafe_id: resolvedId,
     cafe_name: cafeRow?.name || 'Cafe',
-    cafe_tagline: cafeRow?.tagline || 'Sip · Bite · Vibe',
-    cafe_food_type: cafeRow?.food_type || '100% Pure Vegetarian',
-    cafe_logo: cafeRow?.logo || '/logo.png',
+    cafe_tagline: tenantDefaults.resolveTagline(resolvedId, cafeRow?.tagline),
+    cafe_food_type: tenantDefaults.resolveFoodType(resolvedId, cafeRow?.food_type),
+    cafe_logo: tenantDefaults.resolveLogo(resolvedId, cafeRow?.logo),
     cafe_currency: cafeRow?.currency || '₹',
     currency_symbol: cafeRow?.currency || '₹',
     cafe_phone: cafeRow?.phone || '',
@@ -1345,7 +1349,7 @@ function getCafeSettings(cafeId = null) {
     theme_banner_text: '',
     theme_config: JSON.stringify({
       palette: { accent: cafeRow?.theme_color || '#f5c842', gold: cafeRow?.theme_color || '#f5c842' },
-      logo: { image: cafeRow?.logo || '/logo.png' }
+      logo: { image: tenantDefaults.resolveLogo(resolvedId, cafeRow?.logo) }
     }),
     greeting_position: 'top',
     header_style: '{}',
@@ -1364,16 +1368,29 @@ function getCafeSettings(cafeId = null) {
     whatsapp_menu_url: `https://townsidecafe.in/Menu/?cafe=${encodeURIComponent(slug)}`
   };
 
-  return Object.assign({}, defaults, stored, {
+  const cafeName = stored.cafe_name || cafeRow?.name || defaults.cafe_name;
+  const cafeLogo = tenantDefaults.resolveLogo(resolvedId, stored.cafe_logo, cafeRow?.logo);
+  const merged = Object.assign({}, defaults, stored, {
     cafe_id: resolvedId,
-    cafe_name: stored.cafe_name || cafeRow?.name || defaults.cafe_name,
-    cafe_tagline: stored.cafe_tagline || cafeRow?.tagline || defaults.cafe_tagline,
-    cafe_food_type: stored.cafe_food_type || cafeRow?.food_type || defaults.cafe_food_type,
-    cafe_logo: stored.cafe_logo || cafeRow?.logo || defaults.cafe_logo,
+    cafe_name: cafeName,
+    cafe_tagline: tenantDefaults.resolveTagline(resolvedId, stored.cafe_tagline, cafeRow?.tagline),
+    cafe_food_type: tenantDefaults.resolveFoodType(resolvedId, stored.cafe_food_type, cafeRow?.food_type),
+    cafe_logo: cafeLogo,
+    // Shown wherever a logo is needed and the business has not uploaded one.
+    cafe_logo_fallback: tenantDefaults.initialsLogoDataUri(cafeName, cafeRow?.theme_color),
     cafe_phone: stored.cafe_phone || cafeRow?.phone || defaults.cafe_phone,
     cafe_email: stored.cafe_email !== undefined ? stored.cafe_email : (cafeRow?.email || ''),
     cafe_address: stored.cafe_address !== undefined ? stored.cafe_address : (cafeRow?.address || '')
   });
+  // A theme config saved before Phase 4b may still point at the platform's built-in logo.
+  try {
+    const tc = typeof merged.theme_config === 'string' ? JSON.parse(merged.theme_config) : merged.theme_config;
+    if (tc && tc.logo && typeof tc.logo === 'object' && tc.logo.image !== undefined) {
+      const img = tenantDefaults.resolveLogo(resolvedId, tc.logo.image);
+      if (img !== tc.logo.image) { tc.logo.image = img; merged.theme_config = JSON.stringify(tc); }
+    }
+  } catch (_) {}
+  return merged;
 }
 
 function updateCafeSettings(cafeId = null, patch = {}) {
@@ -1452,9 +1469,9 @@ function provisionNewCafeData(cafeRow) {
   const pinHash = cafeRow.manager_passcode_hash || (rawPin && rawPin !== '[HASHED]' ? (isHashedSecret(rawPin) ? rawPin : hashSecret(rawPin)) : null);
   updateCafeSettings(cafeId, {
     cafe_name: cafeRow.name,
-    cafe_tagline: cafeRow.tagline || 'Sip · Bite · Vibe',
-    cafe_food_type: cafeRow.food_type || '100% Pure Vegetarian',
-    cafe_logo: cafeRow.logo || '/logo.png',
+    cafe_tagline: tenantDefaults.resolveTagline(cafeId, cafeRow.tagline),
+    cafe_food_type: tenantDefaults.resolveFoodType(cafeId, cafeRow.food_type),
+    cafe_logo: tenantDefaults.resolveLogo(cafeId, cafeRow.logo),
     cafe_phone: cafeRow.phone || '',
     cafe_email: cafeRow.email || '',
     cafe_address: cafeRow.address || cafeRow.city || '',
@@ -1487,19 +1504,29 @@ function provisionNewCafeData(cafeRow) {
     }
   } catch (_) {}
 
-  // Seed cafe-branded WhatsApp auto-replies
+  // Starter WhatsApp auto-replies and templates. They hold placeholders ({cafe}, {menu},
+  // {menu_highlights}, {offers}, {address}) that are filled from this business's own live
+  // menu, offers and settings each time a message is sent (backend/businessProfile.js).
   try {
-    const arExists = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='wa_auto_replies'").get();
-    if (arExists) {
+    const { defaultAutoReplies, defaultTemplates } = require('./businessProfile');
+    const has = (t) => !!db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name=?").get(t);
+    if (has('wa_auto_replies')) {
       const arCnt = db.prepare('SELECT COUNT(*) as c FROM wa_auto_replies WHERE cafe_id = ?').get(cafeId)?.c || 0;
       if (arCnt === 0) {
         const insAr = db.prepare('INSERT INTO wa_auto_replies (cafe_id, keyword, response, is_active, match_type) VALUES (?, ?, ?, 1, ?)');
-        insAr.run(cafeId, 'menu', `☕ *Welcome to ${cafeRow.name}!* \n\nExplore our fresh menu & combos here:\n👉 ${menuUrl}`, 'contains');
-        insAr.run(cafeId, 'hi', `🙏 *Namaste from ${cafeRow.name}!* \n\nReply with *MENU* or *OFFERS* to see our latest dishes & deals.\n👉 ${menuUrl}`, 'contains');
-        insAr.run(cafeId, 'offer', `🔥 *Latest Offers at ${cafeRow.name}!* \n\nCheck today's active combos & deals here:\n👉 ${menuUrl}`, 'contains');
+        defaultAutoReplies().forEach(r => insAr.run(cafeId, r.keyword, r.response, r.match_type));
       }
     }
-  } catch (_) {}
+    if (has('wa_templates')) {
+      const tCnt = db.prepare('SELECT COUNT(*) as c FROM wa_templates WHERE cafe_id = ?').get(cafeId)?.c || 0;
+      if (tCnt === 0) {
+        const insT = db.prepare('INSERT INTO wa_templates (cafe_id, name, category, icon, body) VALUES (?, ?, ?, ?, ?)');
+        defaultTemplates().forEach(t => insT.run(cafeId, t.name, t.category, t.icon, t.body));
+      }
+    }
+  } catch (e) {
+    console.warn('[Multi-Tenant] WhatsApp starter provisioning warning:', e.message);
+  }
 }
 
 module.exports = {

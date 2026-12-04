@@ -5,7 +5,7 @@
     "start": "node backend/server.js",
     "admin": "node backend/server.js",
     "menu-static": "node server.js",
-    "test": "node scripts/test_foodflow_auth.js && node scripts/test_foodflow_tenancy.js && node scripts/test_phase0_security.js && node scripts/test_saas_full.js && node backend/phase8_test.js && node scripts/e2e_townside.js && node scripts/e2e_second_tenant.js && node scripts/test_foodflow_console.js && node scripts/test_cross_tenant_all_apis.js && node scripts/test_themes.js && node scripts/test_phase4a_ui.js",
+    "test": "node scripts/test_foodflow_auth.js && node scripts/test_foodflow_tenancy.js && node scripts/test_phase0_security.js && node scripts/test_saas_full.js && node backend/phase8_test.js && node scripts/e2e_townside.js && node scripts/e2e_second_tenant.js && node scripts/test_foodflow_console.js && node scripts/test_cross_tenant_all_apis.js && node scripts/test_themes.js && node scripts/test_phase4a_ui.js && node scripts/test_phase4b_defaults.js",
     "test:auth": "node scripts/test_foodflow_auth.js",
     "test:security": "node scripts/test_phase0_security.js",
     "test:saas": "node scripts/test_saas_full.js",
@@ -19,7 +19,9 @@
     "test:e2e-console": "node scripts/e2e_console.js",
     "test:xtenant": "node scripts/test_cross_tenant_all_apis.js",
     "test:themes": "node scripts/test_themes.js",
-    "test:ui": "node scripts/test_phase4a_ui.js"
+    "test:ui": "node scripts/test_phase4a_ui.js",
+    "test:defaults": "node scripts/test_phase4b_defaults.js",
+    "build-test-db": "node scripts/anonymise_db.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.0-rc14",

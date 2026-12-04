@@ -12819,7 +12819,14 @@ async function loadSettings() {
       const bName = document.querySelector('.brand-name');
       if (bName && s.cafe_name) bName.textContent = s.cafe_name;
       const bSub = document.querySelector('.brand-sub');
-      if (bSub && s.cafe_tagline) bSub.textContent = s.cafe_tagline;
+      if (bSub) bSub.textContent = s.cafe_tagline || '';
+      // The business's own logo, or its initials badge when it has not uploaded one (never Townside's).
+      const bLogo = document.querySelector('.brand .logo img');
+      if (bLogo && (s.cafe_logo || s.cafe_logo_fallback)) {
+        bLogo.src = s.cafe_logo || s.cafe_logo_fallback;
+        bLogo.alt = s.cafe_name || 'Logo';
+        if (s.cafe_logo_fallback) bLogo.onerror = function () { this.onerror = null; this.src = s.cafe_logo_fallback; };
+      }
       const cafeSwitcherBtn = document.querySelector('.admin-cafe-switcher-wrap button');
       if (cafeSwitcherBtn && s.cafe_name) {
         cafeSwitcherBtn.innerHTML = `🏬 ${escapeHtml(s.cafe_name)} ▾`;
@@ -12829,8 +12836,8 @@ async function loadSettings() {
 
     document.getElementById('set-cafe_name').value = s.cafe_name || '';
     if (document.getElementById('set-cafe_tagline')) document.getElementById('set-cafe_tagline').value = s.cafe_tagline || '';
-    if (document.getElementById('set-cafe_food_type')) document.getElementById('set-cafe_food_type').value = s.cafe_food_type || '100% Pure Vegetarian';
-    if (document.getElementById('set-cafe_logo')) document.getElementById('set-cafe_logo').value = s.cafe_logo || '/logo.png';
+    if (document.getElementById('set-cafe_food_type')) document.getElementById('set-cafe_food_type').value = s.cafe_food_type || '';
+    if (document.getElementById('set-cafe_logo')) document.getElementById('set-cafe_logo').value = s.cafe_logo || '';
     document.getElementById('set-currency_symbol').value = s.currency_symbol || '₹';
     document.getElementById('set-cafe_address').value = s.cafe_address || '';
     document.getElementById('set-cafe_phone').value = s.cafe_phone || '';
@@ -12908,9 +12915,9 @@ async function saveSettings(e) {
   e.preventDefault();
   const payload = {
     cafe_name: document.getElementById('set-cafe_name').value.trim(),
-    cafe_tagline: document.getElementById('set-cafe_tagline') ? document.getElementById('set-cafe_tagline').value.trim() : 'Sip · Bite · Vibe',
-    cafe_food_type: document.getElementById('set-cafe_food_type') ? document.getElementById('set-cafe_food_type').value : '100% Pure Vegetarian',
-    cafe_logo: document.getElementById('set-cafe_logo') ? document.getElementById('set-cafe_logo').value.trim() : '/logo.png',
+    cafe_tagline: document.getElementById('set-cafe_tagline') ? document.getElementById('set-cafe_tagline').value.trim() : undefined,
+    cafe_food_type: document.getElementById('set-cafe_food_type') ? document.getElementById('set-cafe_food_type').value : undefined,
+    cafe_logo: document.getElementById('set-cafe_logo') ? document.getElementById('set-cafe_logo').value.trim() : undefined,
     currency_symbol: document.getElementById('set-currency_symbol').value.trim(),
     cafe_address: document.getElementById('set-cafe_address').value.trim(),
     cafe_phone: document.getElementById('set-cafe_phone').value.trim(),
@@ -25833,7 +25840,7 @@ function renderMasterCafesGrid(cafes) {
           <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:14px">
             <div style="display:flex; align-items:center; gap:12px; min-width:0; flex:1">
               <div style="width:52px; height:52px; border-radius:50%; background:rgba(0,0,0,0.45); border:1.5px solid ${isCurrent ? 'var(--gold)' : 'rgba(255,255,255,0.2)'}; overflow:hidden; display:flex; align-items:center; justify-content:center; flex-shrink:0; box-shadow:0 0 16px rgba(0,0,0,0.5)">
-                <img src="${escapeHtml(c.logo || '/logo.png')}" alt="${escapeHtml(c.name)}" style="width:100%; height:100%; object-fit:cover" onerror="this.src='/logo.png'" />
+                <img src="${escapeHtml(c.logo || c.logo_fallback || '')}" alt="${escapeHtml(c.name)}" style="width:100%; height:100%; object-fit:cover" onerror="this.onerror=null;this.src='${escapeHtml(c.logo_fallback || '')}'" />
               </div>
               <div style="min-width:0; flex:1">
                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap">
@@ -26350,7 +26357,7 @@ async function submitMasterCreateCafe(e) {
   const tagline = document.getElementById('m-cafe-tagline')?.value?.trim();
   const address = document.getElementById('m-cafe-address')?.value?.trim();
   const theme_color = document.getElementById('m-cafe-theme-color')?.value?.trim() || '#10b981';
-  const logo = document.getElementById('m-cafe-logo')?.value?.trim() || '/logo.png';
+  const logo = document.getElementById('m-cafe-logo')?.value?.trim() || '';
 
   if (!name) {
     if (errDiv) { errDiv.textContent = 'Cafe name is required!'; errDiv.style.display = 'block'; }

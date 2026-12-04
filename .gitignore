@@ -47,3 +47,6 @@ backend/auth_info_baileys/
 backend/private_proofs/
 temp_chrome/
 scratch/
+
+# Anonymised test database (Phase 4b): built by scripts/anonymise_db.js, safe to commit
+!test/fixtures/foodflow_fixture.db

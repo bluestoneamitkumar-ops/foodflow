@@ -8,6 +8,7 @@
  */
 
 const assert = require('assert');
+const { testDbSource } = require('./lib/testDb');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -60,7 +61,7 @@ const auth = (t) => ({ Authorization: `Bearer ${t}` });
 const pinLogin = (phone, passcode) => req('POST', '/api/auth/verify-master-passcode', { body: { phone, passcode } });
 
 async function main() {
-  const src = new Database(path.join(ROOT, 'backend', 'cafe.db'), { readonly: true });
+  const src = new Database(testDbSource(), { readonly: true });
   await src.backup(TMP_DB);
   src.close();
   {

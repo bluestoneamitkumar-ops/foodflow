@@ -618,10 +618,10 @@ function sortAndRenderCafes(force) {
   const html = S.cafes.map(c => {
     const active = S.activeCafe && S.activeCafe.id === c.id;
     return `<div class="cafe-pill ${active?'on':''}" onclick="selectCafe('${c.id}')">
-      <img src="images/logo.png" alt="${c.name}" loading="lazy">
+      <img src="${escHtml(c.logo || c.logo_fallback || '')}" alt="${escHtml(c.name)}" loading="lazy" onerror="this.onerror=null;this.src='${escHtml(c.logo_fallback || '')}'">
       <div style="min-width:0;flex:1;">
         <div style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff;">${c.name}</div>
-        <div style="font-size:10px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📍 <span data-cafe-dist="${c.id}">${cafeDistanceLabel(c, false)}</span> · ⏱ <span data-cafe-eta="${c.id}">${cafeEtaLabel(c)}</span> · ★ 4.8</div>
+        <div style="font-size:10px;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">📍 <span data-cafe-dist="${c.id}">${cafeDistanceLabel(c, false)}</span> · ⏱ <span data-cafe-eta="${c.id}">${cafeEtaLabel(c)}</span></div>
       </div>
     </div>`;
   }).join('');
@@ -656,9 +656,18 @@ function updateTopCafeBar() {
   const c = S.activeCafe;
   if (!c) return;
   document.getElementById('tb-cafe-name').textContent = c.name;
-  const addrShort = (c.address || c.city || 'Pathankot').split(',')[0];
+  const addrShort = (c.address || c.city || '').split(',')[0];
+  // The selected business's own logo (or initials badge) in the top bar and dish sheet.
+  const logoSrc = c.logo || c.logo_fallback;
+  if (logoSrc) {
+    document.querySelectorAll('#topbar .avatar-btn img, .dm-top img').forEach(img => {
+      img.style.display = '';
+      img.src = logoSrc;
+      img.onerror = c.logo_fallback ? function () { this.onerror = null; this.src = c.logo_fallback; } : null;
+    });
+  }
   const modeTxt = S.mode === 'dine-in' ? `Dine-In${S.table?' T'+S.table:''}` : S.mode === 'delivery' ? 'Delivery' : 'Takeaway';
-  document.getElementById('tb-mode-sub').textContent = `${addrShort} · ${modeTxt}`;
+  document.getElementById('tb-mode-sub').textContent = addrShort ? `${addrShort} · ${modeTxt}` : modeTxt;
   const mchip = document.getElementById('mode-chip-lbl');
   if (mchip) mchip.textContent = modeTxt;
 }
@@ -1271,7 +1280,7 @@ function filterMenu() {
       <div class="dc-body">
         <div>
           <div class="dc-name">${i.name}</div>
-          <div class="dc-rate"><span class="veg-sq"></span><span style="color:var(--gold);">★</span> 4.8</div>
+          <div class="dc-rate">${i.veg === 0 ? '' : '<span class="veg-sq"></span>'}</div>
         </div>
         <div class="dc-foot">
           <span class="dc-price-pill">₹${i.price}</span>
