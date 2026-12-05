@@ -1037,21 +1037,46 @@
     <div class="login-card"
       style="max-width:440px; border:1.5px solid var(--gold); box-shadow:0 20px 50px rgba(0,0,0,0.85), 0 0 30px rgba(245,200,66,0.2)">
       <div class="login-header">
-        <div class="logo"><img src="/logo.png" alt="Townside Cafe Logo"
+        <div class="logo"><img id="login-brand-logo" src="/logo.png" alt="Business logo"
             style="width:100%; height:100%; object-fit:cover; border-radius:50%" /></div>
-        <h1 style="font-size:1.35rem; color:var(--gold-light)">Townside Cafe</h1>
-        <p style="font-family:'Dancing Script', cursive; font-size:1.15rem; color:var(--gold); margin:2px 0">Sip · Bite
+        <h1 id="login-brand-name" style="font-size:1.35rem; color:var(--gold-light)">Townside Cafe</h1>
+        <p id="login-brand-tagline" style="font-family:'Dancing Script', cursive; font-size:1.15rem; color:var(--gold); margin:2px 0">Sip · Bite
           · Vibe</p>
-        <div style="font-size:0.75rem; color:var(--text-muted); margin-bottom:6px">Bhanguri Mor, Dalhousie Road,
+        <div id="login-brand-address" style="font-size:0.75rem; color:var(--text-muted); margin-bottom:6px">Bhanguri Mor, Dalhousie Road,
           Bhatwan, Nalloh — 145022</div>
-        <div
+        <div id="login-brand-veg"
           style="display:inline-flex; align-items:center; gap:6px; font-size:0.72rem; color:var(--cream); background:rgba(42,122,63,0.35); border:1px solid rgba(245,200,66,0.35); padding:3px 10px; border-radius:12px">
           <span class="veg-dot veg"></span> 100% Pure Vegetarian Cafe
         </div>
       </div>
 
-      <!-- Tab Switcher: WhatsApp OTP vs Master Passcode -->
-      <div
+      <!-- Who is signing in: each role sees only its own way in -->
+      <div class="ff-login-who" role="group" aria-label="Who is signing in">
+        <div class="ff-login-who-title">Kaun login kar raha hai? <span>Who is signing in?</span></div>
+        <div class="ff-login-roles">
+          <button type="button" id="login-role-owner" class="ff-login-role active" onclick="selectLoginRole('owner')" aria-pressed="true">
+            <b>👑 Owner</b><small>Business owner</small></button>
+          <button type="button" id="login-role-staff" class="ff-login-role" onclick="selectLoginRole('staff')" aria-pressed="false">
+            <b>🧑‍🍳 Staff</b><small>Cashier, waiter, chef</small></button>
+          <button type="button" id="login-role-super" class="ff-login-role" onclick="selectLoginRole('super')" aria-pressed="false">
+            <b>🛡️ Super Admin</b><small>Platform owner</small></button>
+        </div>
+      </div>
+
+      <!-- Super Admin: separate, stricter sign-in (email + password + 2-step code) -->
+      <div id="admin-panel-super" style="display:none">
+        <div class="ff-login-note">
+          <div class="ff-login-note-title">🛡️ Super Admin sign-in</div>
+          <p>Super Admin (FoodFlow platform owner) ka login alag aur zyada secure hai: email, password aur 2-step code.
+            Yahin se saare businesses, plans aur WhatsApp sender manage hote hain.</p>
+        </div>
+        <a id="btn-open-super-login" class="btn-primary btn-block ff-login-super-btn" href="/admin/platform-login.html">Open Super Admin sign-in →</a>
+        <p class="ff-login-help">Account abhi nahi bana? Server par ek baar chalayein:
+          <code>node scripts/create_super_admin.js --email you@example.com --name "Your Name"</code></p>
+      </div>
+
+      <!-- Tab Switcher: WhatsApp OTP vs Passcode vs Email -->
+      <div id="admin-auth-tabs"
         style="display:flex; gap:8px; margin:16px 0 18px 0; background:rgba(0,0,0,0.4); padding:4px; border-radius:8px; border:1px solid rgba(255,255,255,0.08)">
         <button type="button" id="admin-tab-wa" onclick="switchAdminAuthTab('wa')"
           style="flex:1; background:rgba(245,200,66,0.2); border:1px solid rgba(245,200,66,0.4); color:var(--gold-light); font-size:0.82rem; font-weight:700; padding:8px; border-radius:6px; cursor:pointer">
@@ -1059,7 +1084,7 @@
         </button>
         <button type="button" id="admin-tab-pin" onclick="switchAdminAuthTab('pin')"
           style="flex:1; background:transparent; border:none; color:var(--text-muted); font-size:0.82rem; font-weight:700; padding:8px; border-radius:6px; cursor:pointer">
-          🔑 Master Passcode
+          🔑 Passcode
         </button>
         <button type="button" id="admin-tab-email" onclick="switchAdminAuthTab('email')"
           style="flex:1; background:transparent; border:none; color:var(--text-muted); font-size:0.82rem; font-weight:700; padding:8px; border-radius:6px; cursor:pointer">
@@ -1069,6 +1094,12 @@
 
       <!-- PANEL 1: WHATSAPP OTP & QR PAIRING -->
       <div id="admin-panel-wa">
+        <div id="admin-wa-offline-note" class="ff-login-note" style="display:none">
+          <div class="ff-login-note-title">📴 WhatsApp OTP abhi band hai</div>
+          <p>OTP bhejne wala WhatsApp abhi linked nahi hai (ise sirf Super Admin link karta hai).
+            Tab tak <b>Passcode</b> ya <b>Email</b> se login karein.</p>
+          <button type="button" class="btn-primary btn-block" onclick="switchAdminAuthTab('pin')" style="margin-top:8px">🔑 Passcode se login</button>
+        </div>
         <!-- QR Scan & Key Pairing Box (If Gateway Disconnected) -->
         <div id="admin-login-qr-box" style="display:none; text-align:center; padding:6px 0">
           <!-- PC ONLY: QR Code -->
@@ -1241,16 +1272,15 @@
       <div id="admin-panel-pin" style="display:none">
         <div
           style="background:rgba(245,200,66,0.1); border:1px solid rgba(245,200,66,0.25); border-radius:8px; padding:10px; margin-bottom:12px; text-align:center">
-          <div style="font-size:0.8rem; font-weight:800; color:var(--gold)">🔐 Emergency Master Passcode</div>
-          <p style="font-size:0.72rem; color:var(--text-muted); margin:3px 0 0 0">
-            Agar phone WhatsApp OTP nahi aa raha, toh registered Cafe Owner PIN se direct dashboard kholein.
+          <div id="admin-pin-title" style="font-size:0.8rem; font-weight:800; color:var(--gold)">🔐 Owner passcode login</div>
+          <p id="admin-pin-help" style="font-size:0.72rem; color:var(--text-muted); margin:3px 0 0 0">
+            Apna registered owner mobile number aur owner passcode daalein.
           </p>
         </div>
 
         <form id="admin-passcode-form" onsubmit="handleAdminVerifyPasscode(event)">
           <div class="form-group" style="text-align:left">
-            <label style="font-size:0.8rem; font-weight:700; color:var(--text-muted)">Registered Owner WhatsApp
-              Number</label>
+            <label id="admin-pin-phone-label" style="font-size:0.8rem; font-weight:700; color:var(--text-muted)">Owner mobile number</label>
             <div style="display:flex; align-items:center; gap:8px; margin-top:4px">
               <span
                 style="background:rgba(0,0,0,0.45); border:1px solid var(--gold); padding:10px 12px; border-radius:6px; font-weight:800; color:var(--gold); font-size:0.9rem">+91</span>
@@ -1261,12 +1291,12 @@
 
           <div class="form-group" style="text-align:left; margin-top:10px">
             <div style="display:flex; justify-content:space-between; align-items:center">
-              <label style="font-size:0.8rem; font-weight:700; color:var(--text-muted)">Master Security Passcode</label>
+              <label id="admin-pin-code-label" style="font-size:0.8rem; font-weight:700; color:var(--text-muted)">Owner passcode</label>
               <button type="button" onclick="togglePasscodeVisibility('admin-input-passcode', this)"
                 style="background:none; border:none; color:var(--gold); font-size:0.72rem; cursor:pointer">👁️
                 Show</button>
             </div>
-            <input type="password" id="admin-input-passcode" placeholder="Enter your Master Passcode"
+            <input type="password" id="admin-input-passcode" placeholder="Enter passcode"
               maxlength="32" required
               style="width:100%; font-size:1.05rem; text-align:center; letter-spacing:2px; margin-top:4px" />
           </div>
@@ -1276,7 +1306,10 @@
             🔓 Unlock &amp; Sign In
           </button>
 
-          <div style="text-align:center; margin-top:12px; font-size:0.73rem">
+          <div id="admin-pin-staff-forgot" style="display:none; text-align:center; margin-top:12px; font-size:0.73rem; color:var(--text-muted)">
+            Passcode bhool gaye? Owner se naya passcode lein (Settings → Staff passcodes).
+          </div>
+          <div id="admin-pin-owner-forgot" style="text-align:center; margin-top:12px; font-size:0.73rem">
             <button type="button" onclick="openResetPasscodeModal()"
               style="background:none; border:none; color:var(--gold); cursor:pointer; text-decoration:underline">
               Forgot / Reset Passcode via WhatsApp OTP →
@@ -12291,8 +12324,9 @@
         </div>
       </div>
 
-      <script src="admin.js?v=153.0"></script>
+      <script src="admin.js?v=154.0"></script>
       <script src="offline-pos.js?v=2.0"></script>
+      <script src="login-roles.js?v=1.0"></script>
       <script src="saas-ui.js?v=1.4"></script>
       <script src="platform-console.js?v=1.4"></script>
       <script src="foodflow-ui.js?v=1.0"></script>

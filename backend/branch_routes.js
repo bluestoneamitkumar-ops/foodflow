@@ -6,6 +6,7 @@
  */
 
 const { asRepo } = require('./db/repo');
+const { localDay, utcRange } = require('./owner_live_routes')._internal;
 
 function setupBranchRoutes(app, { db, branchSvc, auditLog, broadcast }) {
   const q = asRepo(db);
@@ -94,9 +95,15 @@ function setupBranchRoutes(app, { db, branchSvc, auditLog, broadcast }) {
   app.get('/api/reports/branch-summary', async (req, res) => {
     const cafeId = req.cafeId;
     const scope = branchSvc.scopeFor(req);
-    const today = new Date().toISOString().slice(0, 10);
+    // Days are the business's own calendar days (cafes.timezone, Asia/Kolkata by default), not UTC days.
+    const cafeRow = db.prepare('SELECT timezone FROM cafes WHERE id = ?').get(cafeId) || {};
+    const timeZone = cafeRow.timezone || 'Asia/Kolkata';
+    const today = localDay(timeZone);
     const start = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.start || '')) ? String(req.query.start) : today;
     const end = /^\d{4}-\d{2}-\d{2}$/.test(String(req.query.end || '')) ? String(req.query.end) : today;
+    // Bill times are stored in UTC: turn [start day, end day] into a UTC range [from, to).
+    const fromUtc = utcRange(start, timeZone)[0];
+    const toUtc = utcRange(end, timeZone)[1];
     let branches = await branchSvc.listActive(cafeId);
     const primary = await branchSvc.primaryId(cafeId);
     if (!scope.isAll) branches = branches.filter(b => b.id === scope.id);
@@ -110,14 +117,14 @@ function setupBranchRoutes(app, { db, branchSvc, auditLog, broadcast }) {
       const sales = db.prepare(`
         SELECT COUNT(*) AS orders, COALESCE(SUM(total), 0) AS sales,
                COALESCE(SUM(CASE WHEN payment_status = 'paid' THEN total ELSE 0 END), 0) AS paid
-        FROM orders WHERE cafe_id = ? AND status != 'voided' AND date(created_at) BETWEEN ? AND ?${w.sql}`)
-        .get(cafeId, start, end, ...w.params);
+        FROM orders WHERE cafe_id = ? AND status != 'voided' AND created_at >= ? AND created_at < ?${w.sql}`)
+        .get(cafeId, fromUtc, toUtc, ...w.params);
       const exp = db.prepare(`SELECT COALESCE(SUM(amount), 0) AS s FROM expenses WHERE cafe_id = ? AND date BETWEEN ? AND ?${w.sql}`)
         .get(cafeId, start, end, ...w.params).s;
       const top = db.prepare(`
         SELECT oi.name, SUM(oi.qty) AS qty FROM order_items oi JOIN orders o ON o.id = oi.order_id AND o.cafe_id = oi.cafe_id
-        WHERE o.cafe_id = ? AND o.status != 'voided' AND date(o.created_at) BETWEEN ? AND ?${ow.sql}
-        GROUP BY oi.name ORDER BY qty DESC LIMIT 1`).get(cafeId, start, end, ...ow.params);
+        WHERE o.cafe_id = ? AND o.status != 'voided' AND o.created_at >= ? AND o.created_at < ?${ow.sql}
+        GROUP BY oi.name ORDER BY qty DESC LIMIT 1`).get(cafeId, fromUtc, toUtc, ...ow.params);
       const stock = await branchSvc.overlayInventory(cafeId, bScope, items);
       const lowStock = stock.filter(r => Number(r.current_stock) <= Number(r.min_stock || 0)).length;
       rows.push({
@@ -138,7 +145,7 @@ function setupBranchRoutes(app, { db, branchSvc, auditLog, broadcast }) {
     const totals = rows.reduce((t, r) => ({
       orders: t.orders + r.orders, sales: round2(t.sales + r.sales), expenses: round2(t.expenses + r.expenses), net: round2(t.net + r.net)
     }), { orders: 0, sales: 0, expenses: 0, net: 0 });
-    res.json({ success: true, start, end, branches: rows, totals });
+    res.json({ success: true, start, end, time_zone: timeZone, branches: rows, totals });
   });
 }
 

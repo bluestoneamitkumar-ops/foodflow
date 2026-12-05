@@ -8,6 +8,8 @@
  * - Totals add up across branches; yesterday comparison is right
  * - "Today" is the business's own day in India time: a bill at 00:30 IST counts today, 23:30 IST yesterday
  *   counts yesterday (the server works in UTC)
+ * - The branch summary report uses the same India-time day; bills with no branch (from before branches) count
+ *   under the main branch
  * - Another business sees none of it; a signed-out request is refused
  * - The owner's dashboard shows one card per branch, with names shown as plain text
  */
@@ -164,6 +166,39 @@ async function main() {
       assert.strictEqual(live.totals.yesterday_sales, 400);
       assert.strictEqual(live.totals.week[6].sales, 550);
       assert.ok(live.totals.low_stock >= 1);
+    });
+
+    await test('Branch summary report counts India days too: 00:30 IST today, 23:30 IST yesterday', async () => {
+      const r = await api('GET', `/api/reports/branch-summary?start=${today}&end=${today}`, { token: A.tok });
+      assert.strictEqual(r.status, 200, r.text.slice(0, 300));
+      assert.strictEqual(r.json.time_zone, 'Asia/Kolkata');
+      const m = r.json.branches.find(b => b.branch_id === main);
+      assert.strictEqual(m.orders, 4, JSON.stringify(m));
+      assert.strictEqual(m.sales, 450);
+      const y = await api('GET', `/api/reports/branch-summary?start=${yday}&end=${yday}`, { token: A.tok });
+      const my = y.json.branches.find(b => b.branch_id === main);
+      assert.strictEqual(my.orders, 1, JSON.stringify(my));
+      assert.strictEqual(my.sales, 400);
+      const both = await api('GET', `/api/reports/branch-summary?start=${yday}&end=${today}`, { token: A.tok });
+      assert.strictEqual(both.json.totals.sales, 950);
+      // no dates given = the business's today
+      const dflt = await api('GET', '/api/reports/branch-summary', { token: A.tok });
+      assert.strictEqual(dflt.json.start, today);
+      assert.strictEqual(dflt.json.totals.sales, 550);
+    });
+
+    await test('Bills saved before branches existed (no branch) count under the main branch', async () => {
+      const legacy = await order(main, [{ menu_item_id: lassi, qty: 1 }], { payment_method: 'cash', amount_paid: 50 });
+      db.prepare('UPDATE orders SET branch_id = NULL WHERE id = ?').run(legacy);
+      const r = await api('GET', '/api/owner/branches-live', { token: A.tok });
+      const m = r.json.branches.find(b => b.branch_id === main);
+      const mm = r.json.branches.find(b => b.branch_id === mall);
+      assert.deepStrictEqual(m.today, { bills: 5, sales: 500, avg_bill: 100 }, JSON.stringify(m.today));
+      assert.strictEqual(mm.today.sales, 100);
+      const rep = await api('GET', `/api/reports/branch-summary?start=${today}&end=${today}`, { token: A.tok });
+      assert.strictEqual(rep.json.branches.find(b => b.branch_id === main).sales, 500);
+      // take it out again so the dashboard test below sees the same day as before
+      db.prepare("UPDATE orders SET branch_id = ?, status = 'voided' WHERE id = ?").run(main, legacy);
     });
 
     await test('Another business sees none of it; a signed-out request is refused', async () => {
