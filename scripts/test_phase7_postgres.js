@@ -116,6 +116,9 @@ async function withDb(name, fn) {
   check('generated DDL is identical across runs', JSON.stringify(s1.ddl) === JSON.stringify(s2.ddl));
   check('every CHECK constraint is carried over (none left unparsed)', s1.deferred.length === 0, JSON.stringify(s1.deferred));
   check('all foreign keys are generated (71 in the fixture)', s1.fkDdl.length === 71, String(s1.fkDdl.length));
+  // audit_log.entity_id holds text such as 'menu_section' in live data, so it must not become BIGINT
+  const auditDdl = s1.ddl.find(d => /CREATE TABLE "?audit_log"?\b/.test(d)) || '';
+  check('audit_log.entity_id is TEXT in PostgreSQL (its SQLite values are text)', /"?entity_id"?\s+TEXT\b/.test(auditDdl), auditDdl.slice(0, 160));
 
   // 7. Foreign keys and CHECK constraints are enforced in PostgreSQL
   await withDb('constraints', async (client) => {

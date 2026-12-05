@@ -31,7 +31,7 @@ const INTEGER_TYPES = /INT/i;
  * branch transfers write "TR-<id>" into stock_movements.reference_id. Extend this list only after
  * checking the code that writes the column.
  */
-const TEXT_COERCED = { stock_movements: ['reference_id'] };
+const TEXT_COERCED = { stock_movements: ['reference_id'], audit_log: ['entity_id'] };
 const isTextCoerced = (table, column) => (TEXT_COERCED[table] || []).includes(column);
 const REAL_TYPES = /REAL|FLOA|DOUB/i;
 
