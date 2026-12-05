@@ -1175,6 +1175,81 @@ function seed() {
 
   ensureMultiTenantColumns();
   migrateUniqueConstraintsForMultiTenant();
+  ensurePerformanceIndexes();
+}
+
+// ── Phase 2e (BUG-17): indexes on columns every order, cancel and report looks up ──
+// Additive only: CREATE INDEX IF NOT EXISTS never changes or deletes a row. Before the first index is
+// added to a database, a full copy is saved next to it (backups/pre-indexes-<time>.db), as the owner's
+// rule asks for any database change. Once the indexes exist this does nothing at startup.
+const PERFORMANCE_INDEXES = [
+  { name: 'idx_stock_movements_reference', table: 'stock_movements', cols: ['cafe_id', 'reference_id'] },
+  { name: 'idx_recipe_ingredients_recipe', table: 'recipe_ingredients', cols: ['recipe_id'] },
+  { name: 'idx_kitchen_tickets_order', table: 'kitchen_tickets', cols: ['order_id'] },
+  { name: 'idx_timers_order', table: 'timers', cols: ['order_id'] },
+  { name: 'idx_order_item_custom_item', table: 'order_item_customizations', cols: ['order_item_id'] },
+  { name: 'idx_refunds_order', table: 'refunds', cols: ['order_id'] },
+  { name: 'idx_orders_cafe_created', table: 'orders', cols: ['cafe_id', 'created_at'] },
+  { name: 'idx_customers_cafe_phone', table: 'customers', cols: ['cafe_id', 'phone'] },
+  { name: 'idx_payments_cafe_created', table: 'payments', cols: ['cafe_id', 'created_at'] },
+  { name: 'idx_audit_log_cafe_created', table: 'audit_log', cols: ['cafe_id', 'created_at'] }
+];
+
+// Additive columns (Phase 2e): a new column with a default never changes an existing value
+const ADDITIVE_COLUMNS = [
+  { table: 'orders', col: 'round_off', sql: 'REAL DEFAULT 0' } // BUG-23: till rounding kept as its own line
+];
+
+function ensurePerformanceIndexes() {
+  const missing = [];
+  const missingCols = [];
+  for (const c of ADDITIVE_COLUMNS) {
+    try {
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(c.table)) continue;
+      const cols = db.prepare(`PRAGMA table_info("${c.table}")`).all().map(x => x.name);
+      if (!cols.includes(c.col)) missingCols.push(c);
+    } catch (_) {}
+  }
+  for (const ix of PERFORMANCE_INDEXES) {
+    try {
+      if (db.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name=?").get(ix.name)) continue;
+      if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(ix.table)) continue;
+      const cols = db.prepare(`PRAGMA table_info("${ix.table}")`).all().map(c => c.name);
+      if (ix.cols.every(c => cols.includes(c))) missing.push(ix);
+    } catch (_) {}
+  }
+  if (!missing.length && !missingCols.length) return { created: [], backup: null };
+
+  let backup = null;
+  try {
+    const dir = path.join(path.dirname(dbPath), 'backups');
+    fs.mkdirSync(dir, { recursive: true });
+    backup = path.join(dir, `pre-indexes-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
+    db.prepare('VACUUM INTO ?').run(backup);
+    // keep only the three newest pre-index copies
+    const old = fs.readdirSync(dir).filter(f => /^pre-indexes-.*\.db$/.test(f)).sort().reverse().slice(3);
+    for (const f of old) { try { fs.unlinkSync(path.join(dir, f)); } catch (_) {} }
+  } catch (err) {
+    // No copy, no change: the indexes only make things faster, so skip them rather than risk the data
+    console.warn('[Indexes] Skipped: could not save a backup first:', err.message);
+    return { created: [], backup: null };
+  }
+
+  const created = [];
+  for (const c of missingCols) {
+    try { db.exec(`ALTER TABLE "${c.table}" ADD COLUMN "${c.col}" ${c.sql}`); created.push(`${c.table}.${c.col}`); }
+    catch (err) { console.warn(`[Schema] ${c.table}.${c.col}:`, err.message); }
+  }
+  for (const ix of missing) {
+    try {
+      db.exec(`CREATE INDEX IF NOT EXISTS "${ix.name}" ON "${ix.table}"(${ix.cols.map(c => `"${c}"`).join(', ')})`);
+      created.push(ix.name);
+    } catch (err) {
+      console.warn(`[Indexes] ${ix.name}:`, err.message);
+    }
+  }
+  if (created.length) console.log(`✅ [Indexes] Added ${created.length} index(es)/column(s); backup saved first: ${backup}`);
+  return { created, backup };
 }
 
 const MULTI_TENANT_TABLES = [
@@ -1535,6 +1610,8 @@ module.exports = {
   tenantStorage,
   getActiveCafeId,
   ensureMultiTenantColumns,
+  ensurePerformanceIndexes,
+  PERFORMANCE_INDEXES,
   getCafeSettings,
   updateCafeSettings,
   provisionNewCafeData

@@ -161,12 +161,102 @@
     try {
       const d = await getJson('/api/owner/overview');
       renderOwnerOverview(d);
+      loadBranchesLive();
     } catch (err) {
       const panel = document.getElementById('owner-overview-panel');
       if (panel) panel.innerHTML = err.status === 403 ? '' : `<div class="ff-card ff-error">Business overview unavailable: ${esc(err.message)}</div>`;
     }
   }
   window.loadOwnerOverview = loadOwnerOverview;
+
+  // ─────────── Phase 3b: every branch right now (live multi-branch owner view) ───────────
+  function ensureBranchesPanel() {
+    let box = document.getElementById('owner-branches-live');
+    if (box) return box;
+    const owner = document.getElementById('owner-overview-panel');
+    if (!owner || !owner.parentNode) return null;
+    if (!document.getElementById('ff-bl-style')) {
+      const st = document.createElement('style');
+      st.id = 'ff-bl-style';
+      st.textContent = `
+        #owner-branches-live{margin:14px 0}
+        #owner-branches-live .ff-bl-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+        #owner-branches-live .ff-bl-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+        #owner-branches-live .ff-bl-card{padding:14px;border-radius:14px}
+        #owner-branches-live .ff-bl-sales{font-size:1.5rem;font-weight:800;margin:4px 0}
+        #owner-branches-live .ff-bl-up{color:#16a34a}#owner-branches-live .ff-bl-down{color:#dc2626}
+        #owner-branches-live .ff-bl-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:8px 0;font-size:.78rem}
+        #owner-branches-live .ff-bl-stats b{display:block;font-size:1rem}
+        #owner-branches-live .ff-bl-pay{display:flex;flex-wrap:wrap;gap:4px;font-size:.72rem;margin:6px 0}
+        #owner-branches-live .ff-bl-pay span{padding:2px 8px;border-radius:999px;background:rgba(127,127,127,.15)}
+        #owner-branches-live .ff-bl-week{display:flex;align-items:flex-end;gap:3px;height:34px;margin-top:6px}
+        #owner-branches-live .ff-bl-week i{flex:1;border-radius:3px 3px 0 0;background:currentColor;opacity:.35;min-height:2px}
+        #owner-branches-live .ff-bl-week i.today{opacity:.9}
+        #owner-branches-live .ff-bl-warn{color:#dc2626;font-weight:700}`;
+      document.head.appendChild(st);
+    }
+    box = document.createElement('div');
+    box.id = 'owner-branches-live';
+    owner.parentNode.insertBefore(box, owner.nextSibling);
+    return box;
+  }
+
+  function renderBranchesLive(d) {
+    const box = ensureBranchesPanel();
+    if (!box) return;
+    if (!d || !Array.isArray(d.branches) || !d.branches.length) { box.innerHTML = ''; return; }
+    const change = (pct) => pct == null ? '<span style="opacity:.7">no sales yesterday</span>'
+      : `<span class="${pct >= 0 ? 'ff-bl-up' : 'ff-bl-down'}">${pct >= 0 ? '▲' : '▼'} ${esc(Math.abs(pct))}% vs yesterday</span>`;
+    const week = (w) => { const max = Math.max(1, ...w.map(x => x.sales)); return `<div class="ff-bl-week" role="img" aria-label="Last 7 days">${w.map((x, i) => `<i class="${i === w.length - 1 ? 'today' : ''}" style="height:${Math.max(4, Math.round(x.sales / max * 100))}%" title="${esc(x.date)}: ${esc(money(x.sales))}"></i>`).join('')}</div>`; };
+    const when = (iso) => iso ? new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—';
+    const t = d.totals;
+    const isToday = d.date === d.today;
+    box.innerHTML = `
+      <div class="ff-bl-head">
+        <h3 style="margin:0">🏪 ${d.branches.length > 1 ? `All ${d.branches.length} branches` : 'Your branch'} ${isToday ? 'right now' : 'on ' + esc(d.date)}</h3>
+        <small style="opacity:.75">Total ${esc(money(t.sales))} · ${esc(t.bills)} bills · ${change(t.change_pct)} · updated ${esc(new Date(d.generated_at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }))}</small>
+      </div>
+      <div class="ff-bl-grid">${d.branches.map(b => `
+        <div class="ff-card ff-bl-card" data-branch-id="${esc(b.branch_id)}">
+          <div style="display:flex;justify-content:space-between;gap:6px"><b>${esc(b.branch_name)}${b.is_primary ? ' ⭐' : ''}</b><small style="opacity:.7">${esc(b.city || '')}</small></div>
+          <div class="ff-bl-sales">${esc(money(b.today.sales))}</div>
+          <div style="font-size:.78rem">${change(b.change_pct)}</div>
+          <div class="ff-bl-stats">
+            <div><b>${esc(b.today.bills)}</b>bills</div>
+            <div><b>${esc(money(b.today.avg_bill))}</b>avg bill</div>
+            <div><b>${esc(money(b.collected))}</b>collected</div>
+            <div><b>${esc(b.open_bills)}</b>open bills${b.open_due > 0 ? ` · ${esc(money(b.open_due))} due` : ''}</div>
+            <div><b>${esc(b.busy_tables)}/${esc(b.tables)}</b>tables busy</div>
+            <div><b>${esc(b.kitchen_waiting)}</b>dishes in kitchen</div>
+          </div>
+          ${b.payments.length ? `<div class="ff-bl-pay">${b.payments.map(p => `<span>${esc(p.method.toUpperCase())} ${esc(money(p.amount))}</span>`).join('')}</div>` : ''}
+          <div style="font-size:.76rem">
+            ${b.top_item ? `Best seller: <b>${esc(b.top_item)}</b> · ` : ''}Last bill: ${esc(when(b.last_bill_at))}
+            ${b.refunds > 0 ? ` · Refunds ${esc(money(b.refunds))}` : ''}${b.voided > 0 ? ` · ${esc(b.voided)} voided` : ''}
+            ${b.low_stock > 0 ? `<div class="ff-bl-warn">⚠ ${esc(b.low_stock)} item(s) low on stock</div>` : ''}
+          </div>
+          ${week(b.week)}
+        </div>`).join('')}</div>`;
+  }
+
+  let branchesTimer = null;
+  async function loadBranchesLive() {
+    try {
+      const d = await getJson('/api/owner/branches-live');
+      renderBranchesLive(d);
+    } catch (err) {
+      const box = document.getElementById('owner-branches-live');
+      if (box) box.innerHTML = err.status === 403 || err.status === 401 ? '' : `<div class="ff-card ff-error">Branch view unavailable: ${esc(err.message)}</div>`;
+    }
+    clearTimeout(branchesTimer);
+    // refresh every minute while the dashboard is open
+    branchesTimer = setTimeout(() => {
+      const sec = document.getElementById('section-dashboard');
+      if (sec && sec.classList.contains('active') && !document.hidden) loadBranchesLive();
+      else branchesTimer = null;
+    }, 60000);
+  }
+  window.loadBranchesLive = loadBranchesLive;
 
   if (typeof window.loadDashboard === 'function') {
     const origLoadDashboard = window.loadDashboard;

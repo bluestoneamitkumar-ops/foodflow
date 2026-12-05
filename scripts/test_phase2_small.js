@@ -64,6 +64,16 @@ async function signIn(browser, phone, pin, { onExternal } = {}) {
   return { ctx, page };
 }
 
+// page.waitForFunction does not wait for a Promise, so async checks are polled from here
+async function until(page, fn, arg, ms = 15000, what = 'condition') {
+  const end = Date.now() + ms;
+  for (;;) {
+    if (await page.evaluate(fn, arg).catch(() => false)) return;
+    if (Date.now() > end) throw new Error('timed out waiting for ' + what);
+    await new Promise(r => setTimeout(r, 250));
+  }
+}
+
 async function main() {
   const src = new Database(testDbSource(), { readonly: true });
   await src.backup(TMP_DB);
@@ -211,12 +221,12 @@ async function main() {
     await test('The POS opens offline after one online visit (new versioned shell cache)', async () => {
       const { ctx, page } = await signIn(browser, '7696639192', TOWN_PIN);
       await page.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready);
-      await page.waitForFunction(async () => {
+      await until(page, async () => {
         const keys = await caches.keys();
         if (!keys.includes('foodflow-admin-shell-v2')) return false;
         const c = await caches.open('foodflow-admin-shell-v2');
         return !!(await c.match('/admin/admin.js', { ignoreSearch: true }));
-      }, null, { timeout: 20000 });
+      }, null, 20000);
       await ctx.setOffline(true);
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(1500);

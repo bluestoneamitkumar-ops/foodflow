@@ -3577,6 +3577,13 @@ async function loadCommonData() {
     if (setRes && typeof setRes === 'object' && !setRes.error) {
       window.currentSettings = setRes;
       currentSettings = setRes;
+      // Phase 3b: the sidebar shows the signed-in business's own logo (or initials) from the first load,
+      // not Townside's built-in logo until Settings is opened
+      try {
+        const bLogo = document.querySelector('.brand .logo img');
+        const own = setRes.cafe_logo && (setRes.cafe_logo !== '/logo.png' || window.getAdminActiveCafeId() === 'townside') ? setRes.cafe_logo : setRes.cafe_logo_fallback;
+        if (bLogo && own) { bLogo.src = own; bLogo.alt = setRes.cafe_name || 'Logo'; }
+      } catch (_) { }
     }
     categories = Array.isArray(cRes) ? cRes : [];
     categoriesList = categories;
@@ -13188,6 +13195,12 @@ function renderReceipt(orderId, order, orderNumber) {
           <div style="display:flex; justify-content:space-between; margin-bottom:2px">
             <span>🥫 Extra Dip / Sauce${(order.extra_dip_name || order.dip_name) ? ` (${escapeHtml(order.extra_dip_name || order.dip_name)})` : ''}:</span>
             <span>+₹${dip.toFixed(2)}</span>
+          </div>
+        ` : ''}
+        ${Math.abs(Number(order.round_off) || 0) >= 0.01 ? `
+          <div style="display:flex; justify-content:space-between; margin-bottom:2px">
+            <span>Round-off:</span>
+            <span>${Number(order.round_off) < 0 ? '−' : '+'}₹${Math.abs(Number(order.round_off)).toFixed(2)}</span>
           </div>
         ` : ''}
         <div style="display:flex; justify-content:space-between; font-size:14.5px; font-weight:900; margin-top:4px; border-top:1.5px solid #000; padding-top:4px">

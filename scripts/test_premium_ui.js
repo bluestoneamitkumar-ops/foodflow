@@ -56,7 +56,8 @@ async function signIn(browser, opts, phone, pin) {
   await page.click('#btn-admin-verify-pin');
   await page.waitForFunction(() => !!localStorage.getItem('townside_token'), null, { timeout: 15000 });
   await page.waitForSelector('#owner-overview-panel .ff-hero', { timeout: 20000 });
-  await page.waitForTimeout(1800);
+  await page.waitForFunction(() => !document.getElementById('ff-boot'), null, { timeout: 15000 }).catch(() => { });
+  await page.waitForTimeout(600);
   return { ctx, page };
 }
 
@@ -67,9 +68,17 @@ async function main() {
   { const d = new Database(TMP_DB); d.prepare("UPDATE cafes SET manager_passcode = ? WHERE id = 'townside'").run(TOWN_PIN); d.close(); }
   const child = spawn(process.execPath, [path.join(ROOT, 'backend', 'server.js')], {
     cwd: ROOT, stdio: 'ignore',
-    env: { ...process.env, PORT: String(PORT), CAFE_DB_NAME: TMP_DB, CAFE_DB_JOURNAL: 'MEMORY', WHATSAPP_DISABLE_AUTO_INIT: '1', TRUST_PROXY: '0' }
+    env: { ...process.env, PORT: String(PORT), CAFE_DB_NAME: TMP_DB, CAFE_DB_JOURNAL: 'MEMORY', WHATSAPP_DISABLE_AUTO_INIT: '1', TRUST_PROXY: '0', BILLING_JOB_DISABLE: '1' }
   });
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
+  // Steadier runs: outside sites (fonts, maps) never hold up a page load, so 'networkidle' and
+  // timings no longer depend on the network. Every check below waits for its condition, not a fixed time.
+  const rawNewContext = browser.newContext.bind(browser);
+  browser.newContext = async (opts) => {
+    const ctx = await rawNewContext(opts);
+    await ctx.route(/^https?:\/\/(?!127\.0\.0\.1)/, r => r.abort());
+    return ctx;
+  };
   try {
     for (let i = 0; i < 80; i++) { try { if ((await api('GET', '/api/public/cafe-info')).status === 200) break; } catch (_) { } await new Promise(r => setTimeout(r, 250)); }
 
@@ -88,7 +97,7 @@ async function main() {
       await page.click('#sidebar-nav .ff-nav-group[data-ff-group="System"]');
       await page.click('#sidebar-nav .ff-nav-group[data-ff-group="System"]').catch(() => { });
       await page.evaluate(() => window.switchSection('settings'));
-      await page.waitForTimeout(600);
+      await page.waitForFunction(() => getComputedStyle(document.getElementById('section-settings')).display === 'block', null, { timeout: 10000 }).catch(() => { });
       const s = await page.evaluate(() => ({ shown: getComputedStyle(document.getElementById('section-settings')).display, btn: getComputedStyle(document.querySelector('#sidebar-nav .nav-item[data-section="settings"]')).display }));
       assert.strictEqual(s.shown, 'block', 'settings section not shown');
       assert.notStrictEqual(s.btn, 'none', 'active tab hidden inside a folded group');
@@ -105,7 +114,8 @@ async function main() {
       const shown = await page.evaluate(() => [...document.querySelectorAll('#sidebar-nav .nav-item[data-section]')].filter(b => getComputedStyle(b).display !== 'none').map(b => b.dataset.section));
       assert.deepStrictEqual(shown, ['kds'], 'filter result: ' + shown.join(', '));
       await page.press('#ff-nav-find', 'Enter');
-      await page.waitForTimeout(800);
+      await page.waitForFunction(() => (document.querySelector('.section.active') || {}).id === 'section-kds', null, { timeout: 10000 }).catch(() => { });
+      await page.waitForTimeout(200);
       const cur = await page.evaluate(() => (document.querySelector('.section.active') || {}).id);
       assert.strictEqual(cur, 'section-kds');
       const all = await page.evaluate(() => [...document.querySelectorAll('#sidebar-nav .nav-item[data-section]')].filter(b => b.style.display !== 'none' && getComputedStyle(b).display === 'none' && !b.classList.contains('ff-folded')).length);
@@ -115,6 +125,8 @@ async function main() {
 
     await test('Overview hero shows the business name and settles on the exact sales figure', async () => {
       const { ctx, page } = await signIn(browser, { viewport: { width: 1440, height: 900 } }, '7696639192', TOWN_PIN);
+      const want = await page.evaluate(async () => { const d = await (await fetch('/api/owner/overview')).json(); return '₹' + Number(d.today.sales || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 }); });
+      await page.waitForFunction((w) => (document.querySelector('.ff-hero .ff-hero-value') || {}).textContent === w, want, { timeout: 10000 }).catch(() => { });
       const r = await page.evaluate(() => ({
         name: document.querySelector('.ff-hero h2').textContent,
         shown: document.querySelector('.ff-hero .ff-hero-value').textContent,
@@ -154,7 +166,12 @@ async function main() {
         const p = window.fetch('/api/public/cafe-info', { method: 'POST' }).catch(() => null);
         await new Promise(r => setTimeout(r, 300));
         const during = { busy: b.classList.contains('ff-busy'), aria: b.getAttribute('aria-busy'), bar: (document.getElementById('ff-progress') || {}).className, text: b.textContent };
-        await p; await new Promise(r => setTimeout(r, 1300));
+        await p;
+        for (let i = 0; i < 80; i++) {
+          const bar = (document.getElementById('ff-progress') || {}).className;
+          if (!b.classList.contains('ff-busy') && b.getAttribute('aria-busy') === null && bar !== 'run') break;
+          await new Promise(r => setTimeout(r, 100));
+        }
         const after = { busy: b.classList.contains('ff-busy'), aria: b.getAttribute('aria-busy'), bar: (document.getElementById('ff-progress') || {}).className, text: b.textContent };
         b.remove();
         return { during, after };
@@ -163,6 +180,7 @@ async function main() {
       assert.strictEqual(r.after.busy, false, 'button stuck in busy state');
       assert.strictEqual(r.after.aria, null, 'aria-busy left behind');
       assert.notStrictEqual(r.after.bar, 'run', 'progress line never cleared');
+      await page.waitForFunction(() => !document.getElementById('ff-boot'), null, { timeout: 10000 }).catch(() => { });
       const boot = await page.evaluate(() => !!document.getElementById('ff-boot'));
       assert.strictEqual(boot, false, 'start-up screen never left');
       await ctx.close();
@@ -180,7 +198,8 @@ async function main() {
         assert.strictEqual(before.iframes, 0, 'map must not load before it is asked for');
         assert(!/\d(\.\d)?\s*(★|stars?|rated)|“|"[^"]{20,}"/i.test(before.reviews), 'reviews block shows a rating or a quote: ' + before.reviews);
         for (let y = 0; y < 9000; y += 450) { await page.mouse.wheel(0, 450); await page.waitForTimeout(50); }
-        await page.waitForTimeout(1500);
+        await page.waitForFunction(() => [...document.querySelectorAll('.wp-stagger > *, .reveal-on-scroll')].every(e => getComputedStyle(e).opacity === '1')
+          && document.getElementById('wp-top').classList.contains('show'), null, { timeout: 10000 }).catch(() => { });
         const r = await page.evaluate(() => ({
           hidden: [...document.querySelectorAll('.wp-stagger > *, .reveal-on-scroll')].filter(e => getComputedStyle(e).opacity !== '1').length,
           top: document.getElementById('wp-top').classList.contains('show'),
@@ -190,6 +209,7 @@ async function main() {
         assert(r.top, 'back-to-top button never appeared');
         assert(/google\.com\/maps\/search/.test(r.link), 'review link: ' + r.link);
         await page.click('#wp-map-load');
+        await page.waitForSelector('#wp-map-card iframe', { state: 'attached', timeout: 5000 }).catch(() => { });
         const after = await page.evaluate(() => document.querySelector('#wp-map-card iframe') && document.querySelector('#wp-map-card iframe').getAttribute('src'));
         assert(after && /maps\.google\.com\/maps\?q=.+output=embed/.test(after), 'map did not load on click');
         assert.deepStrictEqual(errs, [], 'page errors: ' + errs.join(' | '));
@@ -203,10 +223,18 @@ async function main() {
       const page = await ctx.newPage(); page.errs = [];
       page.on('pageerror', e => page.errs.push(e.message));
       await page.goto(BASE + '/Menu/', { waitUntil: 'load' });
-      const guest = page.getByText(/Browse Menu as Guest/i).first();
-      if (await guest.isVisible().catch(() => false)) await guest.click();
+      // The sign-in card can open a moment after load (it opened before or after a one-time check,
+      // which made runs flaky): keep closing it as a guest until the page has stayed clear for a second.
       await page.waitForSelector('#menu-cont .dc', { timeout: 15000 });
-      await page.waitForTimeout(800);
+      const guest = page.getByText(/Browse Menu as Guest/i).first();
+      for (let clear = 0, i = 0; clear < 5 && i < 60; i++) {
+        if (await guest.isVisible().catch(() => false)) { await guest.click().catch(() => { }); clear = 0; }
+        else if (await page.evaluate(() => !!document.querySelector('#auth-screen.show'))) clear = 0;
+        else clear++;
+        await page.waitForTimeout(200);
+      }
+      await page.waitForFunction(() => document.body.classList.contains('ffq'), null, { timeout: 8000 }).catch(() => { });
+      await page.waitForTimeout(400);
       return { ctx, page };
     }
 
@@ -225,16 +253,22 @@ async function main() {
       assert(r.fizz.length > 0 && r.fizz.every(n => /cold|ice|shake|smoothie|mojito|lemonade|soda|cooler|frapp|lassi|juice|mocktail|float|slush/i.test(n)), 'bubbles on: ' + r.fizz.slice(0, 5));
       assert.strictEqual(r.both, 0, 'a dish has both steam and bubbles');
       // photos settle to fully visible
-      await page.waitForTimeout(3800);
+      await page.waitForFunction(() => document.querySelectorAll('#menu-cont .ffm-wait').length === 0, null, { timeout: 15000 }).catch(() => { });
       const waiting = await page.evaluate(() => document.querySelectorAll('#menu-cont .ffm-wait').length);
       assert.strictEqual(waiting, 0, 'photos still hidden behind the shimmer');
       // add to cart: the cart count goes up exactly as before, a flying photo appears and is cleaned up
       const before = await page.evaluate(() => Number(document.getElementById('bag-dot').textContent) || 0);
+      // count flying photos as they appear (a slow machine may finish the flight before a fixed-time look)
+      await page.evaluate(() => {
+        window.__ffFly = 0;
+        new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.classList && n.classList.contains('ffm-fly')) window.__ffFly++; })))
+          .observe(document.body, { childList: true, subtree: true });
+      });
       await page.locator('#menu-cont .dc-add-btn').first().click();
-      await page.waitForTimeout(150);
-      const ghosts = await page.evaluate(() => document.querySelectorAll('.ffm-fly').length);
+      await page.waitForFunction(() => window.__ffFly > 0, null, { timeout: 3000 }).catch(() => { });
+      const ghosts = await page.evaluate(() => window.__ffFly);
       assert.strictEqual(ghosts, 1, 'no flying photo');
-      await page.waitForTimeout(1300);
+      await page.waitForFunction((b) => document.querySelectorAll('.ffm-fly').length === 0 && (Number(document.getElementById('bag-dot').textContent) || 0) === b + 1, before, { timeout: 8000 }).catch(() => { });
       const after = await page.evaluate(() => ({ n: Number(document.getElementById('bag-dot').textContent) || 0, ghosts: document.querySelectorAll('.ffm-fly').length, hiddenAgain: document.querySelectorAll('#menu-cont .ffm-wait').length }));
       assert.strictEqual(after.n, before + 1, 'cart count changed wrongly');
       assert.strictEqual(after.ghosts, 0, 'flying photo left behind');
@@ -268,7 +302,8 @@ async function main() {
       // a tab picks the real category and lists only its dishes
       const slug = await page.evaluate(() => [...document.querySelectorAll('.ffq-tab')].find(t => t.dataset.s && t.dataset.s !== 'all').dataset.s);
       await page.click(`.ffq-tab[data-s="${slug}"]`);
-      await page.waitForTimeout(900);
+      await page.waitForFunction((s) => document.querySelector('.ffq-tab.on')?.dataset.s === s && document.querySelector('#cats .cat-item.on')?.dataset.s === s
+        && document.getElementById('menu-title').getBoundingClientRect().top < 300, slug, { timeout: 8000 }).catch(() => { });
       const t = await page.evaluate((slug) => ({
         tile: document.querySelector('#cats .cat-item.on')?.dataset.s, tab: document.querySelector('.ffq-tab.on')?.dataset.s,
         shown: document.querySelectorAll('#menu-cont .dc').length, expected: S.items.filter(i => i.available !== 0 && i.category_slug === slug).length,
@@ -279,7 +314,7 @@ async function main() {
       assert.strictEqual(t.shown, t.expected, 'wrong dishes listed');
       assert(t.menuTop < 300, 'did not scroll to the dishes: ' + t.menuTop);
       await page.locator('#menu-cont .dc-add-btn').first().click();
-      await page.waitForTimeout(900);
+      await page.waitForFunction(() => document.getElementById('float-cart').classList.contains('show') && document.getElementById('bag-dot').textContent === '1', null, { timeout: 8000 }).catch(() => { });
       const c = await page.evaluate(() => ({ show: document.getElementById('float-cart').classList.contains('show'), cnt: document.getElementById('fc-cnt').textContent, bag: document.getElementById('bag-dot').textContent }));
       assert(c.show && c.cnt === '1x' && c.bag === '1', 'cart pill wrong: ' + JSON.stringify(c));
       // order tracking: the ETA becomes a big number, the text stays the same
@@ -318,7 +353,11 @@ async function main() {
     await test('Customer menu with reduced motion: no steam, no bubbles, nothing animating or hidden', async () => {
       const { ctx, page } = await openMenu({ viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
       await page.locator('#menu-cont .dc-add-btn').first().click();
-      await page.waitForTimeout(300);
+      await page.waitForFunction(() => {
+        const scope = [...document.querySelectorAll('#menu-cont *, #cats *, .hero-card, .hero-card *, .ffq-top *, .ffq-tabs *, #float-cart, .page.active')];
+        return !scope.some(e => getComputedStyle(e).animationName !== 'none' && !e.classList.contains('ske'))
+          && [...document.querySelectorAll('#menu-cont .dc-imgw img')].every(i => getComputedStyle(i).opacity === '1');
+      }, null, { timeout: 5000 }).catch(() => { });
       const r = await page.evaluate(() => {
         const vis = e => getComputedStyle(e).display !== 'none';
         const scope = [...document.querySelectorAll('#menu-cont *, #cats *, .hero-card, .hero-card *, .ffq-top *, .ffq-tabs *, #float-cart, .page.active')];
@@ -342,7 +381,11 @@ async function main() {
       const { ctx, page } = await signIn(browser, { viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' }, '7696639192', TOWN_PIN);
       for (const s of ['dashboard', 'pos', 'tables', 'kds', 'inventory']) {
         await page.evaluate((x) => window.switchSection(x), s);
-        await page.waitForTimeout(500);
+        await page.waitForFunction((x) => {
+          const sec = document.querySelector('.section.active');
+          return sec && sec.id === 'section-' + x && [...sec.querySelectorAll('.ff-reveal')].every(e => getComputedStyle(e).opacity === '1')
+            && ![...sec.querySelectorAll('*')].some(e => getComputedStyle(e).animationName !== 'none');
+        }, s, { timeout: 5000 }).catch(() => { });
         const r = await page.evaluate(() => {
           const sec = document.querySelector('.section.active');
           const hidden = [...sec.querySelectorAll('.ff-reveal')].filter(e => getComputedStyle(e).opacity !== '1').length;

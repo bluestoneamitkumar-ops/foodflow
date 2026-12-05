@@ -37,7 +37,7 @@
     wrap.id = 'saas-topbar-group';
     wrap.className = 'saas-topbar-group';
     wrap.innerHTML = `
-      <button type="button" id="saas-sync-pill" class="saas-pill-btn online" onclick="window.TownsideOfflinePOS?.flushOfflinePosQueue()" title="Offline POS Outbox Status">🟢 POS Synced</button>
+      <button type="button" id="saas-sync-pill" class="saas-pill-btn online" onclick="window.TownsideOfflinePOS?.showFailedBills()" title="Offline POS Outbox Status">🟢 POS Synced</button>
       <button type="button" id="saas-theme-btn" class="saas-pill-btn" onclick="window.TownsideSaaS.toggleTheme()" title="Switch Light/Dark Theme">☀️ Light</button>
       <button type="button" class="saas-pill-btn" onclick="window.TownsideSaaS.openHub('overview')" title="Branches, Team, Global Tax, AI Forecast & Plans">🚀 SaaS Hub</button>
     `;
