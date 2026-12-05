@@ -820,6 +820,20 @@ app.delete('/api/whatsapp-gateway/media-library/:id', (req, res) => {
 // ==========================================
 // MULTI-CAFE SAAS & FRANCHISE PORTAL APIS
 // ==========================================
+// Phase 2d (BUG-19): QR codes are drawn by this server, not sent to an outside QR website
+// (UPI payment strings and links never leave the business's own server).
+app.get('/api/public/qr.svg', async (req, res) => {
+  const data = String(req.query.data || '');
+  if (!data || data.length > 600) return res.status(400).type('text/plain').send('QR text must be 1-600 characters');
+  try {
+    const svg = await QRCode.toString(data, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+    res.set('Cache-Control', 'private, max-age=86400');
+    res.type('image/svg+xml').send(svg);
+  } catch (_) {
+    res.status(400).type('text/plain').send('Could not draw this QR code');
+  }
+});
+
 app.get('/api/public/cafe-info', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const c = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId);
@@ -5948,7 +5962,9 @@ app.get(['/api/audit-log', '/api/audit'], (req, res) => {
     const term = `%${search.trim()}%`;
     params.push(term, term, term, term);
   }
-  const maxLimit = limit ? Number(limit) : 300;
+  // Phase 2d (BUG-20): a bad or negative limit never breaks the page or returns everything
+  const asked = Math.floor(Number(limit));
+  const maxLimit = Number.isFinite(asked) && asked > 0 ? Math.min(asked, 1000) : 300;
   sql += ` ORDER BY created_at DESC LIMIT ${maxLimit}`;
   res.json(db.prepare(sql).all(...params));
 });

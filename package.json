@@ -5,7 +5,7 @@
     "start": "node backend/server.js",
     "admin": "node backend/server.js",
     "menu-static": "node server.js",
-    "test": "node scripts/test_foodflow_auth.js && node scripts/test_foodflow_tenancy.js && node scripts/test_phase0_security.js && node scripts/test_saas_full.js && node backend/phase8_test.js && node scripts/e2e_townside.js && node scripts/e2e_second_tenant.js && node scripts/test_foodflow_console.js && node scripts/test_cross_tenant_all_apis.js && node scripts/test_themes.js && node scripts/test_phase4a_ui.js && node scripts/test_phase4b_defaults.js && node scripts/test_phase5_billing.js && node scripts/test_phase6_branches.js && node scripts/test_phase7_postgres.js && node scripts/test_phase7_billing_pg.js && node scripts/test_premium_ui.js && node scripts/test_xss_escape.js && node scripts/test_phase2_money.js && node scripts/test_phase2_stock_data.js",
+    "test": "node scripts/test_foodflow_auth.js && node scripts/test_foodflow_tenancy.js && node scripts/test_phase0_security.js && node scripts/test_saas_full.js && node backend/phase8_test.js && node scripts/e2e_townside.js && node scripts/e2e_second_tenant.js && node scripts/test_foodflow_console.js && node scripts/test_cross_tenant_all_apis.js && node scripts/test_themes.js && node scripts/test_phase4a_ui.js && node scripts/test_phase4b_defaults.js && node scripts/test_phase5_billing.js && node scripts/test_phase6_branches.js && node scripts/test_phase7_postgres.js && node scripts/test_phase7_billing_pg.js && node scripts/test_premium_ui.js && node scripts/test_xss_escape.js && node scripts/test_phase2_money.js && node scripts/test_phase2_stock_data.js && node scripts/test_phase2_small.js",
     "test:auth": "node scripts/test_foodflow_auth.js",
     "test:security": "node scripts/test_phase0_security.js",
     "test:saas": "node scripts/test_saas_full.js",
@@ -29,7 +29,8 @@
     "test:premium": "node scripts/test_premium_ui.js",
     "test:xss": "node scripts/test_xss_escape.js",
     "test:money": "node scripts/test_phase2_money.js",
-    "test:stock": "node scripts/test_phase2_stock_data.js"
+    "test:stock": "node scripts/test_phase2_stock_data.js",
+    "test:small": "node scripts/test_phase2_small.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.0-rc14",
@@ -39,7 +40,7 @@
     "pg": "^8.23.1",
     "qrcode": "^1.5.4",
     "sharp": "^0.35.5",
-    "ws": "^8.22.0",
+    "ws": "^8.23.1",
     "xlsx": "^0.18.5"
   },
   "description": "FoodFlow multi-tenant restaurant SaaS (first tenant: Townside Cafe)",

@@ -17177,7 +17177,45 @@ function switchSocialEngineTab(tab) {
     if (el) el.style.display = (t === tab) ? 'block' : 'none';
     if (btn) btn.classList.toggle('active', t === tab);
   });
+  if (tab === 'standee') fillSocialStandees();
 }
+
+// Phase 2d (BUG-19): table standees show the signed-in business's own name and links, and the
+// QR codes are drawn by our own server. Townside keeps the links it always printed.
+function businessSocialLinks() {
+  const s = window.currentSettings || {};
+  const cafeId = typeof window.getAdminActiveCafeId === 'function' ? window.getAdminActiveCafeId() : '';
+  const isTownside = cafeId === 'townside';
+  const handle = String(s.instagram_handle || (isTownside ? 'townsidecafe' : '')).trim().replace(/^@/, '');
+  const instagram = /^https:\/\//i.test(String(s.instagram_url || '')) ? String(s.instagram_url) : (/^[A-Za-z0-9._]{1,30}$/.test(handle) ? `https://instagram.com/${handle}` : '');
+  const reviewRaw = String(s.google_review_url || (isTownside ? 'https://g.page/r/townsidecafe/review' : '')).trim();
+  return { name: String(s.cafe_name || '').trim(), tagline: String(s.cafe_tagline || '').trim(), handle: instagram ? handle : '', instagram, review: /^https:\/\//i.test(reviewRaw) ? reviewRaw : '' };
+}
+function localQrSrc(text) { return `${API}/public/qr.svg?data=${encodeURIComponent(text)}`; }
+function fillSocialStandees() {
+  const l = businessSocialLinks();
+  const setText = (id, t) => { const el = document.getElementById(id); if (el) el.textContent = t; };
+  const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
+  const setImg = (id, url) => { const el = document.getElementById(id); if (el && url) el.src = localQrSrc(url); };
+  // Google review / Instagram modal
+  setText('gqr-cafe-name', l.name);
+  setText('gqr-cafe-tagline', l.tagline);
+  show('gqr-cafe-tagline', !!l.tagline);
+  const main = l.review || l.instagram;
+  show('gqr-qr-box', !!main);
+  setImg('gqr-qr-img', main);
+  const cta = [l.handle ? `📸 Follow @${l.handle}` : '', l.review ? 'Rate us on Google' : ''].filter(Boolean).join(' & ');
+  setText('gqr-cta', cta || 'Add your Instagram handle and Google review link to print this standee.');
+  // Social engine standee tab
+  show('soc-standee-ig', !!l.instagram);
+  setImg('soc-standee-ig-img', l.instagram);
+  show('soc-standee-review', !!l.review);
+  setImg('soc-standee-review-img', l.review);
+  const missing = [!l.instagram ? 'Instagram handle' : '', !l.review ? 'Google review link' : ''].filter(Boolean);
+  setText('soc-standee-missing', missing.length ? `Not set yet for this business: ${missing.join(' and ')}.` : '');
+  show('soc-standee-missing', missing.length > 0);
+}
+window.fillSocialStandees = fillSocialStandees;
 
 function onPOSCrPlatformChange(val) {
   const actSelect = document.getElementById('pos-cr-action');
@@ -17826,6 +17864,7 @@ function applySocialRewardToPOS(claimId) {
 }
 
 function openGoogleQRModal() {
+  fillSocialStandees();
   openModal('google-qr-modal');
 }
 
@@ -20485,7 +20524,7 @@ function toggleDirectGeminiKeyVisibility() {
 function updateTSPreview(imgId, url) {
   const img = document.getElementById(imgId);
   if (img && url) {
-    img.src = url;
+    img.src = previewImageUrl(url, String(imgId).replace(/^ts-banner-prev-/, ''));
   }
 }
 
@@ -20686,7 +20725,7 @@ function renderThemeStudioBanners(existingBanners = {}) {
         </div>
         <div style="display:flex; gap:12px; align-items:center; margin-bottom:10px">
           <div style="width:110px; height:50px; border-radius:6px; overflow:hidden; border:1px dashed var(--navy-border); background:#000; flex-shrink:0">
-            <img id="ts-banner-prev-${sec.id}" src="${bannerUrl}" style="width:100%; height:100%; object-fit:cover" />
+            <img id="ts-banner-prev-${sec.id}" src="${previewImageUrl(bannerUrl, sec.id)}" style="width:100%; height:100%; object-fit:cover" />
           </div>
           <div style="flex:1">
             <input type="text" id="ts-banner-url-${sec.id}" value="${bannerUrl}" placeholder="Image URL (e.g. ${sec.defaultImg})" oninput="updateTSPreview('ts-banner-prev-${sec.id}', this.value)" style="font-size:0.75rem; font-family:monospace; margin-bottom:4px" />
@@ -20723,8 +20762,11 @@ async function loadThemeStudioData() {
       updateTSPreview('ts-hero-bg-preview', config.hero_bg || 'hero_bg.jpg?v=6.0');
     }
     if (document.getElementById('ts-logo-url')) {
-      document.getElementById('ts-logo-url').value = config.logo || 'logo.png';
-      updateTSPreview('ts-logo-preview', config.logo || 'logo.png');
+      // Phase 2d (BUG-21): the business's own logo; 'logo.png' pointed at a file that is not in /admin/
+      // A saved bare file name ('logo.png') means the site root, where the menu reads it from
+      const tsLogo = previewImageUrl(config.logo || ((window.currentSettings || {}).cafe_logo) || '');
+      document.getElementById('ts-logo-url').value = tsLogo;
+      updateTSPreview('ts-logo-preview', tsLogo);
     }
 
     // Circle Border Style
@@ -20833,9 +20875,9 @@ async function loadThemeStudioData() {
 }
 
 function updateMockupPreview() {
-  const logoUrl = document.getElementById('ts-logo-url')?.value || 'logo.png';
+  const logoUrl = document.getElementById('ts-logo-url')?.value || ((window.currentSettings || {}).cafe_logo) || '';
   const logoMock = document.getElementById('ts-mockup-logo');
-  if (logoMock) logoMock.src = logoUrl;
+  if (logoMock && logoUrl) logoMock.src = logoUrl;
 
   const bgDark = document.getElementById('ts-col-bg-dark')?.value || '#0a2114';
   const bgMid = document.getElementById('ts-col-bg-mid')?.value || '#113620';
@@ -21230,10 +21272,20 @@ function switchVisualCustomizerTab(tabId) {
 window.switchVisualCustomizerTab = switchVisualCustomizerTab;
 
 // Update live preview image src
+// Phase 2d (BUG-21): previews never ask for a file we don't have. A bare file name ('logo.png') lives at
+// the site root (where the menu reads it), and an old guessed '/img_<slug>.jpg' we don't ship shows the
+// section's real picture instead. The saved value itself is left as the owner set it.
+function previewImageUrl(val, slug) {
+  const v = String(val || '').trim();
+  if (!v) return '';
+  if (/^\/img_[\w-]+\.jpg$/i.test(v) && !Object.values(categoryThumbMap).includes(v)) return categoryThumbMap[slug] || '/combos_bg.jpg';
+  if (!/^(\/|https?:|data:|blob:)/i.test(v)) return '/' + v;
+  return v;
+}
 function updateVisualPreview(key, val) {
   const prev = document.getElementById('vc-prev-' + key);
   if (prev && val) {
-    prev.src = val;
+    prev.src = previewImageUrl(val, String(key).replace(/^banner-/, ''));
   }
 }
 window.updateVisualPreview = updateVisualPreview;
@@ -22289,7 +22341,10 @@ function renderDynamicCategoryBanners(categoriesList, themeConfig) {
 
   container.innerHTML = allSections.map(s => {
     const slug = s.slug;
-    const currentImg = sectionBanners[slug] || sectionBanners['banner-' + slug] || sectionBanners[slug + '-hero'] || ('/img_' + slug + '.jpg');
+    // Phase 2d (BUG-21): fall back to a picture that exists instead of guessing /img_<slug>.jpg (404)
+    // Older saves can hold such guessed names too: only keep a /img_*.jpg we actually ship.
+    const savedImg = sectionBanners[slug] || sectionBanners['banner-' + slug] || sectionBanners[slug + '-hero'] || '';
+    const currentImg = previewImageUrl(savedImg, slug) || categoryThumbMap[slug] || '/combos_bg.jpg';
     const promptText = buildCategoryBannerAIPrompt(s);
 
     return `

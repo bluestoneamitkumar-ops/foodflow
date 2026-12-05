@@ -1074,7 +1074,7 @@ function getRequiredPermissionForRequest(req) {
   }
   if (p.startsWith('/api/upi/')) return 'upi';
   if (p.startsWith('/api/theme') || p.startsWith('/api/themes') || p.startsWith('/api/festival')) return 'themes';
-  if (p.startsWith('/api/offers') || p.startsWith('/api/marketing')) return isRead ? 'offers:read' : 'offers';
+  if (p.startsWith('/api/offers') || p.startsWith('/api/marketing') || p.startsWith('/api/social-media-links')) return isRead ? 'offers:read' : 'offers';
   if (p.startsWith('/api/menu') || p.startsWith('/api/categories') || p.startsWith('/api/subcategories') || p.startsWith('/api/attributes') || p.startsWith('/api/dips') || p.startsWith('/api/music')) {
     return isRead ? 'menu:read' : 'menu';
   }

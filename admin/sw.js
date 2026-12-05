@@ -1,24 +1,40 @@
 'use strict';
 
-const CACHE_NAME = 'townside-saas-admin-v1';
+// Phase 2d (BUG-24): the offline shell is the real list of files the POS loads, and the cache is
+// versioned so an update replaces the old copy. Change CACHE_NAME whenever this list changes.
+const CACHE_NAME = 'foodflow-admin-shell-v2';
 const SHELL_ASSETS = [
   '/admin/',
   '/admin/index.html',
   '/admin/admin.css',
   '/admin/saas-modern.css',
+  '/admin/foodflow-ui.css',
+  '/admin/foodflow-pro.css',
+  '/app/ff-theme.css',
+  '/admin/admin.js',
   '/admin/offline-pos.js',
-  '/admin/saas-ui.js'
+  '/admin/saas-ui.js',
+  '/admin/platform-console.js',
+  '/admin/foodflow-ui.js',
+  '/admin/foodflow-pro.js',
+  '/admin/menu-look.js'
 ];
 
 self.addEventListener('install', (event) => {
+  // One missing file must not stop the rest from being cached
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(SHELL_ASSETS)).catch(() => { })
+    caches.open(CACHE_NAME).then(cache => Promise.all(SHELL_ASSETS.map(u => cache.add(u).catch(() => { })))).catch(() => { })
   );
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys()
+      .then(keys => Promise.all(keys.filter(k => k !== CACHE_NAME && /admin/.test(k)).map(k => caches.delete(k))))
+      .catch(() => { })
+      .then(() => self.clients.claim())
+  );
 });
 
 self.addEventListener('fetch', (event) => {
@@ -26,15 +42,17 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws') || event.request.method !== 'GET') {
     return;
   }
+  const shellFile = url.origin === self.location.origin && (url.pathname.startsWith('/admin/') || url.pathname === '/app/ff-theme.css');
   event.respondWith(
     fetch(event.request)
       .then(res => {
-        if (res.ok && url.pathname.startsWith('/admin/')) {
+        if (res.ok && shellFile) {
           const clone = res.clone();
           caches.open(CACHE_NAME).then(c => c.put(event.request, clone)).catch(() => { });
         }
         return res;
       })
-      .catch(() => caches.match(event.request))
+      // Offline: the exact URL first, then the same file without its ?v= version
+      .catch(() => caches.match(event.request).then(hit => hit || caches.match(event.request, { ignoreSearch: true })))
   );
 });

@@ -1552,7 +1552,7 @@ function openCheckout() {
   document.getElementById('upi-amt-lbl').textContent = `₹${tot}`;
   document.getElementById('upi-id-lbl').textContent = `UPI: ${S.activeCafe?.upi_id || ''}`;
   const upiStr = getUpiUri(tot, 'upi');
-  document.getElementById('upi-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(upiStr)}`;
+  document.getElementById('upi-qr-img').src = `${API}/public/qr.svg?data=${encodeURIComponent(upiStr)}`;
   document.getElementById('com').classList.add('open');
   startUpiAutoSync(`TEMP-${Date.now()}`, tot, false);
 }
@@ -2532,7 +2532,7 @@ function openOrderQr(id, amt, ticketId=0) {
   const vpa = S.activeCafe?.upi_id || '';
   document.getElementById('pos-qr-amt').textContent = `Order #${id} · ₹${amt}`;
   document.getElementById('pos-qr-vpa').textContent = `UPI ID: ${vpa}`;
-  document.getElementById('pos-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getUpiUri(amt,'upi'))}`;
+  document.getElementById('pos-qr-img').src = `${API}/public/qr.svg?data=${encodeURIComponent(getUpiUri(amt,'upi'))}`;
   const btn = document.getElementById('pos-qr-confirm-btn');
   btn.textContent = '✅ Manually Confirm — Mark Paid';
   btn.onclick = () => { closePosQrModal(); settleOrder(id, amt, 'upi', ticketId); };
@@ -2595,7 +2595,7 @@ function openPosUpiQr() {
   const vpa = S.activeCafe?.upi_id || '';
   document.getElementById('pos-qr-amt').textContent = `₹${tot}`;
   document.getElementById('pos-qr-vpa').textContent = `UPI ID: ${vpa}`;
-  document.getElementById('pos-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getUpiUri(tot,'upi'))}`;
+  document.getElementById('pos-qr-img').src = `${API}/public/qr.svg?data=${encodeURIComponent(getUpiUri(tot,'upi'))}`;
   const btn = document.getElementById('pos-qr-confirm-btn');
   btn.textContent = '✅ Payment Received — Send KOT';
   btn.onclick = () => { closePosQrModal(); submitPosBill(tot); };
@@ -2985,7 +2985,7 @@ function openRiderQr(id, amt) {
   const vpa = S.activeCafe?.upi_id || '';
   document.getElementById('pos-qr-amt').textContent = `COD Order #${id} · ₹${amt}`;
   document.getElementById('pos-qr-vpa').textContent = `UPI ID: ${vpa}`;
-  document.getElementById('pos-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getUpiUri(amt,'upi'))}`;
+  document.getElementById('pos-qr-img').src = `${API}/public/qr.svg?data=${encodeURIComponent(getUpiUri(amt,'upi'))}`;
   const btn = document.getElementById('pos-qr-confirm-btn');
   btn.textContent = '✅ Customer Paid UPI — Mark Delivered';
   btn.onclick = () => { closePosQrModal(); riderDeliverOrder(id, amt, false, 'upi'); };
@@ -4265,7 +4265,7 @@ function renderSlipBody() {
     </div>
     <div class="ts-qr">
       <div style="font-size:10.5px;font-weight:900;">SCAN &amp; PAY VIA UPI · ₹${tot.toFixed(2)}</div>
-      <img src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(upiUri)}" style="width:115px;height:115px;margin:6px auto;display:block;background:#fff;" onerror="this.style.display='none'">
+      <img src="${API}/public/qr.svg?data=${encodeURIComponent(upiUri)}" style="width:115px;height:115px;margin:6px auto;display:block;background:#fff;" onerror="this.style.display='none'">
       <div style="font-size:9px;color:#475569;">GPay · PhonePe · Paytm · BHIM</div>
     </div>`;
 }
