@@ -96,7 +96,11 @@ function createMemberships(db) {
     if (have) return have;
     try {
       if (!raw('SELECT 1 FROM cafes WHERE id = ?').get(userRow.cafe_id)) return null;
-      return upsertUser(userRow.cafe_id, userRow.id, userRow.role, { branchId: userRow.branch_id || null });
+      let branchId = userRow.branch_id;
+      if (branchId === undefined) {
+        try { branchId = (raw('SELECT branch_id FROM users WHERE id = ?').get(Number(userRow.id)) || {}).branch_id; } catch (_) { branchId = null; }
+      }
+      return upsertUser(userRow.cafe_id, userRow.id, userRow.role, { branchId: branchId || null });
     } catch (_) { return null; }
   }
 

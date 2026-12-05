@@ -9,8 +9,8 @@
  *   - Owner (and Super Admin, and staff with no branch assigned): may pick a branch with the
  *     `X-Branch-Id` header or `?branch_id=` query. Nothing / "all" = all branches (reads);
  *     writes then go to the primary branch.
- *   - Any other signed-in user whose account has a branch (users.branch_id): locked to it.
- *     Asking for another branch answers 403.
+ *   - Any other signed-in user whose membership lists branches (Phase 1, task 1.5; older sessions:
+ *     users.branch_id): locked to those branches. Asking for another branch answers 403.
  *   - Public QR menu: the table's own branch; else a valid `branch_id` in the body; else primary.
  *
  * Existing data: rows written before Phase 6 have branch_id NULL. They belong to the primary
@@ -87,20 +87,48 @@ function createBranchService(dbHandle) {
     } catch (_) { return null; }
   }
 
-  /** The branch a signed-in user is tied to, or null when they may see every branch. */
-  async function lockedBranchFor(user, cafeId) {
-    if (!user || user.is_super_admin) return null;
+  /**
+   * Which branches a signed-in user may work in (Phase 1, task 1.5).
+   *   { full: true }              every branch (owner, Super Admin, membership with all branches)
+   *   { full: false, ids: [..] }  only these active branches of this business
+   *   { denied: true }            the membership was paused or removed (session no longer valid)
+   * Source: the membership named in the session. Older sessions without one fall back to users.branch_id
+   * (email accounts only; a staff PIN session never reads a users row that happens to share its number).
+   */
+  async function accessFor(user, cafeId) {
+    if (!user || user.is_super_admin || user.platform_admin_id) return { full: true };
     const role = String(user.role || '').toLowerCase();
-    if (OWNER_ROLES.has(role)) return null;
-    if (user.platform_admin_id) return null;
+    if (OWNER_ROLES.has(role)) return { full: true };
+    if (user.membership_id) {
+      let m = null;
+      try { m = await q.get('SELECT id, cafe_id, status, all_branches FROM memberships WHERE id = ?', [Number(user.membership_id)]); } catch (_) { m = null; }
+      if (m && m.cafe_id === cafeId) {
+        if (m.status !== 'active') return { denied: true };
+        if (m.all_branches) return { full: true };
+        let rows = [];
+        try {
+          rows = await q.all(`SELECT mb.branch_id FROM membership_branches mb
+            JOIN branches b ON b.id = mb.branch_id AND b.cafe_id = ? AND b.status = 'active'
+            WHERE mb.membership_id = ? ORDER BY mb.branch_id`, [cafeId, m.id]);
+        } catch (_) { rows = []; }
+        return { full: false, ids: rows.map(r => Number(r.branch_id)) };
+      }
+    }
+    if (user.kind === 'staff' || user.kind === 'owner_pin') return { full: true };
     try {
       const row = await q.get('SELECT branch_id FROM users WHERE id = ? AND cafe_id = ?', [user.id, cafeId]);
-      return row && row.branch_id ? Number(row.branch_id) : null;
-    } catch (_) { return null; }
+      return row && row.branch_id ? { full: false, ids: [Number(row.branch_id)] } : { full: true };
+    } catch (_) { return { full: true }; }
+  }
+
+  /** The branch a signed-in user is tied to, or null when they may see every branch (first allowed branch). */
+  async function lockedBranchFor(user, cafeId) {
+    const a = await accessFor(user, cafeId);
+    return (a.full || a.denied || !a.ids.length) ? null : a.ids[0];
   }
 
   /** Scope of one request. `primary` is the business's primary branch id (looked up once per request). */
-  function makeScope(cafeId, branchId, locked, primary = null) {
+  function makeScope(cafeId, branchId, locked, primary = null, allowed = null) {
     const id = branchId ? Number(branchId) : null;
     return {
       cafeId,
@@ -109,6 +137,7 @@ function createBranchService(dbHandle) {
       isAll: id === null,
       isPrimary: id === null || id === primary,
       locked: Boolean(locked),
+      allowed: locked ? (allowed && allowed.length ? allowed.map(Number) : (id ? [id] : [])) : null, // branches a locked user may use
       writeId: id || primary                // where new rows go
     };
   }
@@ -121,21 +150,34 @@ function createBranchService(dbHandle) {
       const raw = String(req.get?.('x-branch-id') || req.query?.branch_id || '').trim().toLowerCase();
       const wantsAll = raw === '' || raw === 'all' || raw === '0';
       const user = req.authUser || null;
-      const lockedId = await lockedBranchFor(user, cafeId);
+      const access = await accessFor(user, cafeId);
+      if (access.denied) {
+        return res.status(401).json({ error: 'Your access to this business has been paused or removed.', code: 'MEMBERSHIP_INACTIVE' });
+      }
       const primary = await primaryId(cafeId);
 
-      if (lockedId) {
-        if (!wantsAll && Number(raw) !== lockedId) {
-          return res.status(403).json({ error: 'You can only work in your own branch.', code: 'BRANCH_FORBIDDEN' });
+      if (!access.full) {
+        const allowed = access.ids;
+        if (!allowed.length) {
+          return res.status(403).json({ error: 'No active branch is assigned to you. Ask the owner to assign one.', code: 'BRANCH_FORBIDDEN' });
         }
-        req.branch = makeScope(cafeId, lockedId, true, primary);
+        // Phase 1 (1.5): a person may have several branches; "all" means their default branch (the primary one
+        // if it is theirs), and asking for a branch outside their list answers 403.
+        let current = allowed.includes(primary) ? primary : allowed[0];
+        if (!wantsAll) {
+          if (!allowed.includes(Number(raw))) {
+            return res.status(403).json({ error: 'You can only work in your own branch.', code: 'BRANCH_FORBIDDEN' });
+          }
+          current = Number(raw);
+        }
+        req.branch = makeScope(cafeId, current, true, primary, allowed);
         const fullPath = `${req.baseUrl || ''}${req.path || ''}`;
         if (fullPath.startsWith('/api/branches') && req.method.toUpperCase() !== 'GET') {
           return res.status(403).json({ error: 'Only the owner can add or change branches.', code: 'BRANCH_FORBIDDEN' });
         }
-        // A branch-locked user may not open/change a single row of another branch by its id.
-        const rowBranch = await branchOfAddressedRow(cafeId, `${req.baseUrl || ''}${req.path || ''}`);
-        if (rowBranch !== undefined && !rowInScope(req.branch, rowBranch)) {
+        // A branch-locked user may not open/change a single row of a branch outside their list by its id.
+        const rowBranch = await branchOfAddressedRow(cafeId, fullPath);
+        if (rowBranch !== undefined && !rowInAllowed(req.branch, rowBranch)) {
           return res.status(404).json({ error: 'Not found in your branch', code: 'BRANCH_FORBIDDEN' });
         }
         return next();
@@ -197,6 +239,13 @@ function createBranchService(dbHandle) {
     return rb === scope.id;
   }
 
+  /** Does a row's branch belong to any branch the (locked) user may use? Pure. */
+  function rowInAllowed(scope, rowBranchId) {
+    if (!scope || !scope.locked) return rowInScope(scope, rowBranchId);
+    const rb = rowBranchId ? Number(rowBranchId) : scope.primaryId;
+    return (scope.allowed || [scope.id]).includes(rb);
+  }
+
   /**
    * Branch a NEW row (order, table, expense...) is written to.
    * A table's own branch wins; a locked user can only write to their branch; a requested
@@ -218,9 +267,11 @@ function createBranchService(dbHandle) {
       if (t) tableBranch = t.branch_id ? Number(t.branch_id) : scope.primaryId;
     }
     if (scope.locked) {
-      if (reqId && reqId !== scope.id) fail(403, 'You can only work in your own branch.');
-      if (tableBranch && tableBranch !== scope.id) fail(403, 'This table belongs to another branch.');
-      return scope.id;
+      const allowed = scope.allowed && scope.allowed.length ? scope.allowed : [scope.id];
+      if (reqId && !allowed.includes(reqId)) fail(403, 'You can only work in your own branch.');
+      if (tableBranch && !allowed.includes(tableBranch)) fail(403, 'This table belongs to another branch.');
+      if (tableBranch && reqId && reqId !== tableBranch) fail(400, 'This table belongs to another branch.');
+      return tableBranch || reqId || scope.id;
     }
     if (tableBranch) {
       if (reqId && reqId !== tableBranch) fail(400, 'This table belongs to another branch.');
@@ -355,7 +406,7 @@ function createBranchService(dbHandle) {
   }
 
   return {
-    listActive, primaryId, getActiveBranch, lockedBranchFor, makeScope, middleware, scopeFor, where, rowInScope, resolveWriteBranch,
+    listActive, primaryId, getActiveBranch, lockedBranchFor, accessFor, makeScope, middleware, scopeFor, where, rowInScope, rowInAllowed, resolveWriteBranch,
     isPrimaryBranch, getStock, setStock, addStock, getMinStock, setMinStock, overlayInventory,
     primaryIdSync, addStockSync
   };

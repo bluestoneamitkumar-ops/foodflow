@@ -19,14 +19,16 @@ function setupBranchRoutes(app, { db, branchSvc, auditLog, broadcast }) {
     let branches = (await branchSvc.listActive(cafeId)).map(b => ({
       id: b.id, name: b.name, code: b.code, city: b.city, is_primary: Boolean(b.is_primary)
     }));
-    if (scope.locked) branches = branches.filter(b => b.id === scope.id);
+    // Phase 1 (1.5): a locked user sees only the branches of their membership, and may switch among them
+    const allowed = scope.locked ? (scope.allowed && scope.allowed.length ? scope.allowed : [scope.id]) : null;
+    if (allowed) branches = branches.filter(b => allowed.includes(b.id));
     res.json({
       success: true,
       branches,
       primary_branch_id: scope.primaryId,
       current_branch_id: scope.id,
       locked: scope.locked,
-      can_switch: !scope.locked && branches.length > 1
+      can_switch: branches.length > 1
     });
   });
 

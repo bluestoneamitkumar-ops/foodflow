@@ -1091,6 +1091,7 @@ function getRequiredPermissionForRequest(req) {
   if (p.startsWith('/api/saas/') || p.startsWith('/api/branches')) return isRead ? 'pos' : 'settings';
   if (p.startsWith('/api/team')) return 'users';
   if (p === '/api/roles' || p.startsWith('/api/roles/')) return isRead ? 'users' : 'roles';
+  if (p === '/api/memberships' || p.startsWith('/api/memberships/')) return 'users';
   // Every signed-in role sees why orders might stop (banner); plans, checkout and invoices stay owner-only
   if (p === '/api/billing/status' && isRead) return 'authenticated_self';
   if (p.startsWith('/api/billing/')) return 'settings';
