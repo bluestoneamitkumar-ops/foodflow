@@ -1,0 +1,140 @@
+/* =====================================================================
+   FoodFlow — customer QR menu, new look (looks only).
+   Dark ink home with a big headline and categories, a light menu sheet with
+   sticky category tabs and dish rows, an ink "View cart" pill, page slides,
+   and a large live ETA on order tracking. Uses the shared tokens in ff-theme.css.
+   Every element, id and button of the app is kept; ff-qr.js only regroups them.
+   ===================================================================== */
+body.ffq, body.ffq #app { font-family: var(--ffx-font) !important; }
+body.ffq #app { background: var(--ffx-ink) !important; }
+
+/* ── top bar: ink, brand ring on the logo ───────────────────── */
+body.ffq #topbar { background: var(--ffx-ink) !important; border-bottom: 0 !important; box-shadow: none !important; }
+body.ffq #topbar, body.ffq #topbar * { color: #fff !important; }
+body.ffq #topbar .loc-lbl { color: var(--ffx-ink-mut) !important; font-weight: 600; }
+body.ffq #topbar .loc-lbl * { color: inherit !important; }
+body.ffq #topbar .loc-val { font-weight: 800; font-size: 15px; }
+body.ffq #topbar .avatar-btn { border: 2px solid var(--ffx-b2) !important; background: #fff !important; }
+body.ffq #topbar .bag-btn { background: var(--ffx-ink-2) !important; border: 1px solid var(--ffx-ink-3) !important; box-shadow: none !important; border-radius: 14px !important; }
+body.ffq #topbar .bag-dot { background: var(--ffx-grad) !important; color: #fff !important; }
+
+/* ── home: ink top + light sheet ────────────────────────────── */
+body.ffq #pg-home { background: var(--ffx-ink) !important; }
+.ffq-top { position: relative; background: radial-gradient(120% 60% at 100% 0%, var(--ffx-ink-3), transparent 62%), var(--ffx-ink); color: #fff; padding-bottom: 26px; overflow: hidden; }
+.ffq-hero { position: relative; padding: 10px 20px 4px; min-height: 196px; }
+.ffq-hero h1 { position: relative; z-index: 2; margin: 0; font: 800 clamp(34px, 10vw, 44px)/1.02 var(--ffx-font); letter-spacing: -.035em; color: #fff; max-width: 70%; }
+.ffq-hero h1 span { display: block; }
+.ffq-hero h1 .ffq-hl { color: var(--ffx-b2); }
+.ffq-hero .ffq-dish { position: absolute; right: -34px; top: 6px; width: 176px; height: 176px; border-radius: 50%; object-fit: cover; border: 5px solid var(--ffx-ink-3); box-shadow: 0 24px 40px rgba(0, 0, 0, .5); animation: ffqBob 5s ease-in-out infinite; cursor: pointer; }
+.ffq-route { position: absolute; right: 128px; top: -8px; width: 56px; height: 32px; opacity: .85; }
+.ffq-route path { stroke-dasharray: 4 5; animation: ffqDash 1.2s linear infinite; }
+
+body.ffq .ffq-top .srch-row { padding: 14px 20px 6px !important; }
+body.ffq .ffq-top .srch-box { background: #fff !important; border: 0 !important; border-radius: 16px !important; box-shadow: 0 10px 24px rgba(0, 0, 0, .25) !important; }
+body.ffq .ffq-top .srch-box input { color: var(--ffx-text) !important; }
+body.ffq .ffq-top .fchips { padding-left: 20px !important; }
+body.ffq .ffq-top .fchip { background: var(--ffx-ink-2) !important; color: var(--ffx-ink-text) !important; border: 1px solid var(--ffx-ink-3) !important; box-shadow: none !important; }
+body.ffq .ffq-top .fchip.on { background: var(--ffx-grad) !important; color: #fff !important; border-color: transparent !important; }
+body.ffq .ffq-top .fchip * { color: inherit !important; }
+body.ffq .ffq-top .sh h2 { color: #fff !important; font-size: 17px !important; }
+body.ffq .ffq-top .sh span, body.ffq .ffq-top .sh button { color: var(--ffx-b2) !important; }
+body.ffq .ffq-top .cat-round { background: var(--ffx-ink-2) !important; border: 1px solid var(--ffx-ink-3) !important; border-radius: 20px !important; box-shadow: none !important; }
+body.ffq .ffq-top .cat-item.on .cat-round { border-color: var(--ffx-b2) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--ffx-b1) 30%, transparent) !important; }
+body.ffq .ffq-top .cat-lbl { color: var(--ffx-ink-text) !important; }
+body.ffq .ffq-top .cat-item.on .cat-lbl { color: var(--ffx-b2) !important; }
+
+.ffq-sheet { position: relative; z-index: 2; margin-top: -22px; background: #fff; border-radius: var(--ffx-r-lg) var(--ffx-r-lg) 0 0; padding-top: 8px; min-height: 60vh; color: var(--ffx-text); }
+html.ff-dark .ffq-sheet { background: #0f2219; color: #e8efe9; }
+
+/* sticky category tabs with a gliding underline */
+.ffq-tabs { position: sticky; top: 0; z-index: 20; display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; padding: 10px 14px 0; background: inherit; border-bottom: 1px solid var(--ffx-line); border-radius: var(--ffx-r-lg) var(--ffx-r-lg) 0 0; }
+.ffq-sheet > .ffq-tabs { background: #fff; }
+html.ff-dark .ffq-sheet > .ffq-tabs { background: #0f2219; border-color: var(--ffx-ink-3); }
+.ffq-tabs::-webkit-scrollbar { display: none; }
+.ffq-tab { flex: none; position: relative; padding: 8px 10px 13px; font: 600 13.5px var(--ffx-font); color: #8a8a8a; background: none; border: 0; cursor: pointer; min-height: 40px; }
+.ffq-tab.on { color: var(--ffx-text); font-weight: 800; }
+html.ff-dark .ffq-tab.on { color: #fff; }
+.ffq-ul { position: absolute; bottom: 0; height: 3px; border-radius: 3px; background: var(--ffx-grad); transition: left .4s var(--ffx-e), width .4s var(--ffx-e); pointer-events: none; }
+
+body.ffq .ffq-sheet .sh h2 { color: inherit !important; font-size: 18px !important; letter-spacing: -.01em; }
+body.ffq .ffq-sheet .sh span { color: var(--ffx-mut) !important; }
+
+/* featured dish card: ink card inside the sheet */
+body.ffq .ffq-sheet .hero-card { background: var(--ffx-ink) !important; border: 0 !important; border-radius: 22px !important; box-shadow: var(--ffx-shadow) !important; }
+body.ffq .ffq-sheet .hero-card #hero-name { color: #fff !important; }
+body.ffq .ffq-sheet .hero-card #hero-price { color: var(--ffx-b2) !important; }
+body.ffq .ffq-sheet .hero-card #hero-sub { color: var(--ffx-ink-mut) !important; }
+body.ffq .ffq-sheet .hero-card .hero-img { border-color: var(--ffx-ink-3) !important; }
+body.ffq .ffq-sheet .hero-track-btn { background: var(--ffx-grad) !important; color: #fff !important; border: 0 !important; }
+
+/* ── dish rows (the old 2-column cards become rows) ─────────── */
+body.ffq #menu-cont .dgrid { display: grid !important; grid-template-columns: minmax(0, 1fr) !important; gap: 0 !important; padding: 0 16px !important; }
+@media (min-width: 720px) { body.ffq #menu-cont .dgrid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; column-gap: 22px !important; } }
+body.ffq #menu-cont .dc { display: flex !important; flex-direction: row !important; align-items: center; gap: 14px; background: transparent !important; border: 0 !important; border-bottom: 1px solid var(--ffx-line) !important; border-radius: 0 !important; box-shadow: none !important; padding: 12px 0 !important; overflow: visible !important; }
+html.ff-dark body.ffq #menu-cont .dc { border-color: var(--ffx-ink-3) !important; }
+body.ffq #menu-cont .dc:hover { transform: none; box-shadow: none !important; }
+body.ffq #menu-cont .dc-imgw { flex: none; width: 96px !important; height: 88px !important; border-radius: 18px !important; overflow: hidden; }
+body.ffq #menu-cont .dc-time { font-size: 9.5px !important; padding: 2px 6px !important; left: 6px !important; bottom: 6px !important; }
+body.ffq #menu-cont .dc-fav { width: 24px !important; height: 24px !important; font-size: 12px !important; top: 5px !important; right: 5px !important; }
+body.ffq #menu-cont .dc-bestseller { font-size: 9px !important; padding: 2px 6px !important; }
+body.ffq #menu-cont .dc-body { flex: 1; min-width: 0; padding: 0 !important; display: flex !important; flex-direction: column; gap: 6px; background: transparent !important; }
+body.ffq #menu-cont .dc-name { font: 700 14.5px/1.25 var(--ffx-font) !important; color: inherit !important; }
+body.ffq #menu-cont .dc-foot { display: flex; align-items: center; justify-content: space-between; }
+body.ffq #menu-cont .dc-price-pill { background: none !important; border: 0 !important; padding: 0 !important; font: 800 15px var(--ffx-font) !important; color: inherit !important; }
+body.ffq #menu-cont .dc-add-btn { width: 36px !important; height: 36px !important; font-size: 21px !important; background: var(--ffx-grad) !important; color: #fff !important; box-shadow: var(--ffx-glow) !important; }
+body.ffq #menu-cont .dc-step { background: var(--ffx-ink) !important; height: 34px !important; border-radius: 999px !important; }
+body.ffq #menu-cont .dc-step, body.ffq #menu-cont .dc-step * { color: #fff !important; }
+body.ffq #menu-cont .dc-step button { width: 30px !important; height: 34px !important; }
+
+/* ── View cart pill ─────────────────────────────────────────── */
+body.ffq #float-cart { background: var(--ffx-ink) !important; color: #fff !important; border-radius: 32px !important; padding: 10px 10px 10px 16px !important; min-height: 62px; box-shadow: 0 16px 30px rgba(11, 26, 19, .4) !important; gap: 12px; animation: ffqUp .5s var(--ffx-e); }
+body.ffq #float-cart > div:first-child { flex: 1; display: flex; align-items: center; flex-direction: row-reverse; justify-content: flex-end; gap: 12px; color: #fff !important; }
+body.ffq #float-cart #fc-cnt { background: var(--ffx-b2) !important; color: var(--ffx-ink) !important; margin: 0 !important; min-width: 32px; height: 32px; border-radius: 50% !important; display: inline-grid; place-items: center; padding: 0 !important; font-size: 12px !important; }
+body.ffq #float-cart #fc-tot { color: #fff !important; opacity: .85; font-family: var(--ffx-font) !important; }
+body.ffq #float-cart::after { content: "→"; flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--ffx-grad); display: grid; place-items: center; font-size: 20px; font-weight: 800; color: #fff; }
+
+/* ── bottom nav: ink with brand active ──────────────────────── */
+body.ffq #nav { background: color-mix(in srgb, var(--ffx-ink) 94%, transparent) !important; border-top: 1px solid var(--ffx-ink-3) !important; box-shadow: 0 -8px 26px rgba(0, 0, 0, .3) !important; }
+body.ffq #nav .ni, body.ffq #nav .ni * { color: #7f968a !important; }
+body.ffq #nav .ni .ico { background: transparent !important; border: 0 !important; }
+body.ffq #nav .ni.on, body.ffq #nav .ni.on * { color: var(--ffx-b2) !important; }
+body.ffq #nav .ni.on .ico { background: color-mix(in srgb, var(--ffx-b1) 16%, transparent) !important; }
+
+/* ── page change: slide in from the right like a new screen ─── */
+body.ffq .page.active { animation: ffqPage .5s var(--ffx-e); }
+body.ffq #pg-home.active { animation: ffqFade .35s ease; }
+body.ffq #pg-cart, body.ffq #pg-orders, body.ffq #pg-profile { background: var(--ffx-paper) !important; }
+html.ff-dark body.ffq #pg-cart, html.ff-dark body.ffq #pg-orders, html.ff-dark body.ffq #pg-profile { background: var(--ffx-ink) !important; }
+
+/* ── order tracking: big live ETA and step dots ─────────────── */
+body.ffq .ocard { border-radius: 22px !important; border: 0 !important; box-shadow: var(--ffx-shadow) !important; overflow: hidden; }
+body.ffq .trk-head { display: flex; align-items: flex-end; justify-content: space-between; padding: 14px 16px 2px !important; }
+body.ffq .trk-head > span:first-child { font: 800 18px/1.1 var(--ffx-font); letter-spacing: -.02em; color: inherit !important; }
+.ffq-eta { display: flex; align-items: baseline; gap: 4px; font: 800 44px/1 var(--ffx-font); letter-spacing: -.03em; color: var(--ffx-text); font-variant-numeric: tabular-nums; }
+html.ff-dark .ffq-eta { color: #fff; }
+.ffq-eta small { font-size: 14px; font-weight: 700; color: var(--ffx-mut); }
+.ffq-eta.ffq-tick { animation: ffqTick .5s var(--ffx-e); }
+body.ffq .tstep.done .tdot { background: var(--ffx-ok) !important; border-color: var(--ffx-ok) !important; color: #fff !important; }
+body.ffq .tstep.done::after { background: var(--ffx-ok) !important; }
+body.ffq .tstep.cur .tdot { border-color: var(--ffx-b1) !important; animation: ffqPing 1.4s infinite; }
+body.ffq .btn.primary, body.ffq button.primary { background: var(--ffx-grad) !important; color: #fff !important; box-shadow: var(--ffx-glow) !important; }
+
+/* ── opening: the home rises in, one block after another ────── */
+.ffq-intro .ffq-hero h1 span, .ffq-intro .ffq-dish, .ffq-intro .ffq-top .srch-row, .ffq-intro .ffq-top .fchips, .ffq-intro .ffq-top .sh, .ffq-intro .ffq-top #cats, .ffq-intro .ffq-sheet {
+  animation: ffqRise .7s var(--ffx-e) backwards; animation-delay: calc(var(--ffq-d, 0) * 90ms);
+}
+
+@keyframes ffqRise { from { opacity: 0; transform: translateY(22px); } }
+@keyframes ffqBob { 50% { transform: translateY(-8px) rotate(4deg); } }
+@keyframes ffqDash { to { stroke-dashoffset: -18; } }
+@keyframes ffqPage { from { opacity: .4; transform: translateX(28%); } }
+@keyframes ffqFade { from { opacity: 0; } }
+@keyframes ffqUp { from { transform: translateY(130%); } }
+@keyframes ffqTick { 40% { transform: scale(1.08); } }
+@keyframes ffqPing { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ffx-b1) 50%, transparent); } 70%, 100% { box-shadow: 0 0 0 10px transparent; } }
+
+@media (prefers-reduced-motion: reduce) {
+  body.ffq .page.active, body.ffq #float-cart, .ffq-hero .ffq-dish, .ffq-route path, .ffq-eta, body.ffq .tstep.cur .tdot,
+  .ffq-intro .ffq-hero h1 span, .ffq-intro .ffq-dish, .ffq-intro .ffq-top .srch-row, .ffq-intro .ffq-top .fchips, .ffq-intro .ffq-top .sh, .ffq-intro .ffq-top #cats, .ffq-intro .ffq-sheet { animation: none !important; }
+  .ffq-ul { transition: none !important; }
+}

@@ -12,9 +12,11 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Inter:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&display=swap"
     rel="stylesheet" />
   <link rel="stylesheet" href="/welcome/welcome.css?v=13.0" />
+  <link rel="stylesheet" href="/app/ff-theme.css?v=1" />
+  <link rel="stylesheet" href="/welcome/welcome-pro.css?v=1.1" />
 </head>
 
 <body>
@@ -44,6 +46,7 @@
         <a href="#specialties" class="nav-link">⭐ Specialties</a>
         <a href="#whatsapp-suite" class="nav-link">📱 WhatsApp Hub</a>
         <a href="#features" class="nav-link">⚡ Cloud POS &amp; KDS</a>
+        <a href="#reviews" class="nav-link">💬 Reviews</a>
         <a href="#about" class="nav-link">📍 Visit Us</a>
       </nav>
 
@@ -90,6 +93,12 @@
 
     <!-- HERO SECTION -->
     <section class="hero-section" id="hero">
+      <div class="wp-orbit" aria-hidden="true">
+        <img src="/img_pizza.jpg" alt="" class="wp-o1" />
+        <img src="/img_kulhad.jpg" alt="" class="wp-o2" />
+        <img src="/img_burgers.jpg" alt="" class="wp-o3" />
+        <img src="/img_shakes.jpg" alt="" class="wp-o4" />
+      </div>
       <div class="hero-glass-card">
         <div class="hero-pill-badge">
           <span class="live-open-dot"></span>
@@ -426,6 +435,46 @@
             <button type="button" class="btn-gold" style="width:100%; justify-content:center; padding:10px" onclick="openAuthModal()">
               🔐 Staff &amp; Owner Login
             </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- GUEST REVIEWS: real reviews live on Google; nothing here is invented -->
+    <section id="reviews" class="wp-reviews reveal-on-scroll">
+      <div class="wp-reviews-card">
+        <div class="wp-reviews-stars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="section-tag">Guest reviews</div>
+        <h2>Hear it from our guests</h2>
+        <p>Every review of <span class="dynamic-cafe-name">Townside Cafe</span> is written by a real guest on Google. Read them, or share your own after your visit.</p>
+        <div class="wp-reviews-actions">
+          <a href="https://www.google.com/maps/search/?api=1&amp;query=Townside+Cafe+Bhanguri+Mor+Pathankot" target="_blank" rel="noopener" class="btn-gold wp-review-link">Read reviews on Google</a>
+          <a href="https://www.google.com/maps/search/?api=1&amp;query=Townside+Cafe+Bhanguri+Mor+Pathankot" target="_blank" rel="noopener" class="btn-outline-gold wp-review-link">Write a review</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- MAP: an illustrated card first; the live Google map loads only when asked -->
+    <section id="map" class="wp-map reveal-on-scroll">
+      <div class="wp-map-card" id="wp-map-card">
+        <svg class="wp-map-art" viewBox="0 0 800 300" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <rect width="800" height="300" fill="#0b1a12" />
+          <g stroke="#173826" stroke-width="2" fill="none">
+            <path d="M0 60H800M0 140H800M0 230H800M120 0V300M300 0V300M520 0V300M690 0V300" />
+          </g>
+          <path d="M-20 260C140 220 220 120 380 140S620 60 820 30" stroke="#f5c842" stroke-opacity=".55" stroke-width="10" fill="none" stroke-linecap="round" />
+          <path d="M-20 260C140 220 220 120 380 140S620 60 820 30" stroke="#0b1a12" stroke-width="2" stroke-dasharray="10 12" fill="none" />
+          <path d="M40 0C90 90 160 150 200 300" stroke="#1f4a33" stroke-width="7" fill="none" />
+          <rect x="150" y="80" width="90" height="40" rx="6" fill="#102a1c" /><rect x="560" y="160" width="110" height="50" rx="6" fill="#102a1c" /><rect x="330" y="190" width="70" height="30" rx="6" fill="#102a1c" />
+          <circle cx="400" cy="140" r="34" fill="#f5c842" fill-opacity=".12" class="wp-map-ping" />
+        </svg>
+        <div class="wp-map-pin" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 22s7-6.2 7-12a7 7 0 1 0-14 0c0 5.8 7 12 7 12z" /><circle cx="12" cy="10" r="2.6" /></svg></div>
+        <div class="wp-map-info">
+          <b class="dynamic-cafe-name">Townside Cafe</b>
+          <span class="dynamic-cafe-address">Bhanguri Mor, Dalhousie Road, Pathankot, Punjab — 145022</span>
+          <div class="wp-map-actions">
+            <button type="button" class="btn-gold" id="wp-map-load">Show live map</button>
+            <a href="https://maps.google.com/?q=Townside+Cafe+Bhanguri+Mor+Pathankot" target="_blank" rel="noopener" class="btn-outline-gold" id="wp-map-dir">Get directions</a>
           </div>
         </div>
       </div>
@@ -831,6 +880,7 @@
   </script>
 
   <script src="/welcome/welcome.js?v=16.0"></script>
+  <script src="/welcome/welcome-pro.js?v=1.0"></script>
 
   <!-- ========================================== -->
   <!-- 🔐 RESET SECRET MASTER PASSCODE MODAL -->

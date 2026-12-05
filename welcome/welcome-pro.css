@@ -1,0 +1,124 @@
+/* Welcome page — premium motion layer (after welcome.css). Looks only; reduced motion turns it all off. */
+
+@keyframes wpFloat { 0%, 100% { transform: translate3d(0, 0, 0) rotate(var(--r, 0deg)); } 50% { transform: translate3d(0, -14px, 0) rotate(var(--r, 0deg)); } }
+@keyframes wpSheen { 0% { background-position: 200% 50%; } 100% { background-position: -200% 50%; } }
+@keyframes wpRise { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
+@keyframes wpSteam { 0% { opacity: 0; transform: translateY(8px) scaleX(1); } 30% { opacity: .55; } 100% { opacity: 0; transform: translateY(-46px) scaleX(1.6); } }
+@keyframes wpPing { 0% { transform: scale(.6); opacity: .9; } 100% { transform: scale(2.4); opacity: 0; } }
+@keyframes wpDrop { 0% { transform: translate(-50%, -140%); opacity: 0; } 60% { transform: translate(-50%, -96%); opacity: 1; } 80% { transform: translate(-50%, -104%); } 100% { transform: translate(-50%, -100%); } }
+@keyframes wpStar { 0%, 100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(245, 158, 11, 0)); } 50% { transform: scale(1.15); filter: drop-shadow(0 0 8px rgba(245, 158, 11, .7)); } }
+@keyframes wpBorder { to { background-position: 200% 0; } }
+
+/* scroll progress line + header that tightens while scrolling */
+#wp-progress { position: fixed; left: 0; top: 0; height: 3px; width: 100%; z-index: 2000; transform-origin: left; transform: scaleX(var(--p, 0)); background: linear-gradient(90deg, var(--gold), #f97316, var(--gold)); box-shadow: 0 0 12px rgba(245, 158, 11, .6); pointer-events: none; }
+.top-nav { transition: padding .35s ease, background .35s ease, box-shadow .35s ease, backdrop-filter .35s ease; }
+.top-nav.wp-scrolled { background: rgba(3, 12, 7, .82) !important; box-shadow: 0 12px 30px rgba(0, 0, 0, .45); backdrop-filter: blur(18px) saturate(1.4); }
+.top-nav.wp-scrolled .nav-inner { padding-top: 8px !important; padding-bottom: 8px !important; }
+.top-nav .nav-link { position: relative; transition: color .25s, background .25s, transform .2s; }
+.top-nav .nav-link:hover { transform: translateY(-1px); }
+.nav-links { position: relative; }
+.wp-nav-ink { position: absolute; bottom: -4px; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--gold), #f97316); box-shadow: 0 0 10px rgba(245, 158, 11, .7); transition: left .45s cubic-bezier(.16, 1, .3, 1), width .45s cubic-bezier(.16, 1, .3, 1); pointer-events: none; }
+
+/* hero: shimmering headline, staggered entrance, real dishes floating around the card */
+.hero-section { position: relative; }
+.hero-title .gold-highlight { background: linear-gradient(110deg, var(--gold) 0%, #fde68a 25%, #f97316 50%, #fde68a 75%, var(--gold) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent !important; -webkit-text-fill-color: transparent; animation: wpSheen 7s linear infinite; }
+.hero-glass-card > * { animation: wpRise .9s cubic-bezier(.16, 1, .3, 1) backwards; }
+.hero-glass-card > *:nth-child(2) { animation-delay: .12s; }
+.hero-glass-card > *:nth-child(3) { animation-delay: .24s; }
+.hero-glass-card > *:nth-child(4) { animation-delay: .36s; }
+.hero-glass-card > *:nth-child(5) { animation-delay: .48s; }
+.wp-orbit { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
+.wp-orbit img { position: absolute; width: 118px; height: 118px; object-fit: cover; border-radius: 24px; border: 2px solid rgba(245, 158, 11, .5); box-shadow: 0 24px 50px rgba(0, 0, 0, .6), 0 0 30px rgba(245, 158, 11, .2); animation: wpFloat 7s ease-in-out infinite; will-change: transform; }
+.wp-orbit .wp-o1 { left: 2.5%; top: 3%; --r: -8deg; }
+.wp-orbit .wp-o2 { right: 2.5%; top: 6%; --r: 7deg; width: 104px; height: 104px; animation-delay: -2s; }
+.wp-orbit .wp-o3 { left: 1%; bottom: -3%; --r: 6deg; width: 92px; height: 92px; animation-delay: -4s; }
+.wp-orbit .wp-o4 { right: 1%; bottom: -4%; --r: -6deg; width: 96px; height: 96px; animation-delay: -1s; }
+.hero-glass-card { position: relative; z-index: 1; }
+@media (max-width: 1100px) { .wp-orbit { display: none; } }
+
+/* metric tiles and cards: lift, glow and a light sweep */
+.metric-card, .food-card, .feature-card, .visit-mini-tile { transition: transform .35s cubic-bezier(.16, 1, .3, 1), box-shadow .35s, border-color .35s !important; }
+.metric-card:hover { transform: translateY(-4px); box-shadow: 0 18px 36px rgba(0, 0, 0, .45), 0 0 0 1px rgba(245, 158, 11, .35); }
+.food-card { transform-style: preserve-3d; will-change: transform; }
+.food-card .food-card-img-wrap { position: relative; overflow: hidden; }
+.food-card .food-card-img-wrap img { transition: transform .8s cubic-bezier(.16, 1, .3, 1) !important; }
+.food-card:hover .food-card-img-wrap img { transform: scale(1.1); }
+.food-card .food-card-img-wrap::after { content: ""; position: absolute; inset: 0; background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, .28) 50%, transparent 65%); transform: translateX(-120%); transition: transform .9s ease; pointer-events: none; }
+.food-card:hover .food-card-img-wrap::after { transform: translateX(120%); }
+.food-card:hover { box-shadow: 0 26px 50px rgba(0, 0, 0, .55), 0 0 0 1px rgba(245, 158, 11, .4) !important; }
+.wp-steam { position: absolute; left: 50%; top: 34%; width: 60px; height: 70px; margin-left: -30px; pointer-events: none; z-index: 2; }
+.wp-steam i { position: absolute; bottom: 0; width: 14px; height: 40px; border-radius: 50%; background: radial-gradient(ellipse at center, rgba(255, 255, 255, .7), rgba(255, 255, 255, 0) 70%); filter: blur(4px); animation: wpSteam 3.2s ease-out infinite; }
+.wp-steam i:nth-child(1) { left: 6px; }
+.wp-steam i:nth-child(2) { left: 22px; animation-delay: 1.1s; }
+.wp-steam i:nth-child(3) { left: 38px; animation-delay: 2.1s; }
+
+/* stagger: children of a grid rise one after another as it scrolls into view */
+.wp-stagger > * { opacity: 0; transform: translateY(24px); transition: opacity .7s cubic-bezier(.16, 1, .3, 1), transform .7s cubic-bezier(.16, 1, .3, 1); }
+.wp-stagger.wp-in > * { opacity: 1; transform: none; }
+
+/* reviews */
+.wp-reviews { margin: 10px 0 60px; }
+.wp-reviews-card { position: relative; text-align: center; padding: 46px 24px; border-radius: 26px; background: radial-gradient(70% 90% at 50% 0%, rgba(245, 158, 11, .14), transparent 70%), rgba(6, 22, 14, .55); border: 1px solid rgba(245, 158, 11, .25); overflow: hidden; }
+.wp-reviews-card::before { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; background: linear-gradient(90deg, transparent, rgba(245, 158, 11, .8), transparent) 0 0 / 200% 100%; -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; animation: wpBorder 4s linear infinite; pointer-events: none; }
+.wp-reviews-card h2 { margin: 6px 0 10px; font-size: clamp(1.6rem, 3vw, 2.3rem); color: #fff; }
+.wp-reviews-card p { max-width: 560px; margin: 0 auto 22px; color: var(--text-muted); line-height: 1.6; }
+.wp-reviews-stars { display: flex; gap: 8px; justify-content: center; margin-bottom: 12px; }
+.wp-reviews-stars i { width: 26px; height: 26px; background: var(--gold); clip-path: polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); animation: wpStar 2.4s ease-in-out infinite; }
+.wp-reviews-stars i:nth-child(2) { animation-delay: .15s; } .wp-reviews-stars i:nth-child(3) { animation-delay: .3s; } .wp-reviews-stars i:nth-child(4) { animation-delay: .45s; } .wp-reviews-stars i:nth-child(5) { animation-delay: .6s; }
+.wp-reviews-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+
+/* map */
+.wp-map { margin: 0 0 60px; }
+.wp-map-card { position: relative; min-height: 320px; border-radius: 26px; overflow: hidden; border: 1px solid rgba(245, 158, 11, .25); box-shadow: 0 24px 50px rgba(0, 0, 0, .5); }
+.wp-map-art, .wp-map-card iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; }
+.wp-map-ping { transform-origin: 400px 140px; animation: wpPing 2.2s ease-out infinite; }
+.wp-map-pin { position: absolute; left: 50%; top: 46.6%; width: 46px; height: 46px; transform: translate(-50%, -100%); animation: wpDrop 1s .2s cubic-bezier(.16, 1, .3, 1) backwards; filter: drop-shadow(0 10px 14px rgba(0, 0, 0, .5)); }
+.wp-map-pin svg { width: 100%; height: 100%; fill: #f97316; stroke: #fff; stroke-width: 1.4; }
+.wp-map-info { position: absolute; left: 20px; bottom: 20px; right: 20px; max-width: 420px; display: flex; flex-direction: column; gap: 6px; padding: 18px; border-radius: 18px; background: rgba(3, 12, 7, .72); border: 1px solid rgba(255, 255, 255, .12); backdrop-filter: blur(14px); color: var(--text-muted); }
+.wp-map-info b { color: #fff; font-size: 1.1rem; }
+.wp-map-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+.wp-map-card.wp-live .wp-map-pin, .wp-map-card.wp-live .wp-map-art { display: none; }
+
+/* footer: glowing edge and a back-to-top button with scroll ring */
+.welcome-footer { position: relative; }
+.welcome-footer::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--gold), #f97316, var(--gold), transparent) 0 0 / 200% 100%; animation: wpBorder 5s linear infinite; }
+.footer-links a, .footer-pill-btn { transition: color .2s, transform .2s !important; }
+.footer-links a:hover { transform: translateX(3px); }
+#wp-top { position: fixed; right: 18px; bottom: 22px; z-index: 1500; width: 50px; height: 50px; border-radius: 50%; border: 0; cursor: pointer; background: rgba(3, 12, 7, .85); color: var(--gold); box-shadow: 0 12px 26px rgba(0, 0, 0, .5); opacity: 0; transform: translateY(14px); pointer-events: none; transition: opacity .3s, transform .3s; }
+#wp-top.show { opacity: 1; transform: none; pointer-events: auto; }
+#wp-top svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+#wp-top .wp-top-ring { stroke: var(--gold); stroke-width: 3; fill: none; stroke-dasharray: 138; stroke-linecap: round; transform: rotate(-90deg); transform-origin: center; }
+#wp-top .wp-top-arrow { stroke: var(--gold); stroke-width: 2.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 760px) { #wp-top { bottom: 84px; right: 14px; width: 44px; height: 44px; } .wp-map-card { min-height: 360px; } .wp-map-info { left: 12px; right: 12px; bottom: 12px; } }
+
+/* buttons: press feel */
+.btn-gold, .btn-outline-gold, .mobile-bottom-btn { transition: transform .15s, box-shadow .25s, filter .2s !important; }
+.btn-gold:active, .btn-outline-gold:active, .mobile-bottom-btn:active { transform: scale(.96) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  :is(#wp-none, *), :is(#wp-none, *)::before, :is(#wp-none, *)::after { animation: none !important; transition: none !important; }
+  .wp-stagger > * { opacity: 1 !important; transform: none !important; }
+  .wp-steam, #wp-progress { display: none !important; }
+}
+
+/* ── one FoodFlow theme: same ink, brand gradient and type as the QR menu,
+      POS and owner app (tokens in /app/ff-theme.css) ─────────────────── */
+:root {
+  --bg-deep: #071510;
+  --bg-dark: var(--ffx-ink, #0b1a13);
+  --bg-card: rgba(19, 42, 31, .55);
+  --bg-card-hover: rgba(29, 58, 44, .7);
+  --gold: var(--ffx-b2, #F59E0B);
+  --gold-light: #fdba74;
+  --gold-dark: var(--ffx-b1, #E8590C);
+  --border-gold: rgba(245, 158, 11, .3);
+  --shadow-gold: 0 10px 30px rgba(232, 89, 12, .22);
+  --glass-card-border: rgba(245, 158, 11, .18);
+}
+body, button, input, .btn-gold, .btn-outline { font-family: var(--ffx-font, 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif) !important; }
+h1, h2, h3, .hero-title, .section-title { font-family: var(--ffx-font, 'Plus Jakarta Sans', system-ui, sans-serif) !important; letter-spacing: -.03em; }
+.btn-gold { background: var(--ffx-grad, linear-gradient(135deg, #F59E0B, #E8590C)) !important; color: #fff !important; border: 0 !important; box-shadow: var(--ffx-glow, 0 8px 20px rgba(232, 89, 12, .32)) !important; }
+.hero-title .gold-highlight { background-image: linear-gradient(110deg, #F59E0B 0%, #fdba74 25%, #E8590C 50%, #fdba74 75%, #F59E0B 100%) !important; }
+.top-nav .nav-links { gap: 6px !important; }
+.top-nav .nav-link { font-size: 12.5px !important; padding-left: 10px !important; padding-right: 10px !important; letter-spacing: -.01em; }
+@media (max-width: 1500px) { .top-nav .nav-link { font-size: 12px !important; padding-left: 8px !important; padding-right: 8px !important; } }

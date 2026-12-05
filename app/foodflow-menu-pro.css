@@ -1,0 +1,141 @@
+/* =====================================================================
+   FoodFlow — customer menu, premium motion layer (looks only).
+   Loaded after foodflow-app.css. Works with every business's own photos and
+   brand colour (--ff-brand); nothing here names or shows a specific business.
+   Everything switches off under prefers-reduced-motion.
+   ===================================================================== */
+:root { --ffm-ease: cubic-bezier(.22, 1, .36, 1); }
+
+/* ── dish cards ─────────────────────────────────────────────── */
+.dc { transition: transform .45s var(--ffm-ease), box-shadow .45s var(--ffm-ease) !important; will-change: transform; }
+.dc:hover { transform: translateY(-4px); box-shadow: 0 18px 38px rgba(15, 23, 42, .14), 0 2px 6px rgba(15, 23, 42, .06) !important; }
+.dc:active { transform: scale(.98); }
+.dc-imgw { isolation: isolate; }
+.dc-imgw img { transition: transform 1.2s var(--ffm-ease), opacity .5s ease, filter .5s ease; }
+.dc:hover .dc-imgw img { transform: scale(1.08); }
+
+/* photo skeleton: shimmer until the dish photo has loaded */
+.ffm-js .dc-imgw.ffm-wait::before {
+  content: ""; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(100deg, #eef1f6 30%, #f8fafc 50%, #eef1f6 70%);
+  background-size: 300% 100%; animation: ffmShimmer 1.3s linear infinite;
+}
+.ffm-js .dc-imgw.ffm-wait img { opacity: 0; transform: scale(1.04); filter: blur(6px); }
+
+/* soft light sweep across the photo on hover */
+.dc-imgw::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, .28) 50%, transparent 65%);
+  transform: translateX(-120%); transition: transform .9s var(--ffm-ease);
+}
+.dc:hover .dc-imgw::after { transform: translateX(120%); }
+.dc-imgw > span, .dc-imgw > button { z-index: 2; }
+
+/* card entrance when the list changes (category, search, filter) */
+.ffm-enter .dc { animation: ffmRise .55s var(--ffm-ease) backwards; animation-delay: calc(var(--ffm-i, 0) * 45ms); }
+
+/* add button: ring pulse, press, and a pop when the stepper appears */
+.dc-add-btn { position: relative; transition: transform .25s var(--ffm-ease) !important; }
+.dc-add-btn:hover { transform: scale(1.12) rotate(90deg); }
+.dc-add-btn:active { transform: scale(.9); }
+.dc-add-btn::after {
+  content: ""; position: absolute; inset: -4px; border-radius: 50%;
+  border: 2px solid var(--ff-brand, #f97316); opacity: 0; pointer-events: none;
+}
+.dc:hover .dc-add-btn::after { animation: ffmRing 1.4s ease-out infinite; }
+.dc-step.ffm-pop { animation: ffmPop .45s var(--ffm-ease); }
+.dc-fav { transition: transform .25s var(--ffm-ease); }
+.dc-fav:active { transform: scale(1.35); }
+.dc-bestseller { background-size: 200% 100% !important; animation: ffmBadge 3.5s ease-in-out infinite; }
+
+/* ── live food cues (added by foodflow-menu-pro.js from the dish name) ── */
+/* hot drinks and hot bowls: rising steam */
+.ffm-steam { position: absolute; left: 50%; top: 14%; width: 60px; height: 70px; margin-left: -30px; pointer-events: none; z-index: 1; }
+.ffm-steam i {
+  position: absolute; bottom: 0; width: 12px; height: 46px; border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(255, 255, 255, .75), rgba(255, 255, 255, 0) 70%);
+  filter: blur(4px); opacity: 0; animation: ffmSteam 3.2s ease-in-out infinite;
+}
+.ffm-steam i:nth-child(1) { left: 8px; }
+.ffm-steam i:nth-child(2) { left: 24px; animation-delay: 1.05s; }
+.ffm-steam i:nth-child(3) { left: 40px; animation-delay: 2.1s; }
+
+/* cold drinks: bubbles rising */
+.ffm-fizz { position: absolute; inset: 0; pointer-events: none; z-index: 1; overflow: hidden; }
+.ffm-fizz i {
+  position: absolute; bottom: -10px; width: 7px; height: 7px; border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, .8); background: rgba(255, 255, 255, .18);
+  animation: ffmFizz 3.6s ease-in infinite;
+}
+.ffm-fizz i:nth-child(1) { left: 22%; }
+.ffm-fizz i:nth-child(2) { left: 46%; width: 5px; height: 5px; animation-delay: 1.2s; }
+.ffm-fizz i:nth-child(3) { left: 68%; animation-delay: 2.3s; }
+.ffm-fizz i:nth-child(4) { left: 82%; width: 4px; height: 4px; animation-delay: .6s; }
+
+/* from the oven / grill: warm glow breathing under the photo */
+.ffm-oven .dc-imgw img { animation: ffmWarm 4s ease-in-out infinite; }
+
+/* ── categories ─────────────────────────────────────────────── */
+.cat-item { transition: transform .3s var(--ffm-ease); }
+.cat-item:hover { transform: translateY(-3px); }
+.cat-item:active { transform: scale(.94); }
+.cat-item.on .cat-round { animation: ffmBob 2.6s ease-in-out infinite; }
+.cat-item .cat-lbl { position: relative; }
+.cat-item.on .cat-lbl::after {
+  content: ""; position: absolute; left: 50%; bottom: -5px; height: 3px; width: 22px; margin-left: -11px;
+  border-radius: 3px; background: linear-gradient(90deg, var(--ff-brand, #f97316), color-mix(in srgb, var(--ff-brand, #f97316) 55%, #f59e0b));
+  animation: ffmGrowX .35s var(--ffm-ease);
+}
+
+/* ── featured dish banner ───────────────────────────────────── */
+.hero-card { position: relative; overflow: hidden; }
+.hero-card::before {
+  content: ""; position: absolute; inset: -40%; pointer-events: none;
+  background: conic-gradient(from 0deg, transparent, rgba(255, 255, 255, .12), transparent 30%);
+  animation: ffmSpin 9s linear infinite;
+}
+.hero-img { animation: ffmFloat 5s ease-in-out infinite; }
+
+/* dish detail: photo zooms in when opened */
+#dm.open #dm-img { animation: ffmZoomIn .6s var(--ffm-ease); }
+
+/* cart badge bump when something lands in the bag */
+.ffm-bump { animation: ffmBump .5s var(--ffm-ease); }
+
+/* the flying photo used by the add-to-cart animation */
+.ffm-fly {
+  position: fixed; z-index: 99999; pointer-events: none; border-radius: 50%; object-fit: cover;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, .3); border: 2px solid #fff;
+}
+
+/* ── keyframes ──────────────────────────────────────────────── */
+@keyframes ffmShimmer { to { background-position: -300% 0; } }
+@keyframes ffmRise { from { opacity: 0; transform: translateY(18px) scale(.98); } }
+@keyframes ffmRing { 0% { opacity: .7; transform: scale(.85); } 100% { opacity: 0; transform: scale(1.6); } }
+@keyframes ffmPop { 0% { transform: scale(.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes ffmBadge { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.15) saturate(1.2); } }
+@keyframes ffmSteam {
+  0% { opacity: 0; transform: translateY(10px) scaleX(.6); }
+  25% { opacity: .9; }
+  100% { opacity: 0; transform: translateY(-48px) scaleX(1.6) rotate(8deg); }
+}
+@keyframes ffmFizz { 0% { transform: translateY(0); opacity: 0; } 15% { opacity: 1; } 100% { transform: translateY(-140px) translateX(6px); opacity: 0; } }
+@keyframes ffmWarm { 0%, 100% { filter: saturate(1) brightness(1); } 50% { filter: saturate(1.18) brightness(1.06); } }
+@keyframes ffmBob { 0%, 100% { transform: scale(1.06) translateY(0); } 50% { transform: scale(1.06) translateY(-3px); } }
+@keyframes ffmGrowX { from { transform: scaleX(0); } }
+@keyframes ffmSpin { to { transform: rotate(360deg); } }
+@keyframes ffmFloat { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-6px) rotate(3deg); } }
+@keyframes ffmZoomIn { from { transform: scale(.7) rotate(-12deg); opacity: 0; } }
+@keyframes ffmBump { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
+
+/* ── reduced motion: everything still, nothing hidden ───────── */
+@media (prefers-reduced-motion: reduce) {
+  :is(#ffm-none, .dc, .dc *, .cat-item, .cat-item *, .hero-card, .hero-card *, #dm-img, .ffm-bump, .bag-dot),
+  :is(#ffm-none, .dc, .dc *, .cat-item, .cat-item *, .hero-card, .hero-card *)::before,
+  :is(#ffm-none, .dc, .dc *, .cat-item, .cat-item *, .hero-card, .hero-card *)::after {
+    animation: none !important; transition: none !important;
+  }
+  .ffm-steam, .ffm-fizz, .hero-card::before { display: none !important; }
+  .ffm-js .dc-imgw.ffm-wait img { opacity: 1; transform: none; filter: none; }
+  .dc:hover, .dc:hover .dc-imgw img { transform: none; }
+}

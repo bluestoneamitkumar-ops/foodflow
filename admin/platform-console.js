@@ -36,11 +36,42 @@
 
   function sparkBars(series) {
     const max = Math.max(1, ...series.map(d => d.sales));
-    return `<div class="ff-bars" role="img" aria-label="Sales for the last 7 days">${series.map(d => {
-      const h = Math.max(3, Math.round((d.sales / max) * 56));
+    const last = series.length - 1;
+    return `<div class="ff-week-bars ff-bars" role="img" aria-label="Sales for the last 7 days">${series.map((d, i) => {
+      const h = Math.max(4, Math.round((d.sales / max) * 100));
       const label = new Date(d.day + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short' });
-      return `<div class="ff-bar-col" title="${esc(d.day)}: ${esc(money(d.sales))} · ${d.orders} orders"><div class="ff-bar" style="height:${h}px"></div><span>${esc(label)}</span></div>`;
+      const short = d.sales >= 1000 ? (d.sales / 1000).toFixed(1) + 'k' : String(Math.round(d.sales));
+      return `<div class="ff-week-col ff-bar-col${i === last ? ' today' : ''}" title="${esc(d.day)}: ${esc(money(d.sales))} · ${d.orders} orders"><small>${esc(short)}</small><i class="ff-bar" style="height:${h}%;animation-delay:${(0.25 + i * 0.07).toFixed(2)}s"></i><span>${esc(label)}</span></div>`;
     }).join('')}</div>`;
+  }
+
+  const ICO = {
+    orders: '<path d="M7 3h10v18l-5-3-5 3zM10 8h4M10 12h4"/>',
+    avg: '<path d="M12 3v18M17 7H9.5a3 3 0 0 0 0 6h5a3 3 0 0 1 0 6H6"/>',
+    open: '<path d="M6 13a6 6 0 0 1 12 0v6H6zM12 4v3"/>',
+    unpaid: '<path d="M12 8v4l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z"/>'
+  };
+  const svg = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+
+  // Numbers count up from zero once, then settle on the exact value; reduced motion shows them at once
+  function countUp(root) {
+    const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    root.querySelectorAll('[data-ff-count]').forEach((el) => {
+      const target = Number(el.getAttribute('data-ff-count')) || 0;
+      const isMoney = el.getAttribute('data-ff-money') === '1';
+      const fmt = (v) => isMoney ? money(v) : Math.round(v).toLocaleString('en-IN');
+      const final = el.textContent;
+      if (still || target <= 0) return;
+      const t0 = performance.now();
+      const step = (t) => {
+        if (!el.isConnected) return;
+        const p = Math.min(1, (t - t0) / 1200);
+        const e = 1 - Math.pow(1 - p, 3);
+        el.textContent = p < 1 ? fmt(isMoney ? Math.round(target * e) : target * e) : final;
+        if (p < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
   }
 
   function renderOwnerOverview(d) {
@@ -56,51 +87,77 @@
       else subLine = `<span class="ff-pill ok">${esc(sub.plan_name || sub.plan_code)} plan · ${esc(sub.status)}</span>`;
     }
     const pending = d.setup.filter(s => !s.done);
+    const pct = d.setup_total ? d.setup_done / d.setup_total : 1;
     const setupHtml = pending.length ? `
-      <div class="ff-card">
-        <div class="ff-card-title">Finish setting up (${d.setup_done}/${d.setup_total})</div>
-        <div class="ff-progress"><div style="width:${Math.round(d.setup_done / d.setup_total * 100)}%"></div></div>
-        <ul class="ff-checklist">${d.setup.map(s => `<li class="${s.done ? 'done' : ''}">${s.done ? '✓' : '○'} ${s.done ? esc(s.label) : `<a href="#" data-ff-section="${esc(s.section)}">${esc(s.label)}</a>`}</li>`).join('')}</ul>
+      <div class="ff-card ff-setup">
+        <div class="ff-setup-head">
+          <svg width="80" height="80" viewBox="0 0 100 100" role="img" aria-label="${d.setup_done} of ${d.setup_total} setup steps done"><circle cx="50" cy="50" r="42" fill="none" stroke="var(--ff-surface-2)" stroke-width="10"/><circle class="ff-ring-val" cx="50" cy="50" r="42" fill="none" stroke="var(--ff-brand)" stroke-width="10" stroke-linecap="round" stroke-dasharray="264" stroke-dashoffset="${Math.round(264 * (1 - pct))}" transform="rotate(-90 50 50)"/><text x="50" y="57" text-anchor="middle" font-family="Plus Jakarta Sans, Inter, sans-serif" font-weight="800" font-size="21" fill="var(--ff-text)">${d.setup_done}/${d.setup_total}</text></svg>
+          <div><div class="ff-card-title"><b>Finish setting up (${d.setup_done}/${d.setup_total})</b></div><small>${pending.length === 1 ? 'One step left to go fully live' : `${pending.length} steps left to go fully live`}</small></div>
+        </div>
+        <ul class="ff-steps ff-checklist">${d.setup.map(s => `<li class="${s.done ? 'done' : ''}"><i></i>${s.done ? esc(s.label) : `<a href="#" data-ff-section="${esc(s.section)}">${esc(s.label)}</a>`}</li>`).join('')}</ul>
       </div>` : '';
     const branches = d.branches.length > 1 ? `
       <div class="ff-card">
-        <div class="ff-card-title">Branches today</div>
+        <div class="ff-card-head"><div class="ff-card-title">Branches today</div></div>
         <table class="ff-table"><tbody>${d.branches.map(b => `<tr><td>${esc(b.name)}${b.is_primary ? ' <small>(main)</small>' : ''}</td><td>${b.orders_today} orders</td><td class="num">${esc(money(b.sales_today))}</td></tr>`).join('')}</tbody></table>
       </div>` : '';
     const low = d.low_stock.count ? `
       <div class="ff-card">
-        <div class="ff-card-title">Low stock (${d.low_stock.count})</div>
-        <ul class="ff-list">${d.low_stock.items.map(i => `<li><span>${esc(i.name)}</span><span class="num warn">${esc(i.current_stock)} / ${esc(i.min_stock)} ${esc(i.unit || '')}</span></li>`).join('')}</ul>
-        <a href="#" data-ff-section="inventory" class="ff-link">Open inventory →</a>
+        <div class="ff-card-head"><div class="ff-card-title">Low stock (${d.low_stock.count})</div><a href="#" data-ff-section="inventory" class="ff-link">Open inventory →</a></div>
+        <div class="ff-stock ff-list">${d.low_stock.items.map((i, k) => {
+          const cur = Number(i.current_stock) || 0, min = Number(i.min_stock) || 0;
+          const ratio = min > 0 ? Math.max(0.04, Math.min(1, cur / min)) : 0.04;
+          const tone = ratio < 0.3 ? 'danger' : 'warn';
+          return `<div><div><span>${esc(i.name)}</span><span class="num ${tone}">${esc(i.current_stock)} / ${esc(i.min_stock)} ${esc(i.unit || '')}</span></div><div class="ff-meter ${tone}"><i style="width:${Math.round(ratio * 100)}%;animation-delay:${(0.3 + k * 0.05).toFixed(2)}s"></i></div></div>`;
+        }).join('')}</div>
       </div>` : '';
+    const topMax = Math.max(1, ...d.top_items.map(i => Number(i.qty) || 0));
     const top = d.top_items.length ? `
       <div class="ff-card">
-        <div class="ff-card-title">Best sellers (7 days)</div>
-        <ul class="ff-list">${d.top_items.map(i => `<li><span>${esc(i.name)}</span><span class="num">${i.qty} sold</span></li>`).join('')}</ul>
+        <div class="ff-card-head"><div class="ff-card-title">Best sellers (7 days)</div><small>by quantity sold</small></div>
+        <div class="ff-list">${d.top_items.map((i, k) => `<div class="ff-rank"><em>${k + 1}</em><span>${esc(i.name)}</span><div class="ff-meter"><i style="width:${Math.round((Number(i.qty) || 0) / topMax * 100)}%;animation-delay:${(0.3 + k * 0.07).toFixed(2)}s"></i></div><b class="num">${i.qty} sold</b></div>`).join('')}</div>
       </div>` : '';
+    const kpi = (label, value, count, isMoney, note, tag, icon, chip, chipBg, live) => `
+        <div class="ff-kpi" style="--ff-chip:${chip};--ff-chip-bg:color-mix(in srgb, ${chip} 13%, transparent)">
+          <div class="ff-kpi-top"><span class="ff-kpi-ico">${svg(icon)}</span><span class="ff-kpi-tag">${live ? '<i class="ff-live-dot"></i>' : ''}${esc(tag)}</span></div>
+          <b class="ff-count" data-ff-count="${Number(count) || 0}" data-ff-money="${isMoney ? 1 : 0}">${esc(value)}</b>
+          <span class="ff-kpi-label">${esc(label)}</span>
+          <small>${note}</small>
+        </div>`;
 
     panel.innerHTML = `
-      <div class="ff-owner-head">
-        <div>
-          <div class="ff-kicker">Business overview${d.branch && d.branch.name ? ` · ${esc(d.branch.name)}` : ''}</div>
-          <h2>${esc(d.business.name || '')}</h2>
+      <div class="ff-ov-top">
+        <div class="ff-hero">
+          <div class="ff-hero-main">
+            <div class="ff-hero-top ff-owner-head"><span class="ff-kicker">Business overview${d.branch && d.branch.name ? ` · ${esc(d.branch.name)}` : ''}</span>${subLine}</div>
+            <h2>${esc(d.business.name || '')}</h2>
+            <div class="ff-hero-label">Sales today</div>
+            <div class="ff-hero-value ff-count" data-ff-count="${Number(t.sales) || 0}" data-ff-money="1">${esc(money(t.sales))}</div>
+            <div class="ff-hero-chips"><span>${diff == null ? 'No sales yesterday' : `${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff)}% vs yesterday`}</span><span>${t.orders} orders · ${t.open_orders} open</span></div>
+          </div>
+          <div class="ff-week"><div class="ff-week-head"><b>Last 7 days</b><span>sales per day</span></div>${sparkBars(d.last7)}</div>
         </div>
-        <div>${subLine}</div>
+        ${setupHtml || top}
       </div>
       <div class="ff-kpis">
-        <div class="ff-kpi"><span>Sales today</span><b>${esc(money(t.sales))}</b><small>${diff == null ? 'No sales yesterday' : `${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff)}% vs yesterday`}</small></div>
-        <div class="ff-kpi"><span>Orders today</span><b>${t.orders}</b><small>${t.open_orders} open · ${t.unpaid_orders} unpaid</small></div>
-        <div class="ff-kpi"><span>Average bill</span><b>${esc(money(t.avg_ticket))}</b><small>${t.voided} voided today</small></div>
-        <div class="ff-kpi"><span>Last 7 days</span>${sparkBars(d.last7)}</div>
+        ${kpi('Orders today', String(t.orders), t.orders, false, `${t.open_orders} open · ${t.unpaid_orders} unpaid`, 'Today', ICO.orders, '#2563eb', '#eff6ff')}
+        ${kpi('Average bill', money(t.avg_ticket), t.avg_ticket, true, `${t.voided} voided today`, 'Today', ICO.avg, '#7c3aed', '#f5f3ff')}
+        ${kpi('Open orders', String(t.open_orders), t.open_orders, false, 'Being served right now', 'Live', ICO.open, '#c2410c', '#fff7ed', true)}
+        ${kpi('Unpaid orders', String(t.unpaid_orders), t.unpaid_orders, false, 'Waiting for payment', 'Due', ICO.unpaid, '#b45309', '#fef3c7')}
       </div>
-      <div class="ff-grid">${setupHtml}${top}${branches}${low}</div>`;
+      <div class="ff-ov-grid">${setupHtml ? top : ''}${branches}${low}</div>`;
     panel.querySelectorAll('[data-ff-section]').forEach(a => a.addEventListener('click', (e) => {
       e.preventDefault();
       if (typeof window.switchSection === 'function') window.switchSection(a.getAttribute('data-ff-section'));
     }));
+    countUp(panel);
   }
 
   async function loadOwnerOverview() {
+    const holder = ensureOwnerPanel();
+    if (holder && !holder.firstElementChild) {
+      holder.innerHTML = '<div class="ff-ov-top" aria-hidden="true"><div class="ff-skel ff-skel-hero"></div><div class="ff-skel ff-skel-card"></div></div><div class="ff-kpis" aria-hidden="true"><div class="ff-skel ff-skel-kpi"></div><div class="ff-skel ff-skel-kpi"></div><div class="ff-skel ff-skel-kpi"></div><div class="ff-skel ff-skel-kpi"></div></div>';
+    }
     try {
       const d = await getJson('/api/owner/overview');
       renderOwnerOverview(d);

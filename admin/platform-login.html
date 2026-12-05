@@ -23,6 +23,33 @@
     .qr { text-align:center; margin:12px 0; }
     .qr img { background:#fff; padding:8px; border-radius:8px; }
     code { word-break:break-all; font-size:12px; color:var(--muted); }
+    /* premium look (looks only) */
+    body { background:
+      radial-gradient(60vmax 60vmax at 10% 0%, rgba(34,197,94,.16), transparent 60%),
+      radial-gradient(50vmax 50vmax at 100% 100%, rgba(99,102,241,.18), transparent 60%), var(--bg);
+      background-size: 160% 160%; animation: paMesh 18s ease-in-out infinite alternate; }
+    .card { position:relative; background:linear-gradient(180deg, rgba(255,255,255,.04), transparent 40%), var(--card);
+            box-shadow:0 30px 80px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.06); animation: paRise .6s cubic-bezier(.22,1,.36,1) backwards; }
+    .card::before { content:""; position:absolute; inset:-1px; border-radius:15px; padding:1px; pointer-events:none;
+            background:linear-gradient(135deg, rgba(34,197,94,.6), transparent 40%, transparent 60%, rgba(99,102,241,.6));
+            -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude; }
+    h1 { letter-spacing:-.01em; }
+    input { transition:border-color .2s, box-shadow .2s; }
+    input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(34,197,94,.22); }
+    button { position:relative; background:linear-gradient(135deg, #22c55e, #16a34a); box-shadow:0 8px 22px rgba(34,197,94,.28);
+             transition:transform .2s, box-shadow .2s, filter .2s; }
+    button:hover:not(:disabled) { transform:translateY(-1px); box-shadow:0 12px 28px rgba(34,197,94,.36); filter:brightness(1.05); }
+    button:active:not(:disabled) { transform:scale(.98); }
+    button:disabled { color:transparent; }
+    button:disabled::after { content:""; position:absolute; left:50%; top:50%; width:18px; height:18px; margin:-9px 0 0 -9px;
+             border:2.5px solid rgba(5,33,15,.35); border-top-color:#05210f; border-radius:50%; animation: paSpin .7s linear infinite; }
+    .err:not(:empty) { animation: paShake .4s; }
+    form:not(.hidden) { animation: paRise .45s cubic-bezier(.22,1,.36,1) backwards; }
+    @keyframes paMesh { to { background-position: 100% 100%; } }
+    @keyframes paRise { from { opacity:0; transform:translateY(14px); } }
+    @keyframes paSpin { to { transform:rotate(360deg); } }
+    @keyframes paShake { 20%,60% { transform:translateX(-5px); } 40%,80% { transform:translateX(5px); } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
   </style>
 </head>
 <body>

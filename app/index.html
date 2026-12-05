@@ -673,6 +673,9 @@ select.inp option{background:#092113;color:#fff;}
   <link rel="preload" as="image" href="/images/img_pasta.jpg" fetchpriority="high">
   <link rel="preload" as="image" href="/images/img_maggi.jpg" fetchpriority="high">
 <link rel="stylesheet" href="foodflow-app.css?v=1">
+<link rel="stylesheet" href="foodflow-menu-pro.css?v=1">
+<link rel="stylesheet" href="ff-theme.css?v=1">
+<link rel="stylesheet" href="ff-qr.css?v=1">
 </head>
 <body>
 <div id="app-loader" style="position:fixed;inset:0;z-index:945;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 12%,#184e2c 0%,#071a10 55%,#030d07 100%);transition:opacity .35s ease;overflow:hidden;">
@@ -1416,7 +1419,7 @@ select.inp option{background:#092113;color:#fff;}
         <div id="dm-price" style="font-size:22px;font-weight:900;color:var(--gold);margin-top:8px;font-family:'Outfit',sans-serif;"></div>
         <div style="font-size:11px;color:var(--text2);margin-top:8px;">Prep Time: <strong id="dm-time" style="color:var(--gold-light);">15 min</strong></div>
       </div>
-      <img id="dm-img" class="dm-circle-img" src="" alt="">
+      <img id="dm-img" class="dm-circle-img" alt="">
     </div>
     <div style="padding:4px 16px 16px;">
       <div id="dm-pref-sec">
@@ -1473,7 +1476,7 @@ select.inp option{background:#092113;color:#fff;}
           <span style="font-size:12px;font-weight:900;color:var(--gold);">Live Payment Status · <span id="upi-amt-lbl">₹0</span></span>
         </div>
         <div style="font-size:10px;color:var(--text2);margin:4px 0 10px;" id="upi-id-lbl">UPI: 7696639192@upi</div>
-        <img id="upi-qr-img" src="" alt="UPI QR" style="width:165px;height:165px;margin:0 auto 10px;border-radius:14px;background:#fff;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,0.5);">
+        <img id="upi-qr-img" alt="UPI QR" style="width:165px;height:165px;margin:0 auto 10px;border-radius:14px;background:#fff;padding:8px;box-shadow:0 8px 24px rgba(0,0,0,0.5);">
         <div style="font-size:11px;font-weight:800;color:var(--gold-light);margin-bottom:8px;">Scan with Any App — Auto-Detects & Confirms:</div>
         <div class="upi-apps">
           <button class="upi-app-btn" onclick="launchUpiApp('tez')">
@@ -1516,7 +1519,7 @@ select.inp option{background:#092113;color:#fff;}
     <div style="padding:18px;text-align:center;">
       <div style="font-size:18px;font-weight:900;color:var(--gold);margin-bottom:4px;">Customer Bill Scanner 📱</div>
       <div style="font-size:13px;color:var(--gold-light);font-weight:900;margin-bottom:10px;" id="pos-qr-amt">₹0</div>
-      <img id="pos-qr-img" src="" style="width:200px;height:200px;margin:0 auto 12px;border-radius:16px;padding:8px;background:#fff;box-shadow:var(--shadow);">
+      <img id="pos-qr-img" alt="Payment QR" style="width:200px;height:200px;margin:0 auto 12px;border-radius:16px;padding:8px;background:#fff;box-shadow:var(--shadow);">
       <div style="font-size:11px;color:var(--text2);margin-bottom:8px;" id="pos-qr-vpa"></div>
       <div style="display:flex;justify-content:center;align-items:center;gap:6px;font-size:11px;color:#10b981;font-weight:800;margin-bottom:14px;">
         <span style="width:8px;height:8px;border-radius:50%;background:#10b981;display:inline-block;box-shadow:0 0 8px #10b981;"></span>
@@ -2077,7 +2080,9 @@ select.inp option{background:#092113;color:#fff;}
 
 <script src="starter_menu.js"></script>
 <script src="dish_images.js?v=8"></script>
-<script src="app.js?v=44"></script>
+<script src="app.js?v=47"></script>
+<script src="foodflow-menu-pro.js?v=1"></script>
+<script src="ff-qr.js?v=1"></script>
 <script src="foodflow-theme.js?v=1"></script>
 </body>
 </html>
