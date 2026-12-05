@@ -802,7 +802,34 @@ function isAllowedRootPublicFile(relName) {
   return false;
 }
 
-function setupPublicStaticHosting(app, express, rootDir, staticOptions) {
+// A business can point its own web address (cafes.custom_domain) at this server. On that address
+// "/" stays the business's own page; everywhere else "/" is the FoodFlow product home page.
+let customDomainCache = { at: 0, hosts: new Set() };
+function customDomainHosts(db) {
+  if (!db) return new Set();
+  if (Date.now() - customDomainCache.at < 60 * 1000) return customDomainCache.hosts;
+  const hosts = new Set();
+  try {
+    const rows = db.prepare("SELECT custom_domain FROM cafes WHERE status = 'active' AND custom_domain IS NOT NULL AND custom_domain != ''").all();
+    for (const r of rows) {
+      let raw = String(r.custom_domain || '').trim().toLowerCase();
+      if (!raw) continue;
+      if (!/^https?:\/\//.test(raw)) raw = 'https://' + raw;
+      try {
+        const h = new URL(raw).hostname.replace(/^www\./, '');
+        if (h) hosts.add(h);
+      } catch (_) { }
+    }
+  } catch (_) { }
+  customDomainCache = { at: Date.now(), hosts };
+  return hosts;
+}
+function isTenantCustomDomainRequest(db, req) {
+  const host = String(req.get('host') || '').toLowerCase().replace(/:\d+$/, '').replace(/^www\./, '');
+  return !!host && customDomainHosts(db).has(host);
+}
+
+function setupPublicStaticHosting(app, express, rootDir, staticOptions, db) {
   // Global security headers & immediate fail-closed block on private files/folders
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -836,7 +863,13 @@ function setupPublicStaticHosting(app, express, rootDir, staticOptions) {
   // Explicit public folder mounts ONLY
   app.use('/welcome', express.static(path.join(rootDir, 'welcome'), staticOptions));
   app.get('/welcome', (req, res) => res.sendFile(path.join(rootDir, 'welcome/index.html')));
-  app.get('/', (req, res) => res.sendFile(path.join(rootDir, 'welcome/index.html')));
+  // FoodFlow product home page (platform brand only)
+  app.use('/home', express.static(path.join(rootDir, 'home'), staticOptions));
+  app.get('/', (req, res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    const page = isTenantCustomDomainRequest(db, req) ? 'welcome/index.html' : 'home/index.html';
+    return res.sendFile(path.join(rootDir, page));
+  });
 
   app.use('/app', express.static(path.join(rootDir, 'app'), staticOptions));
   app.use('/Menu/app', express.static(path.join(rootDir, 'app'), staticOptions));
@@ -1355,6 +1388,7 @@ module.exports = {
   sanitizeSettingsForClient,
   createCorsMiddleware,
   setupPublicStaticHosting,
+  isTenantCustomDomainRequest,
   hasPermission,
   createTenantAndAuthMiddleware,
   requireAuth,

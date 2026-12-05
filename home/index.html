@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>FoodFlow · Cloud POS and restaurant software for cafes, restaurants and cloud kitchens</title>
+  <meta name="description" content="FoodFlow runs billing, kitchen display, QR ordering, inventory, staff and reports for cafes, restaurants, bakeries and cloud kitchens. Works offline and syncs on its own. Start a 14-day free trial." />
+  <meta name="theme-color" content="#0b1a13" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/app/ff-theme.css?v=1" />
+  <link rel="stylesheet" href="/home/home.css?v=1" />
+</head>
+<body class="ffh">
+  <a class="ffh-skip" href="#main">Skip to content</a>
+
+  <header class="ffh-nav" id="ffh-nav">
+    <div class="ffh-wrap ffh-nav-in">
+      <a class="ffh-brand" href="/" aria-label="FoodFlow home">
+        <svg class="ffh-mark" viewBox="0 0 40 40" aria-hidden="true">
+          <defs><linearGradient id="ffhg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F59E0B"/><stop offset="1" stop-color="#E8590C"/></linearGradient></defs>
+          <rect width="40" height="40" rx="12" fill="url(#ffhg)"/>
+          <path d="M13 29V11h15M13 20h11" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>FoodFlow</span>
+      </a>
+      <nav class="ffh-links" aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#how">How it works</a>
+        <a href="#plans">Plans</a>
+        <a href="#signin">Sign in</a>
+      </nav>
+      <div class="ffh-nav-cta">
+        <a class="ffh-btn ffh-btn-ghost ffh-hide-sm" href="#signin">Sign in</a>
+        <a class="ffh-btn ffh-btn-brand" href="#register" data-ffh-register><span class="ffh-long">Register your business</span><span class="ffh-short">Register</span></a>
+        <button type="button" class="ffh-burger" id="ffh-burger" aria-label="Open menu" aria-expanded="false" aria-controls="ffh-mobile"><span></span><span></span><span></span></button>
+      </div>
+    </div>
+    <div class="ffh-mobile" id="ffh-mobile" hidden>
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#plans">Plans</a>
+      <a href="#signin">Sign in</a>
+      <a class="ffh-btn ffh-btn-brand" href="#register">Register your business</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- HERO -->
+    <section class="ffh-hero">
+      <div class="ffh-hero-bg" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="ffh-wrap ffh-hero-in">
+        <div class="ffh-hero-copy">
+          <p class="ffh-eyebrow ffh-rv">Cloud restaurant software</p>
+          <h1 class="ffh-rv">Run your whole food business <span class="ffh-grad">from one screen.</span></h1>
+          <p class="ffh-lead ffh-rv">Billing, kitchen display, QR ordering, inventory, staff and reports for cafes, restaurants, bakeries and cloud kitchens. Keeps billing even when the internet drops, and syncs on its own when it is back.</p>
+          <div class="ffh-hero-cta ffh-rv">
+            <a class="ffh-btn ffh-btn-brand ffh-btn-lg" href="#register" data-ffh-register>Start 14-day free trial</a>
+            <a class="ffh-btn ffh-btn-line ffh-btn-lg" href="#signin">Sign in</a>
+          </div>
+          <ul class="ffh-ticks ffh-rv">
+            <li>No card needed for the trial</li>
+            <li>Your own name, logo and UPI on every bill</li>
+            <li>Works on PC, tablet and phone</li>
+          </ul>
+        </div>
+
+        <!-- Illustration of the product (sample screen, not live data) -->
+        <div class="ffh-shot ffh-rv" aria-label="Sample POS and kitchen screen" role="img">
+          <div class="ffh-win">
+            <div class="ffh-win-bar"><i></i><i></i><i></i><span>POS · Sample screen</span></div>
+            <div class="ffh-win-body">
+              <div class="ffh-pos">
+                <div class="ffh-pos-cats"><b class="on">Coffee</b><b>Snacks</b><b>Meals</b><b>Desserts</b></div>
+                <div class="ffh-pos-grid">
+                  <div><em>☕</em>Cappuccino</div><div><em>🥪</em>Club sandwich</div>
+                  <div><em>🍝</em>Pasta</div><div><em>🍰</em>Cheesecake</div>
+                  <div><em>🧋</em>Cold coffee</div><div><em>🍟</em>Fries</div>
+                </div>
+              </div>
+              <div class="ffh-bill">
+                <div class="ffh-bill-h">Table 4 · Dine in</div>
+                <div class="ffh-bill-l"><span>Cappuccino × 2</span><span class="ffh-bar w60"></span></div>
+                <div class="ffh-bill-l"><span>Club sandwich</span><span class="ffh-bar w45"></span></div>
+                <div class="ffh-bill-l"><span>Cheesecake</span><span class="ffh-bar w50"></span></div>
+                <div class="ffh-bill-pay">Print bill &amp; send on WhatsApp</div>
+              </div>
+            </div>
+          </div>
+          <div class="ffh-float ffh-float-kds">
+            <div class="ffh-ring"><svg viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15"/><circle class="p" cx="18" cy="18" r="15"/></svg></div>
+            <div><b>Kitchen</b><span>Order sent to KDS</span></div>
+          </div>
+          <div class="ffh-float ffh-float-sync">
+            <span class="ffh-dot"></span>
+            <div><b>Offline mode</b><span>Bills saved, will sync</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- WHO IT IS FOR -->
+    <section class="ffh-for">
+      <div class="ffh-wrap">
+        <p class="ffh-for-h ffh-rv">Built for every kind of food business</p>
+        <ul class="ffh-for-list ffh-rv">
+          <li>☕ Cafes</li><li>🍽️ Restaurants</li><li>🛵 Cloud kitchens</li><li>🥐 Bakeries</li><li>🏬 Food courts</li><li>🏢 Multi-branch chains</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- FEATURES -->
+    <section class="ffh-sec" id="features">
+      <div class="ffh-wrap">
+        <div class="ffh-sec-h ffh-rv">
+          <p class="ffh-eyebrow">Everything in one place</p>
+          <h2>All the tools your counter, kitchen and office need</h2>
+          <p>Every business on FoodFlow gets its own private workspace. Your menu, bills, customers and reports are visible only to you and your staff.</p>
+        </div>
+        <div class="ffh-feats">
+          <article class="ffh-feat ffh-rv"><span class="ffh-ic">🧾</span><h3>Fast POS billing</h3><p>Dine in, takeaway and delivery bills with discounts, GST and round-off, printed or sent on WhatsApp.</p></article>
+          <article class="ffh-feat ffh-rv"><span class="ffh-ic">📶</span><h3>Offline billing, auto sync</h3><p>Internet gone? Keep billing. Bills are saved on the device and sync to the cloud on their own when you are back online.</p></article>
+          <article class="ffh-feat ffh-rv"><span class="ffh-ic">👨‍🍳</span><h3>Kitchen display (KDS)</h3><p>Orders reach the kitchen screen the moment they are placed, with timers so nothing waits too long.</p></article>
+          <article class="ffh-feat ffh-rv"><span class="ffh-ic">📱</span><h3>QR menu &amp; table ordering</h3><p>Guests scan, see your dishes with photos and order from the table. Prices are always checked by the server.</p></article>
+          <article class="ffh-feat ffh-rv"><span class="ffh-ic">🪑</span><h3>Tables &amp; reservations</h3><p>See which tables are free, busy or waiting for the bill, and take bookings in advance.</p></article>
+          <article class="ffh-feat ffh-rv"><span class="ffh-ic">📦</span><h3>Inventory &amp; recipes</h3><p>Stock goes down with every order. Recipes, food cost, suppliers, purchase orders and expiry in one place.</p></article>
+          <article class="ffh-feat ffh-rv"><span class="ffh-ic">🏢</span><h3>Multi-branch owner view</h3><p>Today's sales, orders and open bills for every branch on one live dashboard.</p></article>
+          <article class="ffh-feat ffh-rv"><span class="ffh-ic">👥</span><h3>Staff, roles &amp; attendance</h3><p>Owner, manager, cashier and kitchen logins with their own access. Attendance and salary records.</p></article>
+          <article class="ffh-feat ffh-rv"><span class="ffh-ic">📊</span><h3>Reports &amp; accounts</h3><p>Sales, best sellers, expenses, cash tally and profit and loss, ready for your accountant.</p></article>
+          <article class="ffh-feat ffh-rv"><span class="ffh-ic">💛</span><h3>Customers &amp; loyalty</h3><p>Customer list, loyalty points, offers and festival campaigns to bring guests back.</p></article>
+          <article class="ffh-feat ffh-rv"><span class="ffh-ic">🎨</span><h3>Your own brand</h3><p>Your name, logo, colours and UPI ID on the menu, bills and app. Never anyone else's.</p></article>
+          <article class="ffh-feat ffh-rv"><span class="ffh-ic">🔐</span><h3>Secure by default</h3><p>Every login is checked, failed attempts are locked out, and every important change is kept in an audit log.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOW IT WORKS -->
+    <section class="ffh-sec ffh-sec-ink" id="how">
+      <div class="ffh-wrap">
+        <div class="ffh-sec-h ffh-rv">
+          <p class="ffh-eyebrow">Go live in a day</p>
+          <h2>Three steps to your first bill</h2>
+        </div>
+        <ol class="ffh-steps">
+          <li class="ffh-rv"><span>1</span><h3>Register your business</h3><p>Fill in your business name, your name and email. Your private workspace is ready in seconds.</p></li>
+          <li class="ffh-rv"><span>2</span><h3>Add your menu and staff</h3><p>Add dishes, prices, tax and your logo. Give each staff member their own login.</p></li>
+          <li class="ffh-rv"><span>3</span><h3>Start billing</h3><p>Open the POS on any PC, tablet or phone, put your QR menu on the tables and start taking orders.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- PLANS (loaded from the platform's live plan list) -->
+    <section class="ffh-sec" id="plans">
+      <div class="ffh-wrap">
+        <div class="ffh-sec-h ffh-rv">
+          <p class="ffh-eyebrow">Plans</p>
+          <h2>Start free, pick a plan when you are ready</h2>
+          <p>Every new business starts with a 14-day free trial. Prices are per business, per month. Yearly billing costs 10 months.</p>
+        </div>
+        <div class="ffh-cycle ffh-rv" role="group" aria-label="Billing period">
+          <button type="button" class="on" data-cycle="monthly" aria-pressed="true">Monthly</button>
+          <button type="button" data-cycle="annual" aria-pressed="false">Yearly</button>
+        </div>
+        <div class="ffh-plans" id="ffh-plans" aria-live="polite">
+          <div class="ffh-plan ffh-skel"></div><div class="ffh-plan ffh-skel"></div><div class="ffh-plan ffh-skel"></div>
+        </div>
+        <p class="ffh-plans-note" id="ffh-plans-note" hidden>Plans could not be loaded right now. Please refresh the page.</p>
+      </div>
+    </section>
+
+    <!-- REGISTER -->
+    <section class="ffh-sec ffh-sec-cream" id="register">
+      <div class="ffh-wrap ffh-reg">
+        <div class="ffh-reg-copy ffh-rv">
+          <p class="ffh-eyebrow">Free for 14 days</p>
+          <h2>Register your business</h2>
+          <p>Create your own FoodFlow workspace. You become its owner, and you can add your menu, branches and staff right after.</p>
+          <ul class="ffh-ticks">
+            <li>Your data stays private to your business</li>
+            <li>Change plan or cancel any time</li>
+            <li>Already registered? <a href="#signin">Sign in</a></li>
+          </ul>
+        </div>
+        <form class="ffh-form ffh-rv" id="ffh-reg-form" novalidate>
+          <div class="ffh-row">
+            <label>Business name<input type="text" id="ffh-reg-cafe" autocomplete="organization" required minlength="2" maxlength="80" placeholder="e.g. Green Leaf Cafe" /></label>
+            <label>Your name<input type="text" id="ffh-reg-owner" autocomplete="name" required minlength="2" maxlength="80" placeholder="Full name" /></label>
+          </div>
+          <div class="ffh-row">
+            <label>Email<input type="email" id="ffh-reg-email" autocomplete="email" required maxlength="120" placeholder="you@business.com" /></label>
+            <label>Mobile <small>(optional)</small><input type="tel" id="ffh-reg-phone" autocomplete="tel-national" inputmode="numeric" maxlength="15" placeholder="10-digit mobile" /></label>
+          </div>
+          <div class="ffh-row">
+            <label>Country
+              <select id="ffh-reg-country">
+                <option value="IN|INR|₹|Asia/Kolkata|GST|5">India (₹ · GST)</option>
+                <option value="US|USD|$|America/New_York|Sales Tax|8">USA ($ · Sales tax)</option>
+                <option value="GB|GBP|£|Europe/London|VAT|20">UK (£ · VAT)</option>
+                <option value="EU|EUR|€|Europe/Berlin|VAT|19">Europe (€ · VAT)</option>
+                <option value="AE|AED|AED|Asia/Dubai|VAT|5">UAE (AED · VAT)</option>
+              </select>
+            </label>
+            <label>Password<input type="password" id="ffh-reg-password" autocomplete="new-password" required minlength="8" maxlength="128" placeholder="At least 8 characters" /></label>
+          </div>
+          <button type="submit" class="ffh-btn ffh-btn-brand ffh-btn-lg ffh-btn-block" id="ffh-reg-btn">Create my workspace</button>
+          <p class="ffh-msg" id="ffh-reg-msg" role="status" hidden></p>
+        </form>
+      </div>
+    </section>
+
+    <!-- SIGN IN -->
+    <section class="ffh-sec" id="signin">
+      <div class="ffh-wrap">
+        <div class="ffh-sec-h ffh-rv">
+          <p class="ffh-eyebrow">Already on FoodFlow?</p>
+          <h2>Sign in</h2>
+          <p>Choose who you are. Each one has its own secure sign-in.</p>
+        </div>
+        <div class="ffh-roles">
+          <a class="ffh-role ffh-rv" href="/admin/?role=owner" id="ffh-role-owner">
+            <span class="ffh-ic">👑</span><h3>Business owner</h3>
+            <p>Mobile number with owner passcode, email and password, or WhatsApp OTP.</p>
+            <b>Owner sign-in →</b>
+          </a>
+          <a class="ffh-role ffh-rv" href="/admin/?role=staff" id="ffh-role-staff">
+            <span class="ffh-ic">🧑‍💼</span><h3>Staff</h3>
+            <p>Manager, cashier or kitchen. Your mobile number and the passcode your owner gave you.</p>
+            <b>Staff sign-in →</b>
+          </a>
+          <a class="ffh-role ffh-rv" href="/admin/platform-login.html" id="ffh-role-super">
+            <span class="ffh-ic">🛡️</span><h3>Super Admin</h3>
+            <p>FoodFlow platform team only. Email, password and authenticator code.</p>
+            <b>Super Admin sign-in →</b>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- FINAL CTA -->
+    <section class="ffh-final">
+      <div class="ffh-wrap ffh-final-in ffh-rv">
+        <h2>Ready to bill faster?</h2>
+        <p>Set up your business today. It takes a few minutes.</p>
+        <a class="ffh-btn ffh-btn-brand ffh-btn-lg" href="#register" data-ffh-register>Start 14-day free trial</a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="ffh-foot">
+    <div class="ffh-wrap ffh-foot-in">
+      <div>
+        <a class="ffh-brand" href="/"><svg class="ffh-mark" viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#E8590C"/><path d="M13 29V11h15M13 20h11" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>FoodFlow</span></a>
+        <p>Cloud POS and restaurant software for food businesses.</p>
+      </div>
+      <nav aria-label="Footer">
+        <a href="#features">Features</a>
+        <a href="#plans">Plans</a>
+        <a href="#register">Register</a>
+        <a href="/admin/?role=owner">Owner sign-in</a>
+        <a href="/admin/?role=staff">Staff sign-in</a>
+        <a href="/admin/platform-login.html">Super Admin</a>
+      </nav>
+    </div>
+    <div class="ffh-wrap ffh-copy">&copy; <span id="ffh-year">2026</span> FoodFlow. All rights reserved.</div>
+  </footer>
+
+  <script src="/home/home.js?v=1" defer></script>
+</body>
+</html>

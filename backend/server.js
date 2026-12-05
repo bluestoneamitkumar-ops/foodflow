@@ -130,7 +130,7 @@ const staticOptions = {
   }
 };
 // ── Explicit Public Static Assets Routing (Blocks backend, DBs, backups, scripts) ──
-security.setupPublicStaticHosting(app, express, path.join(__dirname, '..'), staticOptions);
+security.setupPublicStaticHosting(app, express, path.join(__dirname, '..'), staticOptions, db);
 
 // ── WebSocket server for tenant-scoped real-time updates ──
 const server = http.createServer(app);
@@ -11646,7 +11646,12 @@ app.use((req, res) => {
     setNoCache();
     return res.sendFile(path.join(__dirname, '../app/index.html'));
   }
-  if (p === '/welcome' || p === '/welcome/' || p === '/') {
+  if (p === '/') {
+    setNoCache();
+    const page = security.isTenantCustomDomainRequest(db, req) ? '../welcome/index.html' : '../home/index.html';
+    return res.sendFile(path.join(__dirname, page));
+  }
+  if (p === '/welcome' || p === '/welcome/') {
     setNoCache();
     return res.sendFile(path.join(__dirname, '../welcome/index.html'));
   }

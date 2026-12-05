@@ -132,6 +132,19 @@ window.getAdminActiveCafeId = function() {
   return 'townside';
 };
 
+// "Digital Menu" buttons open the signed-in business's own QR menu ("/" is the FoodFlow product page).
+(function wireOwnMenuLinks() {
+  const fix = (e) => {
+    const a = e.target && e.target.closest ? e.target.closest('a[data-ff-menu-link]') : null;
+    if (!a) return;
+    const id = window.getAdminActiveCafeId();
+    a.setAttribute('href', `/Menu/?cafe=${encodeURIComponent(id || '')}`);
+  };
+  document.addEventListener('pointerdown', fix, true);
+  document.addEventListener('click', fix, true);
+  document.addEventListener('focusin', fix, true);
+})();
+
 // Phase 6: the branch the Web POS works in (per business, per device). null = all branches.
 window.FF_BRANCH = window.FF_BRANCH || (function () {
   const key = () => `foodflow_branch:${(typeof window.getAdminActiveCafeId === 'function' && window.getAdminActiveCafeId()) || 'default'}`;
