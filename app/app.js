@@ -10,7 +10,10 @@ const IS_WEB = location.protocol === 'http:' || location.protocol === 'https:';
 const IMG_BASE = IS_WEB ? '/images/' : 'images/';
 const API = IS_WEB ? `${location.origin}/api` : 'https://townsidecafe.in/api';
 const WSU = IS_WEB ? `${location.protocol==='https:'?'wss:':'ws:'}//${location.host}/ws` : 'wss://townsidecafe.in/ws';
-const PROMOS = { TEGA10:10, TOWNSIDE10:10, WELCOME15:15, FREEDEL:0 };
+// Townside's advertised codes. The server accepts them for Townside only (Phase 2b), so other businesses don't show them.
+const TOWNSIDE_PROMOS = { TEGA10:10, TOWNSIDE10:10, WELCOME15:15, FREEDEL:0 };
+function isTownsideCafe() { const id = (typeof S !== 'undefined' && S && S.activeCafe && S.activeCafe.id) || 'townside'; return id === 'townside'; }
+function activePromos() { return isTownsideCafe() ? TOWNSIDE_PROMOS : {}; }
 
 const CAT_IMG = {
   combos:`${IMG_BASE}img_pizza.jpg`, burgers:`${IMG_BASE}img_burgers.jpg`, pasta:`${IMG_BASE}img_pasta.jpg`,
@@ -1388,9 +1391,9 @@ function addCart(item, qty, notes, addons) {
   const ex = S.cart.find(c => (c.cartKey || cartKey(c, c.notes, c.addons)) === key);
   if (ex) ex.qty += qty;
   else S.cart.push({ ...item, qty, notes, cartKey:key, addons:[...addons], basePrice:Number(item.price) || 0, unitPrice });
-  if (S.pendingOffer && PROMOS[S.pendingOffer] !== undefined) {
+  if (S.pendingOffer && activePromos()[S.pendingOffer] !== undefined) {
     S.promo = S.pendingOffer;
-    S.pdisc = PROMOS[S.pendingOffer] || 0;
+    S.pdisc = activePromos()[S.pendingOffer] || 0;
     const pi = document.getElementById('pi');
     if (pi) pi.value = S.pendingOffer;
     toast(`🏷️ ${S.pendingOffer} auto-applied to cart`, 'ok');
@@ -1408,7 +1411,7 @@ function changeQty(key, d) {
 }
 function totals() {
   const sub = S.cart.reduce((s, i) => s + lineUnit(i) * i.qty, 0);
-  const disc = S.promo && PROMOS[S.promo] > 0 ? Math.round(sub * S.pdisc / 100) : 0;
+  const disc = S.promo && activePromos()[S.promo] > 0 ? Math.round(sub * S.pdisc / 100) : 0;
   const freeDel = S.promo === 'FREEDEL' || sub >= 300;
   const del = S.mode === 'delivery' && sub > 0 ? (freeDel ? 0 : 40) : 0;
   const tip = S.mode === 'delivery' && sub > 0 ? (S.tip || 0) : 0;
@@ -1445,6 +1448,11 @@ function renderCart() {
   }
   empty.style.display = 'none'; summ.style.display = 'block';
   ex.style.display = 'block'; cta.style.display = 'block';
+  // Townside's quick-coupon chips only for Townside (Phase 2b); other businesses type their own codes
+  const chipRow = ex.querySelector('.fchip') ? ex.querySelector('.fchip').parentElement : null;
+  if (chipRow) chipRow.style.display = isTownsideCafe() ? 'flex' : 'none';
+  const promoInput = document.getElementById('pi');
+  if (promoInput && !isTownsideCafe()) promoInput.placeholder = 'Promo code';
   document.getElementById('tip-box').style.display = S.mode === 'delivery' ? 'block' : 'none';
   list.innerHTML = S.cart.map(it => {
     const fb = smartFallback(it);
@@ -1487,13 +1495,13 @@ function applyPromo() {
     S.promo = null; S.pdisc = 0; msg.style.color = 'var(--text2)'; msg.textContent = 'Enter a coupon code or choose from All coupons.';
     updateAppliedCouponUI(); renderCart(); return;
   }
-  if (code in PROMOS) {
-    S.promo = code; S.pdisc = PROMOS[code];
+  if (code in activePromos()) {
+    S.promo = code; S.pdisc = activePromos()[code];
     msg.style.color = 'var(--gold)';
     msg.textContent = code === 'FREEDEL' ? '✅ Free Delivery unlocked!' : `✅ ${S.pdisc}% discount applied!`;
   } else {
     S.promo = null; S.pdisc = 0; msg.style.color = 'var(--red)';
-    msg.textContent = '❌ Invalid promo. Try: ' + Object.keys(PROMOS).join(', ');
+    msg.textContent = Object.keys(activePromos()).length ? '❌ Invalid promo. Try: ' + Object.keys(activePromos()).join(', ') : '❌ Invalid promo code';
   }
   updateAppliedCouponUI(); renderCart();
 }
@@ -1544,7 +1552,7 @@ function openCheckout() {
   document.getElementById('upi-amt-lbl').textContent = `₹${tot}`;
   document.getElementById('upi-id-lbl').textContent = `UPI: ${S.activeCafe?.upi_id || ''}`;
   const upiStr = getUpiUri(tot, 'upi');
-  document.getElementById('upi-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(upiStr)}`;
+  document.getElementById('upi-qr-img').src = `${API}/public/qr.svg?data=${encodeURIComponent(upiStr)}`;
   document.getElementById('com').classList.add('open');
   startUpiAutoSync(`TEMP-${Date.now()}`, tot, false);
 }
@@ -2524,7 +2532,7 @@ function openOrderQr(id, amt, ticketId=0) {
   const vpa = S.activeCafe?.upi_id || '';
   document.getElementById('pos-qr-amt').textContent = `Order #${id} · ₹${amt}`;
   document.getElementById('pos-qr-vpa').textContent = `UPI ID: ${vpa}`;
-  document.getElementById('pos-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getUpiUri(amt,'upi'))}`;
+  document.getElementById('pos-qr-img').src = `${API}/public/qr.svg?data=${encodeURIComponent(getUpiUri(amt,'upi'))}`;
   const btn = document.getElementById('pos-qr-confirm-btn');
   btn.textContent = '✅ Manually Confirm — Mark Paid';
   btn.onclick = () => { closePosQrModal(); settleOrder(id, amt, 'upi', ticketId); };
@@ -2587,7 +2595,7 @@ function openPosUpiQr() {
   const vpa = S.activeCafe?.upi_id || '';
   document.getElementById('pos-qr-amt').textContent = `₹${tot}`;
   document.getElementById('pos-qr-vpa').textContent = `UPI ID: ${vpa}`;
-  document.getElementById('pos-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getUpiUri(tot,'upi'))}`;
+  document.getElementById('pos-qr-img').src = `${API}/public/qr.svg?data=${encodeURIComponent(getUpiUri(tot,'upi'))}`;
   const btn = document.getElementById('pos-qr-confirm-btn');
   btn.textContent = '✅ Payment Received — Send KOT';
   btn.onclick = () => { closePosQrModal(); submitPosBill(tot); };
@@ -2977,7 +2985,7 @@ function openRiderQr(id, amt) {
   const vpa = S.activeCafe?.upi_id || '';
   document.getElementById('pos-qr-amt').textContent = `COD Order #${id} · ₹${amt}`;
   document.getElementById('pos-qr-vpa').textContent = `UPI ID: ${vpa}`;
-  document.getElementById('pos-qr-img').src = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(getUpiUri(amt,'upi'))}`;
+  document.getElementById('pos-qr-img').src = `${API}/public/qr.svg?data=${encodeURIComponent(getUpiUri(amt,'upi'))}`;
   const btn = document.getElementById('pos-qr-confirm-btn');
   btn.textContent = '✅ Customer Paid UPI — Mark Delivered';
   btn.onclick = () => { closePosQrModal(); riderDeliverOrder(id, amt, false, 'upi'); };
@@ -3433,12 +3441,13 @@ async function initCustomerAuth(deferPrompt) {
 }
 // ══════════════ CUSTOMER ENHANCEMENTS: NOTIFICATIONS / ADDRESSES / OFFERS / ONBOARDING ══════════════
 const NOTIF_KEY = 'ts_n7', ADDR_KEY = 'ts_addr7', ONB_KEY = 'ts_onb7';
-const OFFER_CARDS = [
+const TOWNSIDE_OFFER_CARDS = [
   { code:'WELCOME15', icon:'🎁', eyebrow:'First order', title:'15% OFF', sub:'Up to ₹100 off on your first order', tone:'gold', best:'BEST' },
   { code:'TEGA10', icon:'🏷️', eyebrow:'Every order', title:'10% OFF', sub:'No minimum order value — applies to all dishes', tone:'green' },
   { code:'FREEDEL', icon:'🛵', eyebrow:'Delivery', title:'FREE DELIVERY', sub:'Delivery fee ₹0 on any order, any distance', tone:'amber' }
 ];
 
+function activeOfferCards() { return isTownsideCafe() ? TOWNSIDE_OFFER_CARDS : []; }
 function notifLoad() { try { return JSON.parse(localStorage.getItem(NOTIF_KEY) || '[]'); } catch(e) { return []; } }
 function notifSave() { try { localStorage.setItem(NOTIF_KEY, JSON.stringify(S.notifs.slice(0, 40))); } catch(e) {} }
 function notifAdd(type, title, body, key) {
@@ -3656,13 +3665,13 @@ function offerCardHtml(o) {
 }
 function updateOfferCount(extra) {
   const el = document.getElementById('offer-cnt');
-  if (el) el.textContent = String(OFFER_CARDS.length + (extra ? 1 : 0));
+  if (el) el.textContent = String(activeOfferCards().length + (extra ? 1 : 0));
 }
 function renderOffers() {
   const strip = document.getElementById('offer-strip');
   const sheet = document.getElementById('offers-sheet-list');
   if (!strip && !sheet) return;
-  const html = OFFER_CARDS.map(offerCardHtml).join('');
+  const html = activeOfferCards().map(offerCardHtml).join('');
   if (strip) strip.innerHTML = html;
   if (sheet) sheet.innerHTML = html;
   updateOfferCount();
@@ -3693,7 +3702,7 @@ async function loadFestivalOffer() {
   } catch(e) {}
 }
 function applyOffer(code) {
-  if (!(code in PROMOS)) return;
+  if (!(code in activePromos())) return;
   if (!S.cart.length) {
     S.pendingOffer = code;
     closeOffersSheet();
@@ -3702,7 +3711,7 @@ function applyOffer(code) {
     return;
   }
   S.promo = code;
-  S.pdisc = PROMOS[code] || 0;
+  S.pdisc = activePromos()[code] || 0;
   const pi = document.getElementById('pi');
   if (pi) pi.value = code;
   closeOffersSheet();
@@ -3982,7 +3991,7 @@ function skipOnboarding() {
 function initEnhancements() {
   S.notifs = notifLoad();
   loadUserAddresses();
-  if (!S.notifs.length) notifAdd('offer', '🎁 Welcome to ' + (S.activeCafe?.name || 'our cafe'), 'First order par 15% off — code WELCOME15 use karein.', 'welcome-welcome15');
+  if (!S.notifs.length && isTownsideCafe()) notifAdd('offer', '🎁 Welcome to ' + (S.activeCafe?.name || 'our cafe'), 'First order par 15% off — code WELCOME15 use karein.', 'welcome-welcome15');
   updateNotifBadge();
   renderOffers();
   renderSavedAddrChips();
@@ -4256,7 +4265,7 @@ function renderSlipBody() {
     </div>
     <div class="ts-qr">
       <div style="font-size:10.5px;font-weight:900;">SCAN &amp; PAY VIA UPI · ₹${tot.toFixed(2)}</div>
-      <img src="https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(upiUri)}" style="width:115px;height:115px;margin:6px auto;display:block;background:#fff;" onerror="this.style.display='none'">
+      <img src="${API}/public/qr.svg?data=${encodeURIComponent(upiUri)}" style="width:115px;height:115px;margin:6px auto;display:block;background:#fff;" onerror="this.style.display='none'">
       <div style="font-size:9px;color:#475569;">GPay · PhonePe · Paytm · BHIM</div>
     </div>`;
 }
@@ -4514,12 +4523,12 @@ function bestCoupon() {
   if (!S.cart.length) return null;
   const sub = totals().sub;
   let best = null, bestBenefit = 0;
-  Object.keys(PROMOS).forEach(code => {
+  Object.keys(activePromos()).forEach(code => {
     let benefit = 0;
     if (code === 'FREEDEL') {
       if (S.mode === 'delivery' && sub > 0 && sub < 300) benefit = 40;
     } else {
-      benefit = Math.round(sub * (PROMOS[code] || 0) / 100);
+      benefit = Math.round(sub * (activePromos()[code] || 0) / 100);
     }
     if (benefit > bestBenefit) { bestBenefit = benefit; best = code; }
   });
@@ -4531,7 +4540,7 @@ function applyBestCoupon() {
   const best = bestCoupon();
   if (!best) return toast('ℹ️ No coupon benefit for this cart right now', 'info');
   S.promo = best;
-  S.pdisc = PROMOS[best] || 0;
+  S.pdisc = activePromos()[best] || 0;
   const pi = document.getElementById('pi');
   if (pi) pi.value = best;
   const msg = document.getElementById('promo-msg');
@@ -4568,7 +4577,7 @@ function renderCouponSheet() {
   const el = document.getElementById('coupon-list');
   if (!el) return;
   const best = bestCoupon();
-  el.innerHTML = Object.keys(PROMOS).map(code => {
+  el.innerHTML = Object.keys(activePromos()).map(code => {
     const isBest = code === best;
     return `<div style="background:var(--green-card);border:1px solid ${isBest ? 'var(--gold)' : 'var(--border)'};border-radius:12px;padding:10px;margin-bottom:8px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">
