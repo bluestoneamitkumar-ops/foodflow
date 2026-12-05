@@ -3039,6 +3039,12 @@ function showToast(msg) {
 }
 window.showToast = showToast;
 
+// Phase 2a: a value placed inside an inline handler, e.g. onclick="fn(${jsArg(name)})".
+// JSON quoting keeps it one JS string; HTML escaping keeps the attribute closed.
+function jsArg(v) {
+  return escapeHtml(JSON.stringify(v === null || v === undefined ? '' : String(v)));
+}
+
 function escapeHtml(str) {
   if (str === null || str === undefined) return '';
   return String(str)
@@ -3679,7 +3685,7 @@ async function loadDashboard() {
           <tr>
             <td><b>#${o.order_number}</b></td>
             <td><span class="badge blue">${(o.type || 'dine_in').toUpperCase()}</span></td>
-            <td>${o.table_id ? 'Table ' + (tables.find(t => t.id === o.table_id)?.table_number || o.table_id) : (o.customer_name || 'Walk-in')}</td>
+            <td>${o.table_id ? 'Table ' + (tables.find(t => t.id === o.table_id)?.table_number || o.table_id) : escapeHtml(o.customer_name || 'Walk-in')}</td>
             <td><b>₹${Number(o.total).toFixed(2)}</b></td>
             <td><span class="badge ${o.payment_status === 'paid' ? 'green' : 'gold'}">${o.payment_status.toUpperCase()}</span></td>
             <td><span class="badge ${o.kitchen_status === 'ready' ? 'green' : (o.kitchen_status === 'preparing' ? 'gold' : 'gray')}">${o.kitchen_status}</span></td>
@@ -9111,7 +9117,7 @@ async function loadOrders() {
         <tr>
           <td><b>#${o.order_number}</b></td>
           <td><span class="badge blue">${(o.type || 'dine_in').toUpperCase()}</span></td>
-          <td>${o.table_id ? 'Table ' + (tables.find(t => t.id === o.table_id)?.table_number || o.table_id) : (o.customer_name || 'Walk-in')}</td>
+          <td>${o.table_id ? 'Table ' + (tables.find(t => t.id === o.table_id)?.table_number || o.table_id) : escapeHtml(o.customer_name || 'Walk-in')}</td>
           <td>${o.items_count || 1} items</td>
           <td><b>₹${Number(o.total).toFixed(2)}</b></td>
           <td>₹${Number(o.amount_paid || 0).toFixed(2)}</td>
@@ -9155,9 +9161,10 @@ async function viewOrderDetails(orderId) {
     body.innerHTML = `
       <div style="display:flex; justify-content:space-between; margin-bottom:16px; border-bottom:1px solid var(--navy-border); padding-bottom:12px">
         <div>
-          <h2 style="margin:0; color:var(--cream)">Order #${order.order_number}</h2>
-          <div style="font-size:0.8rem; color:var(--text-muted)">Type: <b>${order.type}</b> · Table: <b>${order.table_id || 'N/A'}</b></div>
-          <div style="font-size:0.8rem; color:var(--text-muted)">Customer: <b>${order.customer_name || 'Walk-in'}</b> (${order.customer_phone || 'No phone'})</div>
+          <h2 style="margin:0; color:var(--cream)">Order #${escapeHtml(order.order_number)}</h2>
+          <div style="font-size:0.8rem; color:var(--text-muted)">Type: <b>${escapeHtml(order.type)}</b> · Table: <b>${escapeHtml(order.table_id || 'N/A')}</b></div>
+          <div style="font-size:0.8rem; color:var(--text-muted)">Customer: <b>${escapeHtml(order.customer_name || 'Walk-in')}</b> (${escapeHtml(order.customer_phone || 'No phone')})</div>
+          ${order.notes ? `<div style="font-size:0.8rem; color:var(--text-muted)">Notes: ${escapeHtml(order.notes)}</div>` : ''}
         </div>
         <div style="text-align:right">
           <div class="badge ${order.payment_status === 'paid' ? 'green' : 'gold'}" style="font-size:0.85rem">${order.payment_status.toUpperCase()}</div>
@@ -9189,11 +9196,11 @@ async function viewOrderDetails(orderId) {
           <tbody>
             ${items.map(it => `
               <tr>
-                <td><b>${it.name}</b></td>
-                <td>${it.qty}</td>
-                <td>₹${it.unit_price}</td>
-                <td>₹${it.line_total}</td>
-                <td><span class="badge ${it.kitchen_status === 'ready' ? 'green' : 'gold'}">${it.kitchen_status}</span></td>
+                <td><b>${escapeHtml(it.name)}</b>${it.notes ? `<div style="font-size:0.72rem; color:var(--text-muted)">${escapeHtml(it.notes)}</div>` : ''}</td>
+                <td>${escapeHtml(it.qty)}</td>
+                <td>₹${escapeHtml(it.unit_price)}</td>
+                <td>₹${escapeHtml(it.line_total)}</td>
+                <td><span class="badge ${it.kitchen_status === 'ready' ? 'green' : 'gold'}">${escapeHtml(it.kitchen_status)}</span></td>
               </tr>
             `).join('')}
           </tbody>
@@ -11207,15 +11214,15 @@ function filterCustomerTable() {
 
   tbody.innerHTML = filtered.map(c => `
     <tr>
-      <td><b>${c.name}</b></td>
-      <td><a href="tel:${c.phone}" style="color:var(--gold); font-weight:700; text-decoration:none; letter-spacing:0.3px">${c.phone || '—'}</a></td>
-      <td>${c.email || '—'}</td>
+      <td><b>${escapeHtml(c.name)}</b></td>
+      <td><a href="tel:${escapeHtml(c.phone || '')}" style="color:var(--gold); font-weight:700; text-decoration:none; letter-spacing:0.3px">${escapeHtml(c.phone || '—')}</a></td>
+      <td>${escapeHtml(c.email || '—')}</td>
       <td><b>${c.total_orders || 0}</b> visits</td>
       <td><b>₹${Number(c.total_spent || 0).toLocaleString('en-IN')}</b></td>
       <td><span class="badge gold">⭐ ${c.loyalty_points || 0} pts</span></td>
-      <td>${c.address || 'Pathankot'}</td>
+      <td>${escapeHtml(c.address || '—')}</td>
       <td>
-        <button class="btn-outline" style="padding:2px 6px; font-size:0.75rem; border-color:#25D366; color:#22c55e" onclick="sendCustomerBirthdayWish('${escapeHtml(c.name)}', '${c.phone || ''}')" title="Send WhatsApp Birthday Greeting & Free Treat">🎂 Wish</button>
+        <button class="btn-outline" style="padding:2px 6px; font-size:0.75rem; border-color:#25D366; color:#22c55e" onclick="sendCustomerBirthdayWish(${jsArg(c.name)}, ${jsArg(c.phone || '')})" title="Send WhatsApp Birthday Greeting & Free Treat">🎂 Wish</button>
         <button class="btn-outline" style="padding:2px 6px; font-size:0.75rem" onclick="openEditCustomerModal(${c.id})">Edit</button>
         <button class="btn-outline" style="padding:2px 6px; font-size:0.75rem; color:var(--danger)" onclick="deleteCustomer(${c.id})">Del</button>
       </td>
@@ -12363,7 +12370,7 @@ async function loadReports() {
       } else {
         prodTbody.innerHTML = prodRes.slice(0, 10).map(p => `
           <tr>
-            <td><b>${p.name}</b></td>
+            <td><b>${escapeHtml(p.name)}</b></td>
             <td>${p.qty_sold ?? p.qty ?? 0}</td>
             <td><b>₹${Number(p.revenue).toLocaleString('en-IN')}</b></td>
             <td style="color:var(--green-light)">₹${Number(p.profit || (p.revenue * 0.55)).toFixed(2)}</td>
@@ -13871,7 +13878,7 @@ async function loadProfitability() {
       const tr = document.createElement('tr');
       tr.innerHTML = `
         <td>${i + 1}</td>
-        <td><strong>${item.item_name}</strong></td>
+        <td><strong>${escapeHtml(item.item_name)}</strong></td>
         <td>${item.qty_sold}</td>
         <td>₹${item.net_item_sales.toFixed(2)}</td>
         <td>${cogsCell}</td>
@@ -14530,7 +14537,7 @@ function renderAuditTable(logs) {
       hour: '2-digit', minute: '2-digit'
     });
 
-    let actionBadge = `<span class="badge" style="background:#4ade80; color:#000">${l.action}</span>`;
+    let actionBadge = `<span class="badge" style="background:#4ade80; color:#000">${escapeHtml(l.action)}</span>`;
     if (l.action === 'UPDATE') actionBadge = `<span class="badge" style="background:#e8b94a; color:#000">UPDATE</span>`;
     if (l.action === 'DELETE') actionBadge = `<span class="badge" style="background:#f43f5e; color:#fff">DELETE</span>`;
     if (l.action === 'ADJUST') actionBadge = `<span class="badge" style="background:#38bdf8; color:#000">ADJUST</span>`;
@@ -14540,17 +14547,17 @@ function renderAuditTable(logs) {
     if (l.action === 'CHANGE_PASSWORD') actionBadge = `<span class="badge" style="background:#8b5cf6; color:#fff; font-weight:800">🔐 PASSWORD</span>`;
     if (l.action === 'SECURITY') actionBadge = `<span class="badge" style="background:#f97316; color:#fff; font-weight:800">🛡️ SECURITY</span>`;
 
-    const summaryText = l.changes_summary || formatDiffSummary(l.old_values, l.new_values);
+    const summaryText = l.changes_summary ? escapeHtml(l.changes_summary) : formatDiffSummary(l.old_values, l.new_values);
 
     return `
       <tr>
         <td style="font-size:0.75rem; white-space:nowrap; color:var(--text-muted)">${timeFormatted}</td>
         <td style="font-weight:600; font-size:0.82rem; color:var(--cream)">
-          ${l.actor_name === 'Owner' || l.actor_name === 'Admin' ? '👑 ' : '👤 '}${l.actor_name || 'System'}
+          ${l.actor_name === 'Owner' || l.actor_name === 'Admin' ? '👑 ' : '👤 '}${escapeHtml(l.actor_name || 'System')}
         </td>
         <td>${actionBadge}</td>
-        <td style="font-size:0.8rem; text-transform:uppercase; color:var(--gold-light)">${l.entity_type}</td>
-        <td style="font-weight:600; font-size:0.85rem">${l.entity_name || (l.entity_type + ' #' + l.entity_id)}</td>
+        <td style="font-size:0.8rem; text-transform:uppercase; color:var(--gold-light)">${escapeHtml(l.entity_type)}</td>
+        <td style="font-weight:600; font-size:0.85rem">${escapeHtml(l.entity_name || (l.entity_type + ' #' + l.entity_id))}</td>
         <td style="font-size:0.82rem; line-height:1.4">${summaryText}</td>
         <td>
           <button class="btn-outline" onclick="openAuditDetailModal(${l.id})" style="padding:2px 8px; font-size:0.72rem">🔍 Diff</button>
@@ -14558,6 +14565,11 @@ function renderAuditTable(logs) {
       </tr>
     `;
   }).join('');
+}
+
+function fmtAuditVal(v) {
+  if (v === null || v === undefined) return '—';
+  return typeof v === 'object' ? JSON.stringify(v) : String(v);
 }
 
 function formatDiffSummary(oldVal, newVal) {
@@ -14571,7 +14583,7 @@ function formatDiffSummary(oldVal, newVal) {
     keys.forEach(k => {
       if (['created_at', 'updated_at', 'id'].includes(k)) return;
       if (JSON.stringify(o[k]) !== JSON.stringify(n[k])) {
-        diffs.push(`<b>${k}</b>: <span class="audit-diff-removed">${o[k] ?? '—'}</span><span class="audit-diff-arrow">➔</span><span class="audit-diff-added">${n[k] ?? '—'}</span>`);
+        diffs.push(`<b>${escapeHtml(k)}</b>: <span class="audit-diff-removed">${escapeHtml(fmtAuditVal(o[k]))}</span><span class="audit-diff-arrow">➔</span><span class="audit-diff-added">${escapeHtml(fmtAuditVal(n[k]))}</span>`);
       }
     });
 
@@ -14602,15 +14614,15 @@ function openAuditDetailModal(logId) {
   if (bodyEl) {
     bodyEl.innerHTML = `
       <div style="background:rgba(255,255,255,0.04); border-radius:6px; padding:12px; margin-bottom:14px; display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px">
-        <div><div style="font-size:0.72rem; color:var(--text-muted)">ACTOR</div><b style="color:var(--gold-light)">${log.actor_name || 'System'}</b></div>
-        <div><div style="font-size:0.72rem; color:var(--text-muted)">ACTION</div><b>${log.action}</b></div>
-        <div><div style="font-size:0.72rem; color:var(--text-muted)">MODULE</div><b>${log.entity_type}</b></div>
-        <div><div style="font-size:0.72rem; color:var(--text-muted)">RECORD</div><b>${log.entity_name || ('#' + log.entity_id)}</b></div>
+        <div><div style="font-size:0.72rem; color:var(--text-muted)">ACTOR</div><b style="color:var(--gold-light)">${escapeHtml(log.actor_name || 'System')}</b></div>
+        <div><div style="font-size:0.72rem; color:var(--text-muted)">ACTION</div><b>${escapeHtml(log.action)}</b></div>
+        <div><div style="font-size:0.72rem; color:var(--text-muted)">MODULE</div><b>${escapeHtml(log.entity_type)}</b></div>
+        <div><div style="font-size:0.72rem; color:var(--text-muted)">RECORD</div><b>${escapeHtml(log.entity_name || ('#' + log.entity_id))}</b></div>
         <div><div style="font-size:0.72rem; color:var(--text-muted)">TIMESTAMP</div><b>${timeFormatted}</b></div>
       </div>
 
       <div style="margin-bottom:12px; font-weight:600; font-size:0.85rem">
-        Summary: <span style="color:var(--gold-light)">${log.changes_summary || 'Detailed forensic comparison'}</span>
+        Summary: <span style="color:var(--gold-light)">${escapeHtml(log.changes_summary || 'Detailed forensic comparison')}</span>
       </div>
 
       <div class="table-wrap" style="max-height:380px; overflow-y:auto">
@@ -14630,9 +14642,9 @@ function openAuditDetailModal(logId) {
       const rowStyle = isChanged ? 'background:rgba(232,185,74,0.08); font-weight:600' : 'opacity:0.6';
       return `
                 <tr style="${rowStyle}">
-                  <td><code>${k}</code></td>
-                  <td style="color:${isChanged ? '#f87171' : 'inherit'}">${oVal !== undefined ? JSON.stringify(oVal) : '<i>empty</i>'}</td>
-                  <td style="color:${isChanged ? '#4ade80' : 'inherit'}">${nVal !== undefined ? JSON.stringify(nVal) : '<i>empty</i>'}</td>
+                  <td><code>${escapeHtml(k)}</code></td>
+                  <td style="color:${isChanged ? '#f87171' : 'inherit'}">${oVal !== undefined ? escapeHtml(JSON.stringify(oVal)) : '<i>empty</i>'}</td>
+                  <td style="color:${isChanged ? '#4ade80' : 'inherit'}">${nVal !== undefined ? escapeHtml(JSON.stringify(nVal)) : '<i>empty</i>'}</td>
                 </tr>
               `;
     }).join('')}
@@ -17752,15 +17764,15 @@ async function loadMarketingClaims() {
       return `
         <tr>
           <td>
-            <b style="font-size:0.82rem; color:var(--cream)">${c.customer_name || 'Guest'}</b>
-            <div style="font-size:0.72rem; color:var(--text-muted)">${c.customer_phone}</div>
+            <b style="font-size:0.82rem; color:var(--cream)">${escapeHtml(c.customer_name || 'Guest')}</b>
+            <div style="font-size:0.72rem; color:var(--text-muted)">${escapeHtml(c.customer_phone)}</div>
           </td>
           <td>
-            <span class="badge" style="background:rgba(236,72,153,0.15); color:#ec4899; font-size:0.7rem">${c.platform.toUpperCase()}</span>
-            ${c.social_handle ? `<div style="font-size:0.72rem; color:var(--gold-light)">${c.social_handle}</div>` : ''}
+            <span class="badge" style="background:rgba(236,72,153,0.15); color:#ec4899; font-size:0.7rem">${escapeHtml(String(c.platform || '').toUpperCase())}</span>
+            ${c.social_handle ? `<div style="font-size:0.72rem; color:var(--gold-light)">${escapeHtml(c.social_handle)}</div>` : ''}
           </td>
-          <td style="font-weight:600; color:#4ade80; font-size:0.82rem">${c.reward_awarded}</td>
-          <td><code style="font-weight:700; color:var(--gold-light)">${c.coupon_code}</code></td>
+          <td style="font-weight:600; color:#4ade80; font-size:0.82rem">${escapeHtml(c.reward_awarded)}</td>
+          <td><code style="font-weight:700; color:var(--gold-light)">${escapeHtml(c.coupon_code)}</code></td>
           <td>${statusBadge}</td>
           <td>${actionBtn}</td>
         </tr>
@@ -17887,13 +17899,13 @@ async function loadFeedbackList() {
       return `
         <tr>
           <td style="font-size:0.75rem; color:var(--text-muted)">${dateStr}</td>
-          <td><b>${f.customer_name || 'Guest'}</b>${f.customer_phone ? `<div style="font-size:0.72rem; color:var(--text-muted)">${f.customer_phone}</div>` : ''}</td>
+          <td><b>${escapeHtml(f.customer_name || 'Guest')}</b>${f.customer_phone ? `<div style="font-size:0.72rem; color:var(--text-muted)">${escapeHtml(f.customer_phone)}</div>` : ''}</td>
           <td><span style="font-size:0.75rem">${stars(f.rating_food)}</span></td>
           <td><span style="font-size:0.75rem">${stars(f.rating_service)}</span></td>
           <td><span style="font-size:0.75rem">${stars(f.rating_ambience)}</span></td>
-          <td style="font-size:0.8rem">${f.comments || '—'}</td>
+          <td style="font-size:0.8rem">${escapeHtml(f.comments || '—')}</td>
           <td>${f.google_review_submitted ? '<span class="badge" style="background:#4ade80; color:#000">5★ Google</span>' : '<span style="color:var(--text-muted)">—</span>'}</td>
-          <td style="color:var(--gold-light); font-weight:600; font-size:0.8rem">${f.reward_given || '—'}</td>
+          <td style="color:var(--gold-light); font-weight:600; font-size:0.8rem">${escapeHtml(f.reward_given || '—')}</td>
         </tr>
       `;
     }).join('');

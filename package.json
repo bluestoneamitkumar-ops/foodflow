@@ -5,7 +5,7 @@
     "start": "node backend/server.js",
     "admin": "node backend/server.js",
     "menu-static": "node server.js",
-    "test": "node scripts/test_foodflow_auth.js && node scripts/test_foodflow_tenancy.js && node scripts/test_phase0_security.js && node scripts/test_saas_full.js && node backend/phase8_test.js && node scripts/e2e_townside.js && node scripts/e2e_second_tenant.js && node scripts/test_foodflow_console.js && node scripts/test_cross_tenant_all_apis.js && node scripts/test_themes.js && node scripts/test_phase4a_ui.js && node scripts/test_phase4b_defaults.js && node scripts/test_phase5_billing.js && node scripts/test_phase6_branches.js && node scripts/test_phase7_postgres.js && node scripts/test_phase7_billing_pg.js && node scripts/test_premium_ui.js",
+    "test": "node scripts/test_foodflow_auth.js && node scripts/test_foodflow_tenancy.js && node scripts/test_phase0_security.js && node scripts/test_saas_full.js && node backend/phase8_test.js && node scripts/e2e_townside.js && node scripts/e2e_second_tenant.js && node scripts/test_foodflow_console.js && node scripts/test_cross_tenant_all_apis.js && node scripts/test_themes.js && node scripts/test_phase4a_ui.js && node scripts/test_phase4b_defaults.js && node scripts/test_phase5_billing.js && node scripts/test_phase6_branches.js && node scripts/test_phase7_postgres.js && node scripts/test_phase7_billing_pg.js && node scripts/test_premium_ui.js && node scripts/test_xss_escape.js",
     "test:auth": "node scripts/test_foodflow_auth.js",
     "test:security": "node scripts/test_phase0_security.js",
     "test:saas": "node scripts/test_saas_full.js",
@@ -26,7 +26,8 @@
     "build-test-db": "node scripts/anonymise_db.js",
     "test:pg": "node scripts/test_phase7_postgres.js",
     "test:pg-billing": "node scripts/test_phase7_billing_pg.js",
-    "test:premium": "node scripts/test_premium_ui.js"
+    "test:premium": "node scripts/test_premium_ui.js",
+    "test:xss": "node scripts/test_xss_escape.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.0-rc14",

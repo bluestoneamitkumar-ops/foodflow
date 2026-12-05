@@ -1091,6 +1091,24 @@ function getRequiredPermissionForRequest(req) {
   return 'owner_default';
 }
 
+// ── Phase 2a (BUG-01): visitors who are not signed in as staff cannot store HTML ──
+// Text from the QR menu, reservations, feedback, social claims and sign-up forms is shown later in the
+// staff POS. Angle brackets are removed from every string a visitor sends, so nothing they type can become
+// markup or script there (or in receipts, WhatsApp texts and the kitchen ticket). Secrets are left exactly
+// as typed: passwords, PINs, OTPs, tokens, signatures and codes.
+const VISITOR_TEXT_KEEP_KEYS = /pass|pin|otp|token|secret|signature|hash|code|key|nonce/i;
+function stripTagsFromVisitorInput(value, key = '', depth = 0) {
+  if (depth > 8) return value;
+  if (typeof value === 'string') {
+    return VISITOR_TEXT_KEEP_KEYS.test(key) ? value : value.replace(/[<>]/g, '');
+  }
+  if (Array.isArray(value)) return value.map(v => stripTagsFromVisitorInput(v, key, depth + 1));
+  if (value && typeof value === 'object') {
+    for (const k of Object.keys(value)) value[k] = stripTagsFromVisitorInput(value[k], k, depth + 1);
+  }
+  return value;
+}
+
 // ── 11. Fail-Closed Multi-Tenant Context Resolver & Central API Guard ──
 
 function createTenantAndAuthMiddleware({ db, tenantStorage, getCustomerFromReq }) {
@@ -1175,6 +1193,9 @@ function createTenantAndAuthMiddleware({ db, tenantStorage, getCustomerFromReq }
     const customerAuth = typeof getCustomerFromReq === 'function' ? getCustomerFromReq(req) : null;
     if (customerAuth && customerAuth.customer) {
       req.customer = customerAuth.customer;
+    }
+    if (!req.authUser && req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+      stripTagsFromVisitorInput(req.body);
     }
 
     if (classification === 'public' || classification === 'customer' || classification === 'viral_module') {
@@ -1299,6 +1320,7 @@ function requirePermission(perm) {
 }
 
 module.exports = {
+  stripTagsFromVisitorInput,
   scrubInheritedTownsideDefaults,
   validatePasscode,
   disableDefaultPasscodes,
