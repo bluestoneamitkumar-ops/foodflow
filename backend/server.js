@@ -4178,6 +4178,65 @@ app.get('/api/orders/:id', (req, res) => {
   res.json(order);
 });
 
+// ── Phase 2b: promo codes and add-on prices for QR (public) orders ──
+// Townside's QR menu and customer app advertise these three codes, so they keep working for Townside only.
+// Every other business gets only the codes it created itself (Offers → a "discount" offer with a %).
+const LEGACY_TOWNSIDE_PROMOS = { TEGA10: 10, TOWNSIDE10: 10, WELCOME15: 15, FREEDEL: 0 };
+const MAX_PUBLIC_ADDONS_PER_ITEM = 12;
+function promoCodeDiscount(cafeId, code, subtotal) {
+  const offer = db.prepare('SELECT * FROM combo_offers WHERE UPPER(code) = ? AND cafe_id = ? AND is_active = 1').get(code, cafeId);
+  if (offer) {
+    if (Number(offer.min_bill_amount) > 0 && subtotal < Number(offer.min_bill_amount)) return 0;
+    const pct = Number(offer.discount_pct) || 0;
+    // Only an offer of type "discount" is a % coupon; a combo's price is never read as a percentage (BUG-03)
+    if (String(offer.offer_type || '').toLowerCase() === 'discount' && pct > 0) {
+      return Math.round(subtotal * (Math.min(pct, 100) / 100) * 100) / 100;
+    }
+    return 0;
+  }
+  if (String(cafeId) === 'townside' && LEGACY_TOWNSIDE_PROMOS[code] !== undefined) {
+    return Math.round(subtotal * (LEGACY_TOWNSIDE_PROMOS[code] / 100) * 100) / 100;
+  }
+  return 0;
+}
+// Same rules as the customer app (app/app.js addonCharge): an owner-set price in the preferences master wins,
+// then an extra dip from the menu, then the business's add-on rate for the kind of add-on.
+const DEFAULT_ADDON_RATES = { dip: 20, topping: 30, cheese: 40, sauce: 20 };
+function addonKindOf(label) {
+  const s = String(label || '').toLowerCase();
+  if (/less |no |sugar|ice|kadak|brew|strong|ginger|elaichi|warm|piping|fresh|serve|light ice/i.test(s) && !/extra|topping/i.test(s)) return 'free';
+  if (/scoop|chips|oreo|kitkat|sprinkle|nut|topping|olive|jalapeno|corn|masala|chilli flakes|peri.peri|lime|veggie/i.test(s)) return 'topping';
+  if (/dip|mayo|ketchup|chutney/i.test(s)) return 'dip';
+  if (/cheese|mozzarella/i.test(s)) return 'cheese';
+  if (/sauce|drizzle|gravy|pesto/i.test(s)) return 'sauce';
+  return 'free';
+}
+function publicAddonPrice(cafeId, settings, { name, type }) {
+  const label = String(name || '').trim();
+  if (!label) return 0;
+  let fc = {};
+  try { fc = JSON.parse((settings && settings.footer_config) || '{}') || {}; } catch (_) { fc = {}; }
+  const lower = label.toLowerCase();
+  const pm = fc.pref_master && typeof fc.pref_master === 'object' ? fc.pref_master : {};
+  for (const cfg of Object.values(pm)) {
+    const opt = (cfg && Array.isArray(cfg.options) ? cfg.options : []).find(o => String(o.label || '').trim().toLowerCase() === lower);
+    if (opt && opt.charge !== undefined) return Math.max(0, Number(opt.charge) || 0);
+  }
+  try {
+    const dip = db.prepare('SELECT price FROM extra_dips_master WHERE cafe_id = ? AND LOWER(TRIM(name)) = ? AND (active IS NULL OR active = 1)').get(cafeId, lower);
+    if (dip) return Math.max(0, Number(dip.price) || 0);
+  } catch (_) { }
+  try {
+    const opt = db.prepare(`SELECT o.price_delta FROM menu_attribute_options o JOIN menu_attributes a ON a.id = o.attribute_id
+      WHERE LOWER(TRIM(o.label)) = ? ORDER BY o.price_delta DESC LIMIT 1`).get(lower);
+    if (opt && Number(opt.price_delta) > 0) return Number(opt.price_delta);
+  } catch (_) { }
+  const rates = { ...DEFAULT_ADDON_RATES, ...(fc.addon_rates && typeof fc.addon_rates === 'object' ? fc.addon_rates : {}) };
+  const kind = ['dip', 'topping', 'cheese', 'sauce'].includes(String(type).toLowerCase()) ? String(type).toLowerCase() : addonKindOf(label);
+  if (kind === 'free') return 0;
+  return Math.max(0, Number(rates[kind]) || 0);
+}
+
 function prepareOrderItemsAndTotals(body, cafeId, isStaffAuthorized = false) {
   const activeCafe = cafeId || getActiveCafeId('townside');
   const { items, tax, discount, total, amount_paid } = body;
@@ -4211,15 +4270,31 @@ function prepareOrderItemsAndTotals(body, cafeId, isStaffAuthorized = false) {
       err.statusCode = 400;
       throw err;
     }
+    // Phase 2b (BUG-05): a sold-out dish cannot be ordered from the QR menu; staff may still ring it up
+    if (!isStaffAuthorized && menuItem && Number(menuItem.available) === 0) {
+      const err = new Error(`${menuItem.name} is sold out right now`);
+      err.statusCode = 400;
+      throw err;
+    }
 
     const custList = Array.isArray(it.customizations) ? it.customizations : [];
-    const safeCustList = custList.map(cust => ({
-      customization_type: cust.customization_type || 'addon',
-      name: String(cust.name || cust.label || 'Addon').slice(0, 120),
-      price_adjustment: isStaffAuthorized
-        ? (Number(cust.price_adjustment) || 0)
-        : Math.max(0, Number(cust.price_adjustment) || 0)
-    }));
+    if (!isStaffAuthorized && custList.length > MAX_PUBLIC_ADDONS_PER_ITEM) {
+      const err = new Error('Too many add-ons on one dish');
+      err.statusCode = 400;
+      throw err;
+    }
+    const safeCustList = custList.map(cust => {
+      const name = String(cust.name || cust.label || 'Addon').slice(0, 120);
+      const type = String(cust.customization_type || 'addon').slice(0, 40);
+      return {
+        customization_type: type,
+        name,
+        // Phase 2b (BUG-04): a QR customer never sets an add-on's price below the business's own rate
+        price_adjustment: isStaffAuthorized
+          ? (Number(cust.price_adjustment) || 0)
+          : Math.max(Math.max(0, Number(cust.price_adjustment) || 0), publicAddonPrice(activeCafe, settings, { name, type }))
+      };
+    });
     const addonTotal = safeCustList.reduce((s, c) => s + (Number(c.price_adjustment) || 0), 0);
 
     let unitPrice = 0;
@@ -4264,14 +4339,7 @@ function prepareOrderItemsAndTotals(body, cafeId, isStaffAuthorized = false) {
   } else {
     const rawCode = String(body.promo_code || body.coupon_code || '').trim().toUpperCase();
     if (rawCode) {
-      const dbOffer = db.prepare('SELECT * FROM combo_offers WHERE UPPER(code) = ? AND cafe_id = ? AND is_active = 1').get(rawCode, activeCafe);
-      const builtinPctMap = { TEGA10: 10, TOWNSIDE10: 10, WELCOME15: 15, FREEDEL: 0 };
-      if (dbOffer && Number(dbOffer.offer_price) > 0 && Number(dbOffer.offer_price) <= 50) {
-        finalDiscount = Math.round(calculatedSubtotal * (Number(dbOffer.offer_price) / 100) * 100) / 100;
-      } else if (builtinPctMap[rawCode] !== undefined) {
-        finalDiscount = Math.round(calculatedSubtotal * (builtinPctMap[rawCode] / 100) * 100) / 100;
-      }
-      finalDiscount = Math.min(calculatedSubtotal, finalDiscount);
+      finalDiscount = Math.min(calculatedSubtotal, promoCodeDiscount(activeCafe, rawCode, calculatedSubtotal));
     }
   }
 
@@ -4839,19 +4907,37 @@ app.post('/api/orders/:id/start-prep', (req, res) => {
   }
 });
 
+// Phase 2b: money in rupees rounded to paise; null when the value is not a finite number
+function toPaise(v) {
+  if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) return null;
+  const n = Number(v);
+  if (!Number.isFinite(n)) return null;
+  // the small nudge rounds 40.005 to 40.01 despite binary floating point (40.005 * 100 = 4000.4999…)
+  return Math.sign(n) * Math.round(Math.abs(n) * 100 + 1e-6) / 100;
+}
+
 // ── Payments ──
 app.post('/api/payments', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
-  const { order_id, amount, method, reference, notes, recorded_by } = req.body;
+  const { order_id, method, reference, notes, recorded_by } = req.body;
   const order = db.prepare('SELECT * FROM orders WHERE id = ? AND cafe_id = ?').get(order_id, cafeId);
   if (!order) return res.status(404).json({ error: 'Order not found' });
-  const newAmountPaid = (order.amount_paid || 0) + Number(amount);
-  const newAmountDue = Math.max(0, (order.total || 0) - newAmountPaid);
-  const paymentStatus = newAmountPaid >= (order.total || 0) ? 'paid' : 'partial';
-  db.prepare('UPDATE orders SET amount_paid = ?, amount_due = ?, payment_status = ?, payment_method = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?')
-    .run(newAmountPaid, newAmountDue, paymentStatus, method, order_id, cafeId);
-  db.prepare('INSERT INTO payments (cafe_id, order_id, amount, method, reference, notes, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
-    .run(cafeId, order_id, amount, method, reference || null, notes || null, recorded_by || null);
+  // Phase 2b (BUG-06): only a positive amount, never on a cancelled or refunded bill
+  const amount = toPaise(req.body.amount);
+  if (amount === null || amount <= 0) return res.status(400).json({ error: 'Enter a payment amount greater than zero' });
+  if (order.status === 'voided' || order.payment_status === 'refunded') {
+    return res.status(400).json({ error: 'This bill is cancelled or refunded and cannot take a payment' });
+  }
+  const payMethod = String(method || order.payment_method || 'cash').slice(0, 40);
+  const newAmountPaid = toPaise((Number(order.amount_paid) || 0) + amount);
+  const newAmountDue = Math.max(0, toPaise((Number(order.total) || 0) - newAmountPaid));
+  const paymentStatus = newAmountPaid >= (Number(order.total) || 0) ? 'paid' : 'partial';
+  db.transaction(() => {
+    db.prepare('UPDATE orders SET amount_paid = ?, amount_due = ?, payment_status = ?, payment_method = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?')
+      .run(newAmountPaid, newAmountDue, paymentStatus, payMethod, order.id, cafeId);
+    db.prepare('INSERT INTO payments (cafe_id, order_id, amount, method, reference, notes, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
+      .run(cafeId, order.id, amount, payMethod, reference || null, notes || null, recorded_by || null);
+  })();
   broadcast('payment_recorded', { cafe_id: cafeId, order_id, amount, method, new_amount_paid: newAmountPaid, payment_status: paymentStatus });
   if (paymentStatus === 'paid') {
     setTimeout(() => { dispatchPostPaymentCustomerNotifications(order_id).catch(() => { }); }, 200);
@@ -4862,17 +4948,38 @@ app.post('/api/payments', (req, res) => {
 // ── Refunds ──
 app.post('/api/refunds', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
-  const { order_id, amount, reason, refunded_by } = req.body;
+  const { order_id, reason, refunded_by } = req.body;
   const order = db.prepare('SELECT * FROM orders WHERE id = ? AND cafe_id = ?').get(order_id, cafeId);
   if (!order) return res.status(404).json({ error: 'Order not found' });
-  if (Number(amount) > (order.amount_paid || 0)) {
-    return res.status(400).json({ error: 'Refund cannot exceed amount paid' });
+  // Phase 2b (BUG-07): positive amounts only, and all refunds together never exceed what was paid.
+  // A partial refund keeps the bill "paid"; it becomes "refunded" once everything paid has gone back.
+  const amount = toPaise(req.body.amount);
+  if (amount === null || amount <= 0) return res.status(400).json({ error: 'Enter a refund amount greater than zero' });
+  const paid = toPaise(Number(order.amount_paid) || 0) || 0;
+  let refundedTotal = 0;
+  try {
+    db.transaction(() => {
+      const already = toPaise(db.prepare('SELECT COALESCE(SUM(amount), 0) AS s FROM refunds WHERE order_id = ? AND cafe_id = ?').get(order.id, cafeId).s) || 0;
+      if (toPaise(already + amount) > paid) {
+        const left = Math.max(0, toPaise(paid - already));
+        const e = new Error(`Refund cannot exceed the amount paid. Already refunded ₹${already}; at most ₹${left} more.`);
+        e.statusCode = 400;
+        throw e;
+      }
+      db.prepare('INSERT INTO refunds (cafe_id, order_id, amount, reason, refunded_by, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
+        .run(cafeId, order.id, amount, reason || null, refunded_by || null);
+      refundedTotal = toPaise(already + amount);
+      if (refundedTotal >= paid) {
+        db.prepare("UPDATE orders SET payment_status = 'refunded', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?").run(order.id, cafeId);
+      } else {
+        db.prepare('UPDATE orders SET updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?').run(order.id, cafeId);
+      }
+    })();
+  } catch (e) {
+    return res.status(e.statusCode || 500).json({ error: e.message });
   }
-  db.prepare('INSERT INTO refunds (cafe_id, order_id, amount, reason, refunded_by, created_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
-    .run(cafeId, order_id, amount, reason || null, refunded_by || null);
-  db.prepare("UPDATE orders SET payment_status = 'refunded', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?").run(order_id, cafeId);
-  broadcast('refund_recorded', { cafe_id: cafeId, order_id, amount, reason });
-  res.json({ success: true });
+  broadcast('refund_recorded', { cafe_id: cafeId, order_id: order.id, amount, reason });
+  res.json({ success: true, refunded_total: refundedTotal, fully_refunded: refundedTotal >= paid });
 });
 
 // ── Staff ──
