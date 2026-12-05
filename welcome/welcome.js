@@ -131,11 +131,13 @@ function updateGatewayPillsUI(connected) {
     if (textEl) textEl.innerHTML = `<span class="hide-on-laptop">24x7 WhatsApp Active</span><span class="show-on-laptop">WhatsApp Active</span>`;
     if (mobileTextEl) mobileTextEl.textContent = '24x7 WhatsApp Active';
   } else {
-    if (textEl) textEl.innerHTML = `<span class="hide-on-laptop">Gateway Offline (Link)</span><span class="show-on-laptop">Offline (Link)</span>`;
-    if (mobileTextEl) mobileTextEl.textContent = 'Gateway Offline · Tap Login to Link Key';
+    // Visitors don't need an internal "gateway offline" status: hide the pill until WhatsApp is live.
+    if (textEl) textEl.textContent = '';
+    if (mobileTextEl) mobileTextEl.textContent = '';
   }
   applyPillStyle(pillEl);
   applyPillStyle(mobilePillEl);
+  [pillEl, mobilePillEl].forEach((el) => { if (el) el.style.display = connected ? '' : 'none'; });
 }
 
 // Re-check gateway status immediately when switching back from WhatsApp app on mobile
@@ -327,12 +329,15 @@ function showQRState(qrDataUrl, pairingCode = null) {
     keyValEl.textContent = pairingCode;
   }
 
+  const offNote = document.getElementById('auth-wa-offline-note');
   if (qrDataUrl && qrImg) {
     qrImg.src = qrDataUrl;
-  } else if (qrImg) {
-    // Linking the WhatsApp sender is a Super Admin task; owners use passcode login meanwhile.
-    qrImg.removeAttribute('src');
-    qrImg.alt = 'WhatsApp OTP offline - use Master Passcode';
+    if (offNote) offNote.style.display = 'none';
+  } else {
+    // Linking the WhatsApp sender is a Super Admin task: no broken QR, a clear note instead.
+    if (qrBox) qrBox.style.display = 'none';
+    if (offNote) offNote.style.display = 'block';
+    if (qrImg) qrImg.removeAttribute('src');
   }
 }
 
@@ -346,6 +351,8 @@ function showPhoneInputState(connectedPhone) {
   if (qrBox) qrBox.style.display = 'none';
   if (otpBox) otpBox.style.display = 'none';
   if (phoneBox) phoneBox.style.display = 'block';
+  const offNoteOn = document.getElementById('auth-wa-offline-note');
+  if (offNoteOn) offNoteOn.style.display = 'none';
 
   if (activePhoneEl) activePhoneEl.textContent = '24x7 WhatsApp Active';
   if (inputPhone && !inputPhone.value) {

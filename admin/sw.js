@@ -2,7 +2,7 @@
 
 // Phase 2d (BUG-24): the offline shell is the real list of files the POS loads, and the cache is
 // versioned so an update replaces the old copy. Change CACHE_NAME whenever this list changes.
-const CACHE_NAME = 'foodflow-admin-shell-v2';
+const CACHE_NAME = 'foodflow-admin-shell-v3';
 const SHELL_ASSETS = [
   '/admin/',
   '/admin/index.html',
@@ -13,6 +13,7 @@ const SHELL_ASSETS = [
   '/app/ff-theme.css',
   '/admin/admin.js',
   '/admin/offline-pos.js',
+  '/admin/login-roles.js',
   '/admin/saas-ui.js',
   '/admin/platform-console.js',
   '/admin/foodflow-ui.js',

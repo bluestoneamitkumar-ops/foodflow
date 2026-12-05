@@ -101,10 +101,11 @@ async function main() {
     await page.waitForFunction(() => typeof menuItems !== 'undefined' && menuItems.length > 0, null, { timeout: 15000 });
     const onlineMenu = await page.evaluate(() => menuItems.length);
     await page.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready);
-    await until(page, async () => {
-      const c = await caches.open('foodflow-admin-shell-v2');
+    const cacheName = fs.readFileSync(path.join(ROOT, 'admin', 'sw.js'), 'utf8').match(/CACHE_NAME\s*=\s*'([^']+)'/)[1];
+    await until(page, async (name) => {
+      const c = await caches.open(name);
       return !!(await c.match('/admin/offline-pos.js', { ignoreSearch: true }));
-    }, null, 20000);
+    }, cacheName, 20000);
     const post = (body) => page.evaluate(async (b) => { const r = await fetch('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); return r.json(); }, body);
     const put = (id, body) => page.evaluate(async ([i, b]) => { const r = await fetch('/api/orders/' + i, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }); return { status: r.status, json: await r.json().catch(() => null) }; }, [id, body]);
     const pill = () => page.evaluate(() => (document.getElementById('saas-sync-pill') || {}).textContent || '');

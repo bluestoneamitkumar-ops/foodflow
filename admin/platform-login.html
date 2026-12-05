@@ -34,6 +34,8 @@
             background:linear-gradient(135deg, rgba(34,197,94,.6), transparent 40%, transparent 60%, rgba(99,102,241,.6));
             -webkit-mask:linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite:xor; mask-composite:exclude; }
     h1 { letter-spacing:-.01em; }
+    p.back { text-align:center; margin:18px 0 0; font-size:13px; }
+    p.back a { color:var(--muted); text-decoration:none; } p.back a:hover { color:var(--text); }
     input { transition:border-color .2s, box-shadow .2s; }
     input:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(34,197,94,.22); }
     button { position:relative; background:linear-gradient(135deg, #22c55e, #16a34a); box-shadow:0 8px 22px rgba(34,197,94,.28);
@@ -55,7 +57,7 @@
 <body>
   <main class="card">
     <h1>FoodFlow Platform Admin</h1>
-    <p class="sub">Restricted area. Every sign-in is logged.</p>
+    <p class="sub">Super Admin only (FoodFlow platform owner). Restricted area. Every sign-in is logged.</p>
 
     <form id="step-password" autocomplete="on">
       <label for="pa-email">Email</label>
@@ -77,6 +79,7 @@
     </form>
 
     <div class="err" id="pa-error" role="alert"></div>
+      <p class="back"><a href="/admin/?role=owner">← Owner / Staff sign-in</a></p>
   </main>
 
   <script>

@@ -14,7 +14,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@700&family=Plus+Jakarta+Sans:wght@400;600;700;800&family=Inter:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800;900&display=swap"
     rel="stylesheet" />
-  <link rel="stylesheet" href="/welcome/welcome.css?v=13.0" />
+  <link rel="stylesheet" href="/welcome/welcome.css?v=14.0" />
   <link rel="stylesheet" href="/app/ff-theme.css?v=1" />
   <link rel="stylesheet" href="/welcome/welcome-pro.css?v=1.1" />
 </head>
@@ -592,15 +592,22 @@
           <img src="/logo.png" alt="Logo" style="width:100%; height:100%; object-fit:cover" />
         </div>
         <h2 style="font-size:1.35rem; color:var(--gold-light); margin-bottom:2px">Cafe Management &amp; POS Portal</h2>
-        <p style="font-size:0.78rem; color:var(--text-muted); margin:0">Staff &amp; Owner Access · Quick &amp; Easy Sign In</p>
+        <p style="font-size:0.78rem; color:var(--text-muted); margin:0">Owner &amp; Staff sign in below · New business? Register Cafe</p>
+      </div>
+
+      <!-- Which login is mine? -->
+      <div class="ff-auth-roles" id="auth-role-guide">
+        <div><b>👑 Owner</b><span>Passcode, Email ya WhatsApp OTP</span></div>
+        <div><b>🧑‍🍳 Staff</b><span>Apna number + staff passcode</span></div>
+        <a href="/admin/platform-login.html" id="auth-super-link"><b>🛡️ Super Admin</b><span>Alag secure login →</span></a>
       </div>
 
       <!-- Tab Switcher: WhatsApp OTP, Master Passcode, Email, Register Restaurant -->
       <div class="auth-tabs" style="display:flex; flex-wrap:wrap; gap:4px;">
-        <button type="button" class="auth-tab-btn active" id="tab-btn-wa" onclick="switchAuthTab('wa')">
+        <button type="button" class="auth-tab-btn" id="tab-btn-wa" onclick="switchAuthTab('wa')">
           📱 WhatsApp OTP
         </button>
-        <button type="button" class="auth-tab-btn" id="tab-btn-pin" onclick="switchAuthTab('pin')">
+        <button type="button" class="auth-tab-btn active" id="tab-btn-pin" onclick="switchAuthTab('pin')">
           🔑 Passcode
         </button>
         <button type="button" class="auth-tab-btn" id="tab-btn-email" onclick="switchAuthTab('email')">
@@ -612,7 +619,12 @@
       </div>
 
       <!-- TAB 1: REAL WHATSAPP OTP & QR PAIRING -->
-      <div id="auth-panel-wa">
+      <div id="auth-panel-wa" style="display:none">
+        <div id="auth-wa-offline-note" class="ff-auth-note" style="display:none">
+          <b>📴 WhatsApp OTP abhi band hai</b>
+          <span>OTP bhejne wala WhatsApp abhi linked nahi hai (ise sirf Super Admin link karta hai). Tab tak Passcode ya Email se login karein.</span>
+          <button type="button" class="btn-gold" onclick="switchAuthTab('pin')" style="width:100%; justify-content:center; padding:10px; margin-top:8px">🔑 Passcode se login</button>
+        </div>
         <!-- Gateway Offline / QR Scan State -->
         <div id="auth-wa-qr-box" style="display:none; text-align:center; padding:6px 0">
           <div style="margin-bottom:12px">
@@ -647,7 +659,7 @@
             <!-- Animated QR Container with Neon Laser Sweep -->
             <div class="wa-qr-container">
               <div class="wa-qr-laser"></div>
-              <img id="auth-qr-img" src="" alt="WhatsApp QR Code" style="width:185px; height:185px; display:block" />
+              <img id="auth-qr-img" alt="WhatsApp QR Code" style="width:185px; height:185px; display:block" />
             </div>
 
             <p id="auth-qr-wait-hint" style="font-size:0.74rem; color:#4ade80; margin:10px 0 10px 0">
@@ -770,17 +782,17 @@
       </div>
 
       <!-- TAB 2: OWNER MASTER PASSCODE BACKUP -->
-      <div id="auth-panel-pin" style="display:none">
+      <div id="auth-panel-pin">
         <div style="background:rgba(245,200,66,0.08); border:1px solid rgba(245,200,66,0.25); border-radius:8px; padding:10px 12px; margin-bottom:14px; text-align:center">
-          <div style="font-size:0.85rem; font-weight:800; color:var(--gold)">🔐 Registered Cafe Owner PIN Access</div>
+          <div style="font-size:0.85rem; font-weight:800; color:var(--gold)">🔐 Owner &amp; Staff passcode login</div>
           <p style="font-size:0.75rem; color:var(--text-muted); margin:4px 0 0 0; line-height:1.45">
-            Apna registered WhatsApp mobile number aur secret cafe passcode enter karke login karein.
+            Owner: apna owner number aur owner passcode. Staff: apna number aur staff passcode (owner Settings → Staff passcodes se deta hai).
           </p>
         </div>
 
         <form id="auth-passcode-form" onsubmit="verifyMasterPasscode(event)">
           <div class="form-group-custom" style="margin-bottom:12px">
-            <label style="font-size:0.78rem; font-weight:700; color:var(--cream)">Registered WhatsApp Mobile *</label>
+            <label style="font-size:0.78rem; font-weight:700; color:var(--cream)">Mobile number *</label>
             <div style="display:flex; gap:8px">
               <span style="background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--gold-light); font-weight:700; padding:10px 12px; border-radius:var(--radius-sm); font-size:0.9rem">+91</span>
               <input type="tel" id="auth-input-phone-pin" placeholder="10-digit mobile number" maxlength="10" autocomplete="tel-national" inputmode="numeric" required style="flex:1; background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--cream); padding:10px; border-radius:var(--radius-sm); font-size:0.95rem" />
@@ -788,8 +800,8 @@
           </div>
 
           <div class="form-group-custom" style="margin-bottom:14px">
-            <label style="font-size:0.78rem; font-weight:700; color:var(--cream)">Secret Cafe Passcode *</label>
-            <input type="password" id="auth-input-passcode" placeholder="Enter secret passcode" maxlength="10" required style="width:100%; background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--cream); padding:10px; border-radius:var(--radius-sm); font-size:1.1rem; letter-spacing:3px; text-align:center" />
+            <label style="font-size:0.78rem; font-weight:700; color:var(--cream)">Passcode *</label>
+            <input type="password" id="auth-input-passcode" placeholder="Enter passcode" maxlength="32" required style="width:100%; background:rgba(0,0,0,0.4); border:1px solid var(--border-gold); color:var(--cream); padding:10px; border-radius:var(--radius-sm); font-size:1.1rem; letter-spacing:3px; text-align:center" />
           </div>
 
           <button type="submit" id="btn-verify-passcode" class="btn-gold" style="width:100%; justify-content:center; padding:12px">
@@ -879,7 +891,7 @@
     })();
   </script>
 
-  <script src="/welcome/welcome.js?v=16.0"></script>
+  <script src="/welcome/welcome.js?v=17.0"></script>
   <script src="/welcome/welcome-pro.js?v=1.0"></script>
 
   <!-- ========================================== -->

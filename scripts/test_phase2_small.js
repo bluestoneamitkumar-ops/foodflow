@@ -221,12 +221,14 @@ async function main() {
     await test('The POS opens offline after one online visit (new versioned shell cache)', async () => {
       const { ctx, page } = await signIn(browser, '7696639192', TOWN_PIN);
       await page.evaluate(() => navigator.serviceWorker && navigator.serviceWorker.ready);
-      await until(page, async () => {
+      // the cache name is versioned in sw.js; read it so a version bump does not break this check
+      const cacheName = fs.readFileSync(path.join(ROOT, 'admin', 'sw.js'), 'utf8').match(/CACHE_NAME\s*=\s*'([^']+)'/)[1];
+      await until(page, async (name) => {
         const keys = await caches.keys();
-        if (!keys.includes('foodflow-admin-shell-v2')) return false;
-        const c = await caches.open('foodflow-admin-shell-v2');
+        if (!keys.includes(name)) return false;
+        const c = await caches.open(name);
         return !!(await c.match('/admin/admin.js', { ignoreSearch: true }));
-      }, null, 20000);
+      }, cacheName, 20000);
       await ctx.setOffline(true);
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForTimeout(1500);

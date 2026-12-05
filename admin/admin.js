@@ -773,6 +773,8 @@ async function checkAdminGatewayStatus() {
   if (data.connected) {
       if (qrBox) qrBox.style.display = 'none';
       if (phoneBox) phoneBox.style.display = 'block';
+      const offNoteOn = document.getElementById('admin-wa-offline-note');
+      if (offNoteOn) offNoteOn.style.display = 'none';
       const clean = (data.phone || '').replace(/\D/g, '').slice(-10);
       if (gwPhoneEl) gwPhoneEl.textContent = `(+91 ${clean})`;
       if (inputPhone && !inputPhone.value) inputPhone.value = clean;
@@ -788,10 +790,16 @@ async function checkAdminGatewayStatus() {
       if (data.qr && qrImg) {
         qrImg.src = data.qr;
       } else {
-        // WhatsApp OTP sender is offline and only a Super Admin may link it: steer to passcode login.
+        // WhatsApp OTP sender is offline and only a Super Admin may link it. Show a calm note in the
+        // WhatsApp tab (no red error, and never pull the user off the tab they chose).
         if (qrBox) qrBox.style.display = 'none';
-        if (typeof switchAdminAuthTab === 'function') switchAdminAuthTab('pin');
-        if (typeof showAdminLoginError === 'function') showAdminLoginError('WhatsApp OTP login is temporarily offline. Please sign in with your Master Passcode.');
+        const offNote = document.getElementById('admin-wa-offline-note');
+        if (offNote) offNote.style.display = 'block';
+        const waPanel = document.getElementById('admin-panel-wa');
+        if (!window.__ffWaOfflineSteered && waPanel && waPanel.style.display !== 'none' && typeof switchAdminAuthTab === 'function') {
+          window.__ffWaOfflineSteered = true;   // steer to passcode once, on first load only
+          switchAdminAuthTab('pin');
+        }
       }
     }
   } catch (err) {

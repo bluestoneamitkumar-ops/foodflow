@@ -2234,3 +2234,18 @@ body {
 
 /* Content stays visible for print and for reduced-motion users */
 @media (prefers-reduced-motion: reduce), print { .reveal-on-scroll { opacity: 1 !important; transform: none !important; } }
+
+/* Sign-in popup: never cut off at the top; register form stays inside the card; role guide */
+.auth-modal-overlay { align-items: flex-start; overflow-y: auto; }
+.auth-modal-card { margin: auto 0; }
+#auth-panel-signup input, #auth-panel-signup select { min-width: 0; width: 100%; box-sizing: border-box; }
+@media (max-width: 480px) { #auth-panel-signup form > div { grid-template-columns: 1fr !important; } }
+.ff-auth-roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0 0 14px; }
+.ff-auth-roles > * { display: flex; flex-direction: column; gap: 2px; padding: 8px 6px; border-radius: 10px; text-align: center;
+  background: rgba(0,0,0,0.28); border: 1px solid rgba(245,200,66,0.22); text-decoration: none; color: var(--cream); }
+.ff-auth-roles b { font-size: 0.78rem; white-space: nowrap; }
+.ff-auth-roles span { font-size: 0.64rem; color: var(--text-muted); line-height: 1.25; }
+.ff-auth-roles a:hover { border-color: var(--gold); }
+.ff-auth-note { display: block; text-align: center; background: rgba(245,200,66,0.08); border: 1px solid rgba(245,200,66,0.3); border-radius: 10px; padding: 12px; }
+.ff-auth-note b { display: block; color: var(--gold-light); font-size: 0.88rem; margin-bottom: 4px; }
+.ff-auth-note span { font-size: 0.75rem; color: var(--text-muted); line-height: 1.45; }
