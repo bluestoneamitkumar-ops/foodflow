@@ -524,7 +524,11 @@ function createSessionRecord(db, { user, cafe = null, ttlMs = SESSION_TTL_MS, re
     is_super_admin: Boolean(platformAdmin),
     ...(platformAdmin ? { platform_admin_id: user.platform_admin_id } : {}),
     cafe_id: user.cafe_id || cafe?.id || 'townside',
-    cafe_name: user.cafe_name || cafe?.name || ''
+    cafe_name: user.cafe_name || cafe?.name || '',
+    // Phase 1 (1.4): who signed in — 'user' (email account), 'staff' (staff PIN / rider) or 'owner_pin'
+    ...((user.kind || user.staff_id) ? { kind: String(user.kind || 'staff') } : {}),
+    ...(user.staff_id ? { staff_id: Number(user.staff_id) } : {}),
+    ...(user.membership_id ? { membership_id: Number(user.membership_id) } : {})
   };
   const safeCafe = cafe ? sanitizeCafePublic(cafe) : null;
   const ua = req ? String(req.get?.('user-agent') || '').slice(0, 180) : '';
@@ -1080,6 +1084,7 @@ function getRequiredPermissionForRequest(req) {
     return isRead ? 'pos' : 'passcode';
   }
   if (p === '/api/auth/change-password' || p === '/api/auth/me') return 'authenticated_self';
+  if ((p === '/api/auth/my-businesses' && isRead) || (p === '/api/auth/switch-business' && m === 'POST')) return 'authenticated_self';
   if (p === '/api/auth/set-dynamic-passcode') return 'passcode';
   // Phase 6: every signed-in role may read which branch it works in (for the header / branch switcher)
   if (p === '/api/branches/context' && isRead) return 'authenticated_self';

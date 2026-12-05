@@ -52,6 +52,10 @@ function registerRolesRoutes(app, db, { rbac, security, auditLog }) {
 
   function usersHolding(cafeId, key) {
     let n = 0;
+    try {
+      // Phase 1 (1.4): memberships cover email accounts (including people from other businesses) and staff
+      return raw("SELECT COUNT(*) AS n FROM memberships WHERE cafe_id = ? AND role_key = ? AND status != 'removed'").get(cafeId, key).n;
+    } catch (_) { /* migration 003 not run yet: count the old columns */ }
     try { n += raw('SELECT COUNT(*) AS n FROM users WHERE cafe_id = ? AND LOWER(role) = ?').get(cafeId, key).n; } catch (_) { }
     try { n += raw("SELECT COUNT(*) AS n FROM staff WHERE cafe_id = ? AND LOWER(role) = ? AND COALESCE(status,'active') != 'deleted'").get(cafeId, key).n; } catch (_) { }
     return n;

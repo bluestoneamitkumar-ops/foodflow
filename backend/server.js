@@ -45,6 +45,7 @@ const {
 
 init();
 security.initSecuritySchemaAndMigrate(db);
+const memberships = require('./memberships').forDb(db); // Phase 1 (1.4): who belongs to which business
 
 // Ensure WA automation columns exist in settings (backward compat)
 try {
@@ -363,9 +364,23 @@ const handleLoginRequest = (req, res) => {
     try { db.prepare('UPDATE users SET password = ? WHERE id = ?').run(security.hashSecret(password), userRow.id); } catch (_) { }
   }
 
-  const userCafeId = userRow.cafe_id || requestedCafe || 'townside';
-  const role = String(userRow.role || 'staff').toLowerCase();
+  let userCafeId = userRow.cafe_id || requestedCafe || 'townside';
+  let role = String(userRow.role || 'staff').toLowerCase();
   const isSuper = role === 'superadmin';
+  // Phase 1 (1.4): the role comes from the membership in the home business. If that membership is paused or
+  // removed, sign in to another business this person still belongs to, or refuse.
+  let membership = null;
+  if (!isSuper) {
+    const mem = memberships.ensureForUser(userRow);
+    if (mem && mem.status === 'active') membership = mem;
+    else if (mem) {
+      const other = memberships.listForUser(userRow.id)[0];
+      if (!other) return res.status(403).json({ error: 'Your access to this business has been paused or removed. Please contact the owner.' });
+      membership = memberships.forUser(other.cafe_id, userRow.id);
+      userCafeId = other.cafe_id;
+    }
+    if (membership) role = String(membership.role_key).toLowerCase();
+  }
   const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(userCafeId) || { id: userCafeId, name: userCafeId };
   if (!isSuper && ['suspended', 'archived', 'deleted'].includes(cafeRow.status)) {
     return res.status(403).json({ error: 'This business account is not active. Please contact support.' });
@@ -378,7 +393,9 @@ const handleLoginRequest = (req, res) => {
     role,
     is_super_admin: isSuper,
     cafe_id: userCafeId,
-    cafe_name: cafeRow.name || userCafeId
+    cafe_name: cafeRow.name || userCafeId,
+    kind: 'user',
+    ...(membership ? { membership_id: membership.id } : {})
   };
 
   const sess = security.createSessionRecord(db, { user, cafe: cafeRow, req });
@@ -973,6 +990,7 @@ app.post('/api/rider/apply', (req, res) => {
         .run(cafeId, name, 'Delivery Rider', `${phone}@rider.townside`, phone, salary, new Date().toISOString().slice(0, 10), 'active', addressField, `UID:${aadhar}`, emergencyField, hashedPin);
       staffId = info.lastInsertRowid;
     }
+    memberships.syncStaff(staffId);
     const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId) || { id: cafeId, name: cafeId };
     const sess = security.createSessionRecord(db, {
       user: { id: staffId + 1000, staff_id: staffId, name, phone, role: 'rider', cafe_id: cafeId, cafe_name: cafeRow.name },
@@ -5106,6 +5124,7 @@ app.post('/api/staff', (req, res) => {
   const { name, role, email, phone, salary, join_date, status, address, aadhar, emergency_contact } = req.body;
   const info = db.prepare('INSERT INTO staff (cafe_id, name, role, email, phone, salary, join_date, status, address, aadhar, emergency_contact) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(cafeId, name, role, email || null, phone || null, salary || 0, join_date || null, status || 'active', address || null, aadhar || null, emergency_contact || null);
+  memberships.syncStaff(info.lastInsertRowid);
   broadcast('staff_updated', { cafe_id: cafeId, action: 'created', id: info.lastInsertRowid, name, role });
   res.json({ id: info.lastInsertRowid, cafe_id: cafeId });
 });
@@ -5113,15 +5132,26 @@ app.post('/api/staff', (req, res) => {
 app.put('/api/staff/:id', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { name, role, email, phone, salary, join_date, status, address, aadhar, emergency_contact } = req.body;
-  db.prepare('UPDATE staff SET name=?, role=?, email=?, phone=?, salary=?, join_date=?, status=?, address=?, aadhar=?, emergency_contact=? WHERE id=? AND cafe_id=?')
+  const memBefore = memberships.forStaff(cafeId, req.params.id);
+  const staffUpd = db.prepare('UPDATE staff SET name=?, role=?, email=?, phone=?, salary=?, join_date=?, status=?, address=?, aadhar=?, emergency_contact=? WHERE id=? AND cafe_id=?')
     .run(name, role, email, phone, salary, join_date, status, address, aadhar, emergency_contact, req.params.id, cafeId);
+  // Phase 1 (1.4): keep the membership in step (only for this business's own staff row); a new role or a pause
+  // signs the staff member out
+  const memAfter = staffUpd.changes ? memberships.syncStaff(req.params.id) : null;
+  if (memBefore && memAfter && (memBefore.role_key !== memAfter.role_key || memAfter.status !== 'active')) {
+    memberships.revokeStaffSessions(cafeId, req.params.id);
+  }
   broadcast('staff_updated', { cafe_id: cafeId, action: 'updated', id: req.params.id, name, role });
   res.json({ success: true });
 });
 
 app.delete('/api/staff/:id', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
-  db.prepare('UPDATE staff SET status = "inactive" WHERE id = ? AND cafe_id = ?').run(req.params.id, cafeId);
+  const staffOff = db.prepare("UPDATE staff SET status = 'inactive' WHERE id = ? AND cafe_id = ?").run(req.params.id, cafeId);
+  if (staffOff.changes && memberships.forStaff(cafeId, req.params.id)) {
+    memberships.syncStaff(req.params.id);
+    memberships.revokeStaffSessions(cafeId, req.params.id);
+  }
   broadcast('staff_updated', { cafe_id: cafeId, action: 'deleted', id: req.params.id });
   res.json({ success: true });
 });
@@ -8008,6 +8038,7 @@ require('./tenantExport').registerTenantExport(app, db, { auditLog });
 const rbac = require('./rbac').createRbac(db);
 security.setRoleResolver(rbac.permissionsFor, rbac.isAssignable);
 require('./roles_routes').registerRolesRoutes(app, db, { rbac, security, auditLog });
+require('./membership_routes').registerMembershipRoutes(app, db, { security, memberships });
 
 
 
@@ -11690,6 +11721,7 @@ server.listen(PORT, () => {
     if (mig.applied.length) console.log(`✅ [Migrations] Applied: ${mig.applied.join(', ')}`);
     rbac.resetReady();
     rbac.invalidate();
+    memberships.resetReady();
   } catch (migErr) {
     console.error(`❌ [Migrations] ${migErr.message}`);
     process.exit(1);
