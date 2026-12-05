@@ -56,12 +56,14 @@ function setupOwnerLiveRoutes(app, { db, branchSvc }) {
 
       const scope = branchSvc.scopeFor(req);
       let branches = await branchSvc.listActive(cafeId);
+      // The primary branch also owns bills saved before branches existed (branch_id NULL).
+      const primary = typeof branchSvc.primaryId === 'function' ? await branchSvc.primaryId(cafeId) : null;
       if (!scope.isAll) branches = branches.filter(b => b.id === scope.id);
       const items = db.prepare('SELECT * FROM inventory_items WHERE cafe_id = ? AND active = 1').all(cafeId);
 
       const rows = [];
       for (const br of branches) {
-        const bScope = branchSvc.makeScope(cafeId, br.id, false);
+        const bScope = branchSvc.makeScope(cafeId, br.id, false, primary);
         const w = branchSvc.where(bScope, 'o.branch_id');
         const tw = branchSvc.where(bScope, 't.branch_id');
         const sumDay = (s, e) => db.prepare(`
