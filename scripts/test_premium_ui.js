@@ -290,7 +290,7 @@ async function main() {
           sheetHas: !!(sheet && sheet.contains(document.getElementById('menu-cont')) && sheet.contains(document.getElementById('offer-strip'))),
           strays: [...document.getElementById('pg-home').children].filter(c => !c.matches('.ffq-top,.ffq-sheet')).length,
           tabs: document.querySelectorAll('.ffq-tab').length, tiles: document.querySelectorAll('#cats .cat-item').length,
-          hero: document.querySelector('.ffq-hero h1').textContent
+          hero: !!document.querySelector('.ffq-hero')
         };
       });
       assert(r.ffq, 'new look not applied');
@@ -298,7 +298,7 @@ async function main() {
       assert(r.topHas && r.sheetHas, 'home not regrouped');
       assert.strictEqual(r.strays, 0, 'parts left outside the two groups');
       assert(r.tabs > 1 && r.tabs === r.tiles, `tabs ${r.tabs} vs tiles ${r.tiles}`);
-      assert(!/Townside|Pathankot/i.test(r.hero), 'headline names a business');
+      assert(!r.hero, 'big headline is back; the menu should show dishes first');
       // a tab picks the real category and lists only its dishes
       const slug = await page.evaluate(() => [...document.querySelectorAll('.ffq-tab')].find(t => t.dataset.s && t.dataset.s !== 'all').dataset.s);
       await page.click(`.ffq-tab[data-s="${slug}"]`);

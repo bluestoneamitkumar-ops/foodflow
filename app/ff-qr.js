@@ -1,12 +1,13 @@
 /* =====================================================================
-   FoodFlow — customer QR menu, new look (looks only).
-   Regroups the home page into an ink top (headline, search, categories) and a
-   light menu sheet (sticky category tabs, featured dish, offers, dishes, more),
-   adds a gliding tab underline, scrolls to the dishes when a category is
-   picked, and shows the order ETA as a big live number. It only moves existing
-   elements (ids, handlers and data stay the same) and never calls the server.
-   Headline text is generic; the business's own name, logo and photos come
-   from the app as before.
+   FoodFlow — customer QR menu, "dishes first" (looks only).
+   Regroups the home page into a short ink top (search and quick filters) and a
+   light menu sheet: sticky category tabs, then the dishes (grouped under
+   category headings by the app), then the featured dish, offers and the rest.
+   The big category circles stay in the page (the tabs press them) but are
+   hidden. Adds a gliding tab underline, scrolls to the dishes when a category
+   is picked, and shows the order ETA as a big live number. It only moves
+   existing elements (ids, handlers and data stay the same) and never calls the
+   server. The business's own name, logo and photos come from the app.
    ===================================================================== */
 (function () {
   'use strict';
@@ -24,22 +25,18 @@
     var top = doc.createElement('div'); top.className = 'ffq-top';
     var sheet = doc.createElement('div'); sheet.className = 'ffq-sheet';
 
-    var hero = doc.createElement('div'); hero.className = 'ffq-hero';
-    hero.innerHTML =
-      '<svg class="ffq-route" viewBox="0 0 70 40" aria-hidden="true"><path d="M6 34 C24 34 24 8 50 10 L64 8" stroke="currentColor" stroke-width="2.5" fill="none" style="color:var(--ffx-b2)"/><circle cx="6" cy="34" r="4.5" fill="#16a34a"/><circle cx="64" cy="8" r="5.5" fill="var(--ffx-b2)"/></svg>' +
-      '<h1><span style="--ffq-d:1">Tonight,</span><span style="--ffq-d:2">let’s eat</span><span class="ffq-hl" style="--ffq-d:3">something</span><span class="ffq-hl" style="--ffq-d:4">amazing</span></h1>' +
-      '<img class="ffq-dish" alt="" style="--ffq-d:3" hidden>';
-    top.appendChild(hero);
-
     var search = $('.srch-row', home);
     var chips = $('.fchips', home);
     var cats = doc.getElementById('cats');
     var sub = doc.getElementById('subcat-bar');
     var catSh = shBefore(cats) || shOf('cat-cnt');
-    [search, chips, catSh, cats, sub].forEach(function (el, k) { if (el) { el.style.setProperty('--ffq-d', String(5 + k)); top.appendChild(el); } });
+    [search, chips, catSh, cats].forEach(function (el, k) { if (el) { el.style.setProperty('--ffq-d', String(1 + k)); top.appendChild(el); } });
+    if (catSh) catSh.classList.add('ffq-hide');
+    if (cats) cats.classList.add('ffq-hide');
 
     var tabs = doc.createElement('div'); tabs.className = 'ffq-tabs'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Menu categories');
     sheet.appendChild(tabs);
+    if (sub) sheet.appendChild(sub);   // sub-categories sit right under the tabs, next to the dishes
     var featured = $('.hero-wrap', home);
     var offerSh = shOf('offer-cnt'), offers = doc.getElementById('offer-strip');
     var menuSh = shOf('menu-title'), menu = doc.getElementById('menu-cont');
@@ -49,30 +46,17 @@
     var rest = [];
     // whatever is left on the page (collections and anything added later) keeps its order at the end
     Array.prototype.forEach.call(home.children, function (c) { rest.push(c); });
-    [featured, offerSh, offers, menuSh, menu, nearby, revSh, rev, galSh, gal].forEach(function (el) { if (el) sheet.appendChild(el); });
+    // dishes first; the featured dish, offers and the rest follow
+    [menuSh, menu, featured, offerSh, offers, nearby, revSh, rev, galSh, gal].forEach(function (el) { if (el) sheet.appendChild(el); });
     rest.forEach(function (el) { if (el.parentNode === home && el !== top && el !== sheet) sheet.appendChild(el); });
     home.insertBefore(top, home.firstChild);
     home.appendChild(sheet);
-    sheet.style.setProperty('--ffq-d', '10');
+    sheet.style.setProperty('--ffq-d', '3');
 
     if (!calm) {
       home.classList.add('ffq-intro');
       setTimeout(function () { home.classList.remove('ffq-intro'); }, 2600);
     }
-
-    // the floating dish follows the app's own featured dish photo
-    var heroImg = doc.getElementById('hero-img'), dish = $('.ffq-dish', hero);
-    function syncDish() {
-      if (!heroImg || !dish) return;
-      // only once the app has picked this business's own featured dish
-      var picked = (typeof S !== 'undefined' && S && S.heroItem);
-      var src = heroImg.currentSrc || heroImg.src;
-      if (picked && src) { if (dish.src !== src) dish.src = src; dish.hidden = false; }
-    }
-    if (heroImg && window.MutationObserver) new MutationObserver(syncDish).observe(heroImg, { attributes: true, attributeFilter: ['src'] });
-    if (heroImg) heroImg.addEventListener('load', syncDish);
-    dish.addEventListener('click', function () { if (typeof window.openFeaturedDish === 'function') window.openFeaturedDish(); });
-    setTimeout(syncDish, 1200);
 
     // sticky tabs mirror the category tiles; tapping one taps the real tile
     var ul = doc.createElement('i'); ul.className = 'ffq-ul';

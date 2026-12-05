@@ -824,7 +824,7 @@ async function fetchCats() {
 function pickCat(el, slug) {
   document.querySelectorAll('#cats .cat-item').forEach(c => c.classList.remove('on'));
   el.classList.add('on'); S.cat = slug; S.subcat = 'all';
-  document.getElementById('menu-title').textContent = slug === 'all' ? 'Staff Picks & Menu' : el.querySelector('.cat-lbl').textContent;
+  document.getElementById('menu-title').textContent = slug === 'all' ? 'Full Menu' : el.querySelector('.cat-lbl').textContent;
   renderSubCatBar();
   filterMenu();
 }
@@ -1262,27 +1262,30 @@ function filterMenu() {
   document.getElementById('dish-cnt').textContent = `${items.length} items`;
   const c = document.getElementById('menu-cont');
   if (!items.length) { c.innerHTML = `<div class="empty"><div style="font-size:40px;">🔍</div><div>No dishes found</div></div>`; return; }
-  c.innerHTML = `<div class="dgrid">${items.map(i => {
+  const card = (i) => {
     const q = getCartQty(i.id);
     const fav = S.favs.includes(i.id);
     const fb = smartFallback(i);
+    const name = escHtml(i.name);
+    const desc = String(i.description || '').trim();
     const stepperHtml = q > 0
       ? `<div class="dc-step" onclick="event.stopPropagation()">
            <button onclick="quickDelta(${i.id},-1)">−</button>
            <span>${q}</span>
            <button onclick="quickDelta(${i.id},1)">+</button>
          </div>`
-      : `<button class="dc-add-btn" onclick="event.stopPropagation();qadd('${enc(i)}')">+</button>`;
+      : `<button class="dc-add-btn" onclick="event.stopPropagation();qadd('${enc(i)}')" aria-label="Add ${name}">+</button>`;
     return `<div class="dc" onclick="openDM('${enc(i)}')">
       <div class="dc-imgw">
-        <img src="${productImg(i)}" alt="${i.name}" loading="lazy" onerror="this.onerror=null;this.src='${fb}'">
+        <img src="${productImg(i)}" alt="${name}" loading="lazy" onerror="this.onerror=null;this.src='${fb}'">
         ${i.featured ? `<span class="dc-bestseller">★ Bestseller</span>` : ''}
         <span class="dc-time">⏱ ${i.prep_time||15}m</span>
         <button class="dc-fav" onclick="event.stopPropagation();toggleFav(${i.id})">${fav?'❤️':'🤍'}</button>
       </div>
       <div class="dc-body">
         <div>
-          <div class="dc-name">${i.name}</div>
+          <div class="dc-name">${name}</div>
+          ${desc ? `<div class="dc-desc">${escHtml(desc)}</div>` : ''}
           <div class="dc-rate">${i.veg === 0 ? '' : '<span class="veg-sq"></span>'}</div>
         </div>
         <div class="dc-foot">
@@ -1291,7 +1294,23 @@ function filterMenu() {
         </div>
       </div>
     </div>`;
-  }).join('')}</div>`;
+  };
+  // "All" with no search, filter or sort: show the dishes under their category headings, in menu order
+  const plainAll = S.cat === 'all' && !S.q && (!S.filter || S.filter === 'all') && !S.vegOnly
+    && !(adv.sort && adv.sort !== 'rec') && !(adv.maxPrice > 0) && !(adv.maxPrep > 0);
+  if (plainAll && (S.cats || []).length > 1) {
+    const groups = [];
+    const bySlug = new Map();
+    (S.cats || []).forEach(cat => { const g = { cat, items: [] }; groups.push(g); bySlug.set(cat.slug, g); });
+    const other = { cat: { name: 'More', slug: '' }, items: [] };
+    items.forEach(i => (bySlug.get(i.category_slug) || other).items.push(i));
+    groups.push(other);
+    c.innerHTML = groups.filter(g => g.items.length).map(g =>
+      `<h3 class="dgrp-h" data-s="${escHtml(g.cat.slug || '')}">${g.cat.icon ? escHtml(g.cat.icon) + ' ' : ''}${escHtml(g.cat.name)} <small>${g.items.length}</small></h3>` +
+      `<div class="dgrid">${g.items.map(card).join('')}</div>`).join('');
+    return;
+  }
+  c.innerHTML = `<div class="dgrid">${items.map(card).join('')}</div>`;
 }
 
 function quickDelta(id, d) {
@@ -3437,8 +3456,10 @@ async function initCustomerAuth(deferPrompt) {
   try { guest = localStorage.getItem(CUST_GUEST_KEY) === '1'; } catch(e) {}
   S.guest = guest;
   updateProfileUI(); updateAuthSurfaces();
-  if (!guest && !deferPrompt) showAuth('login');
+  // QR menu: let people see the dishes first; sign-in is asked for only when they need it
+  if (!guest && !deferPrompt && isFullAppPage()) showAuth('login');
 }
+function isFullAppPage() { return /^\/app(\/|$)/i.test(location.pathname); }
 // ══════════════ CUSTOMER ENHANCEMENTS: NOTIFICATIONS / ADDRESSES / OFFERS / ONBOARDING ══════════════
 const NOTIF_KEY = 'ts_n7', ADDR_KEY = 'ts_addr7', ONB_KEY = 'ts_onb7';
 const TOWNSIDE_OFFER_CARDS = [
@@ -3957,6 +3978,8 @@ const ONB_SLIDES = [
 ];
 let _onbIndex = 0;
 function maybeShowOnboarding() {
+  // A guest who scanned a table QR wants the menu, not an intro: the intro is only for the full app (/app/).
+  if (!isFullAppPage()) return false;
   try { if (localStorage.getItem(ONB_KEY) === '1') return false; } catch(e) {}
   _onbIndex = 0; renderOnbSlide();
   const el = document.getElementById('onb'); if (el) setTimeout(() => el.classList.add('show'), 350);

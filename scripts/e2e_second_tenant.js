@@ -126,7 +126,7 @@ async function main() {
         p.on('pageerror', e => pageErrors.push(`menu :: ${e.message}`));
         await p.goto(`${BASE}/Menu/?cafe=${betaId}`, { waitUntil: 'networkidle' });
         const skip = p.getByText('Skip', { exact: true });
-        if (await skip.isVisible().catch(() => false)) await skip.click();
+        if (await p.locator('#onb.show').count()) await skip.click();
         await p.waitForTimeout(1500);
         await p.screenshot({ path: path.join(OUT, `beta_menu_${vp.width}.png`), fullPage: false });
         const body = await p.locator('body').innerText();
