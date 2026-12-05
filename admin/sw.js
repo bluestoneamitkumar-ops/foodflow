@@ -2,7 +2,7 @@
 
 // Phase 2d (BUG-24): the offline shell is the real list of files the POS loads, and the cache is
 // versioned so an update replaces the old copy. Change CACHE_NAME whenever this list changes.
-const CACHE_NAME = 'foodflow-admin-shell-v3';
+const CACHE_NAME = 'foodflow-admin-shell-v4';
 const SHELL_ASSETS = [
   '/admin/',
   '/admin/index.html',
@@ -11,9 +11,11 @@ const SHELL_ASSETS = [
   '/admin/foodflow-ui.css',
   '/admin/foodflow-pro.css',
   '/app/ff-theme.css',
+  '/app/ff-contrast.js',
   '/admin/admin.js',
   '/admin/offline-pos.js',
   '/admin/login-roles.js',
+  '/admin/ff-readable.css',
   '/admin/saas-ui.js',
   '/admin/platform-console.js',
   '/admin/foodflow-ui.js',
@@ -43,7 +45,7 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/ws') || event.request.method !== 'GET') {
     return;
   }
-  const shellFile = url.origin === self.location.origin && (url.pathname.startsWith('/admin/') || url.pathname === '/app/ff-theme.css');
+  const shellFile = url.origin === self.location.origin && (url.pathname.startsWith('/admin/') || url.pathname === '/app/ff-theme.css' || url.pathname === '/app/ff-contrast.js');
   event.respondWith(
     fetch(event.request)
       .then(res => {
