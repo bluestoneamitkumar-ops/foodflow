@@ -115,6 +115,7 @@ const { resolveCafeContext, authorizeApiRequest, authorizeSlipRequest } = securi
 app.use('/api', resolveCafeContext, authorizeApiRequest);
 // Phase 6: which branch this request works on (backend/branches.js)
 const branchSvc = require('./branches').createBranchService(db);
+const q = require('./db/repo').asRepo(db);
 app.use('/api', branchSvc.middleware);
 // Phase 5: after a plan's 7-day grace, new orders are refused; menu-item plan limit (backend/billing.js)
 app.use('/api', require('./billing').subscriptionGate(db));
@@ -5374,26 +5375,30 @@ app.put('/api/purchase-orders/:id', async (req, res) => {
   }
   if (po.status === 'cancelled' && status === 'received') return res.status(400).json({ error: 'A cancelled purchase order cannot be received' });
 
-  const updatePo = db.transaction(() => {
-  db.prepare('UPDATE purchase_orders SET status=?, received_date=?, amount_paid=?, payment_status=?, payment_method=?, notes=? WHERE id=? AND cafe_id=?')
-    .run(status || po.status, received_date || po.received_date, paid, payment_status || po.payment_status, payment_method || po.payment_method, notes ?? po.notes, req.params.id, cafeId);
+  // Phase 7b-2c: the receive runs in repo.tx (async), so stock goes through the async branch service
+  try {
+    await q.tx(async (t) => {
+      await t.run('UPDATE purchase_orders SET status=?, received_date=?, amount_paid=?, payment_status=?, payment_method=?, notes=? WHERE id=? AND cafe_id=?',
+        [status || po.status, received_date || po.received_date, paid, payment_status || po.payment_status, payment_method || po.payment_method, notes ?? po.notes, req.params.id, cafeId]);
 
-  if (status === 'received' && po.status !== 'received') {
-    const poItems = db.prepare('SELECT * FROM purchase_order_items WHERE po_id = ?').all(req.params.id);
-    for (const item of poItems) {
-      if (item.inventory_item_id) {
-        // Phase 6: goods arrive at the branch that ordered them
-        const poBranch = po.branch_id || null;
-        db.prepare('UPDATE inventory_items SET cost_per_unit = ? WHERE id = ? AND cafe_id = ?').run(item.unit_cost, item.inventory_item_id, cafeId);
-        branchSvc.addStockSync(cafeId, poBranch, item.inventory_item_id, Number(item.quantity));  // TEMPORARY sync helper: inside updatePo (sync transaction)
-        db.prepare('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .run(cafeId, poBranch, item.inventory_item_id, 'in', item.quantity, `Purchase Order #${po.po_number}`, req.params.id);
+      if (status === 'received' && po.status !== 'received') {
+        const poItems = await t.all('SELECT * FROM purchase_order_items WHERE po_id = ?', [req.params.id]);
+        for (const item of poItems) {
+          if (item.inventory_item_id) {
+            // Phase 6: goods arrive at the branch that ordered them
+            const poBranch = po.branch_id || null;
+            await t.run('UPDATE inventory_items SET cost_per_unit = ? WHERE id = ? AND cafe_id = ?', [item.unit_cost, item.inventory_item_id, cafeId]);
+            await branchSvc.addStock(cafeId, poBranch, item.inventory_item_id, Number(item.quantity), t);
+            await t.run('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+              [cafeId, poBranch, item.inventory_item_id, 'in', item.quantity, `Purchase Order #${po.po_number}`, req.params.id]);
+          }
+        }
       }
-    }
+    });
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not update purchase order' });
   }
-  });
-  updatePo();
-  res.json({ success: true });
 });
 
 app.delete('/api/purchase-orders/:id', (req, res) => {
