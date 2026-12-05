@@ -4384,9 +4384,15 @@ function prepareOrderItemsAndTotals(body, cafeId, isStaffAuthorized = false) {
   const deliveryCharge = Math.max(0, Number(body.delivery_charge || body.delivery_fee || 0));
   const dipCharge = Math.max(0, Number(body.extra_dip_charge || body.dip_charge || 0));
   const computedTotal = Math.round((taxable + finalTax + parcelCharge + deliveryCharge + dipCharge) * 100) / 100;
-  const finalTotal = (isStaffAuthorized && total !== undefined && Number(total) > 0)
-    ? Math.round(Number(total) * 100) / 100
-    : computedTotal;
+  // Phase 2d/2e (BUG-23): the bill total is always the system's own sum. A till may round it by at most
+  // ₹1 (cash rounding); that difference is kept as its own "round-off" line, never hidden in the total.
+  let finalTotal = computedTotal;
+  let roundOff = 0;
+  const askedTotal = Math.round(Number(total) * 100) / 100;
+  if (isStaffAuthorized && total !== undefined && total !== null && total !== '' && Number.isFinite(askedTotal) && askedTotal > 0) {
+    const diff = Math.round((askedTotal - computedTotal) * 100) / 100;
+    if (Math.abs(diff) <= MAX_ROUND_OFF) { finalTotal = askedTotal; roundOff = diff; }
+  }
   const amountPaid = isStaffAuthorized ? Math.max(0, Number(amount_paid) || 0) : 0;
   const paymentStatus = amountPaid >= finalTotal ? 'paid' : (amountPaid > 0 ? 'partial' : 'unpaid');
   const amountDue = Math.max(0, Math.round((finalTotal - amountPaid) * 100) / 100);
@@ -4397,10 +4403,16 @@ function prepareOrderItemsAndTotals(body, cafeId, isStaffAuthorized = false) {
     finalDiscount,
     finalTax,
     finalTotal,
+    roundOff,
     amountPaid,
     paymentStatus,
     amountDue
   };
+}
+
+const MAX_ROUND_OFF = 1;
+function saveRoundOff(orderId, cafeId, roundOff) {
+  try { db.prepare('UPDATE orders SET round_off = ? WHERE id = ? AND cafe_id = ?').run(Number(roundOff) || 0, orderId, cafeId); } catch (_) {}
 }
 
 function insertOrderItemsAndDeductStock(orderId, orderNumber, items, initialItemStatus, cafeId, branchId = null) {
@@ -4469,6 +4481,8 @@ setupSaasRoutes(app, {
 });
 require('./branches').ensureBranchSchema(db);
 require('./branch_routes').setupBranchRoutes(app, { db, branchSvc, auditLog, broadcast, getActiveCafeId });
+// Phase 3b: live multi-branch owner dashboard
+require('./owner_live_routes').setupOwnerLiveRoutes(app, { db, branchSvc });
 
 const dispatchedCustomerSlipOrders = new Set();
 
@@ -4622,6 +4636,7 @@ app.post('/api/orders', (req, res) => {
         data.amountPaid, data.amountDue, data.estimated_prep_time || 15, data.staff_id || null, data.notes || null, initialKitchenStatus, data.scheduled_for || null);
 
     const orderId = info.lastInsertRowid;
+    saveRoundOff(orderId, cafeId, data.roundOff);
 
     insertOrderItemsAndDeductStock(orderId, data.orderNumber, data.items, initialItemStatus, cafeId, orderBranchId);
 
@@ -4664,11 +4679,11 @@ app.post('/api/orders', (req, res) => {
 
   try {
     const staff = staff_id ? db.prepare('SELECT name FROM staff WHERE id = ? AND cafe_id = ?').get(staff_id, cafeId) : null;
-    const result = insertOrder({ orderNumber, type, table_id, customer_name, customer_phone, customer_id: orderCustomerId, subtotal: calculatedSubtotal, tax: finalTax, discount: finalDiscount, total: finalTotal, paymentStatus, payment_method, payment_details, amountPaid, amountDue, estimated_prep_time, staff_id, staff_name: staff ? staff.name : null, items: orderItems, notes, scheduled_for });
+    const result = insertOrder({ orderNumber, type, table_id, customer_name, customer_phone, customer_id: orderCustomerId, subtotal: calculatedSubtotal, tax: finalTax, discount: finalDiscount, total: finalTotal, roundOff: computed.roundOff, paymentStatus, payment_method, payment_details, amountPaid, amountDue, estimated_prep_time, staff_id, staff_name: staff ? staff.name : null, items: orderItems, notes, scheduled_for });
     const tracking_token = security.makeTrackingToken(db, 'order', result.orderId, cafeId);
     const slip_token = security.makeTrackingToken(db, 'slip', result.orderNumber || result.orderId, cafeId);
     broadcast('order_created', { cafe_id: cafeId, branch_id: orderBranchId, id: result.orderId, order_number: result.orderNumber, type, total: finalTotal, table_id, scheduled_for, payment_status: paymentStatus, is_paid: paymentStatus === 'paid' });
-    res.json({ id: result.orderId, cafe_id: cafeId, branch_id: orderBranchId, order_number: result.orderNumber, subtotal: calculatedSubtotal, tax: finalTax, discount: finalDiscount, total: finalTotal, scheduled_for, tracking_token, slip_token });
+    res.json({ id: result.orderId, cafe_id: cafeId, branch_id: orderBranchId, order_number: result.orderNumber, subtotal: calculatedSubtotal, tax: finalTax, discount: finalDiscount, total: finalTotal, round_off: computed.roundOff, scheduled_for, tracking_token, slip_token });
 
     // Asynchronous Auto WhatsApp Dispatch using THIS CAFE's Ops WhatsApp Gateway
     (async () => {
@@ -4811,6 +4826,7 @@ app.put('/api/orders/:id', (req, res) => {
 
         db.prepare(`UPDATE orders SET type = ?, table_id = ?, customer_name = ?, customer_phone = ?, customer_id = ?, subtotal = ?, tax = ?, discount = ?, total = ?, payment_status = ?, payment_method = ?, amount_paid = ?, amount_due = ?, estimated_prep_time = ?, notes = ?, scheduled_for = ?, status = ?, kitchen_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?`)
           .run(nextType, nextTableId, nextCustName, nextCustPhone, nextCustId, calculatedSubtotal, finalTax, finalDiscount, finalTotal, paymentStatus, nextPayMethod, effectivePaid, amountDue, nextEstPrep, nextNotes, nextSched, finalStatus, finalKitchenStatus, orderId, cafeId);
+        saveRoundOff(orderId, cafeId, computed.roundOff);
 
         insertOrderItemsAndDeductStock(orderId, order.order_number, orderItems, itemKitchenStatus, cafeId, order.branch_id || null);
 
