@@ -1,0 +1,52 @@
+/* =====================================================================
+   FoodFlow — light theme: no dark boxes on light pages (looks only).
+   A few panels kept their old dark-green look in the light theme
+   (alert drawer, pop-up dialogs, the AI audit card, the 7-day trend
+   panels), so the screen looked half dark. In the light theme they use
+   light surfaces; the dark theme is unchanged. Text inside is kept
+   readable by /app/ff-contrast.js. Also styles the new toast stack.
+   ===================================================================== */
+html[data-theme="light"] #notif-drawer {
+  background: #ffffff !important; border: 1px solid #e5e7eb !important; color: #0f172a !important;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, .18) !important;
+}
+html[data-theme="light"] #notif-drawer b, html[data-theme="light"] #notif-drawer .ff-notif-title { color: #0f172a !important; }
+html[data-theme="light"] #notif-drawer [style*="border-bottom"] { border-color: #eef0f3 !important; }
+html[data-theme="light"] #notif-list-container > div { background: #f8fafc !important; }
+html[data-theme="light"] #notif-list-container .ff-notif-msg { color: #334155 !important; }
+
+html[data-theme="light"] .app-dialog-box {
+  background: #ffffff !important; border: 1px solid #e5e7eb !important; color: #0f172a;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, .22) !important;
+}
+html[data-theme="light"] .app-dialog-title { color: #0f172a !important; }
+html[data-theme="light"] .app-dialog-message { color: #334155 !important; }
+html[data-theme="light"] .app-dialog-footer { border-top-color: #eef0f3 !important; }
+html[data-theme="light"] .app-dialog-input-wrap { background: #f8fafc !important; border-color: #d6dae1 !important; }
+html[data-theme="light"] .app-dialog-input-wrap input, html[data-theme="light"] .app-dialog-input-wrap textarea { color: #0f172a !important; }
+
+html[data-theme="light"] .ai-audit-card {
+  background: #ffffff !important; border: 1px solid #e5e7eb !important; box-shadow: 0 8px 28px rgba(15, 23, 42, .08) !important; color: #0f172a;
+}
+html[data-theme="light"] .ai-audit-card::before { opacity: .5; }
+html[data-theme="light"] .trend-graph-wrap { background: #f8fafc !important; border: 1px solid #e5e7eb !important; }
+
+/* ── toasts: one stack, a colour per kind, readable in both themes ── */
+#ff-toasts { position: fixed; right: 20px; bottom: 20px; z-index: 100000; display: flex; flex-direction: column; gap: 10px;
+  width: min(380px, calc(100vw - 32px)); pointer-events: none; }
+#ff-toasts .toast-msg { pointer-events: auto; position: relative !important; inset: auto !important; display: flex; align-items: flex-start; gap: 10px;
+  padding: 12px 36px 12px 14px; border-radius: 12px; font: 600 .86rem/1.4 var(--ff-font, inherit); cursor: pointer;
+  background: #0f172a; color: #f8fafc; border: 1px solid rgba(255, 255, 255, .08); border-left: 4px solid #64748b;
+  box-shadow: 0 14px 34px rgba(15, 23, 42, .28); transition: opacity .35s ease, transform .35s ease; }
+#ff-toasts .toast-msg.ff-out { opacity: 0; transform: translateX(16px); }
+#ff-toasts .toast-msg .ff-t-ico { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: .8rem; font-weight: 900; color: #fff; background: #64748b; }
+#ff-toasts .toast-msg .ff-t-txt { flex: 1; min-width: 0; word-break: break-word; }
+#ff-toasts .toast-msg .ff-t-x { position: absolute; top: 8px; right: 10px; background: none; border: 0; color: inherit; opacity: .55; font-size: 1rem; cursor: pointer; padding: 2px; }
+#ff-toasts .toast-msg .ff-t-x:hover { opacity: 1; }
+#ff-toasts .toast-msg.ff-t-success { border-left-color: #16a34a; } #ff-toasts .ff-t-success .ff-t-ico { background: #16a34a; }
+#ff-toasts .toast-msg.ff-t-error { border-left-color: #dc2626; } #ff-toasts .ff-t-error .ff-t-ico { background: #dc2626; }
+#ff-toasts .toast-msg.ff-t-warning { border-left-color: #d97706; } #ff-toasts .ff-t-warning .ff-t-ico { background: #d97706; }
+#ff-toasts .toast-msg.ff-t-info { border-left-color: #2563eb; } #ff-toasts .ff-t-info .ff-t-ico { background: #2563eb; }
+html[data-theme="light"] #ff-toasts .toast-msg { background: #ffffff; color: #0f172a; border-color: #e5e7eb; box-shadow: 0 14px 34px rgba(15, 23, 42, .16); }
+@media (max-width: 600px) { #ff-toasts { right: 12px; left: 12px; bottom: 76px; width: auto; } }
+@media (prefers-reduced-motion: reduce) { #ff-toasts .toast-msg { transition: none; } }

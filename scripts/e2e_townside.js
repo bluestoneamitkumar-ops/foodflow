@@ -104,7 +104,8 @@ async function main() {
     await test('Customer QR menu shows the real Townside menu (desktop)', async () => {
       await page.goto(`${BASE}/Menu/`, { waitUntil: 'networkidle' });
       const skip = page.getByText('Skip', { exact: true });
-      if (await skip.isVisible().catch(() => false)) await skip.click();
+      // the QR menu no longer shows an intro card; skip it only if one is really open
+      if (await page.locator('#onb.show').count()) await skip.click();
       await page.waitForTimeout(1500);
       const pub = await api('GET', '/api/menu');
       const items = listOf(pub.json, 'items', 'menu', 'data');
@@ -121,7 +122,7 @@ async function main() {
       mp.on('pageerror', e => pageErrors.push(`mobile ${mp.url()} :: ${e.message}`));
       await mp.goto(`${BASE}/Menu/`, { waitUntil: 'networkidle' });
       const skip = mp.getByText('Skip', { exact: true });
-      if (await skip.isVisible().catch(() => false)) await skip.click();
+      if (await mp.locator('#onb.show').count()) await skip.click();
       await mp.waitForTimeout(1200);
       const overflow = await mp.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
       assert(overflow <= 2, `Horizontal overflow of ${overflow}px on mobile`);

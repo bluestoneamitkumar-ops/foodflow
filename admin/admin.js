@@ -132,6 +132,19 @@ window.getAdminActiveCafeId = function() {
   return 'townside';
 };
 
+// "Digital Menu" buttons open the signed-in business's own QR menu ("/" is the FoodFlow product page).
+(function wireOwnMenuLinks() {
+  const fix = (e) => {
+    const a = e.target && e.target.closest ? e.target.closest('a[data-ff-menu-link]') : null;
+    if (!a) return;
+    const id = window.getAdminActiveCafeId();
+    a.setAttribute('href', `/Menu/?cafe=${encodeURIComponent(id || '')}`);
+  };
+  document.addEventListener('pointerdown', fix, true);
+  document.addEventListener('click', fix, true);
+  document.addEventListener('focusin', fix, true);
+})();
+
 // Phase 6: the branch the Web POS works in (per business, per device). null = all branches.
 window.FF_BRANCH = window.FF_BRANCH || (function () {
   const key = () => `foodflow_branch:${(typeof window.getAdminActiveCafeId === 'function' && window.getAdminActiveCafeId()) || 'default'}`;
@@ -2802,9 +2815,14 @@ function updateSoundUI() { syncSoundUI(); }
 window.updateSoundUI = updateSoundUI;
 
 // ── Persistent Notification Storage ──
+// One history per business: another business signed in on the same device never sees these alerts.
+function notificationsKey() {
+  const cafe = (typeof window.getAdminActiveCafeId === 'function' && window.getAdminActiveCafeId()) || 'default';
+  return `foodflow_notifications:${cafe}`;
+}
 function getStoredNotifications() {
   try {
-    const raw = localStorage.getItem('townside_notifications_history');
+    const raw = localStorage.getItem(notificationsKey());
     if (raw) return JSON.parse(raw);
     return [];
   } catch (_) {
@@ -2814,7 +2832,7 @@ function getStoredNotifications() {
 
 function saveStoredNotifications(notifs) {
   try {
-    localStorage.setItem('townside_notifications_history', JSON.stringify(notifs.slice(0, 50)));
+    localStorage.setItem(notificationsKey(), JSON.stringify(notifs.slice(0, 50)));
   } catch (_) { }
 }
 
@@ -2922,13 +2940,13 @@ function renderNotificationHistory() {
     return `
       <div style="background:${n.read ? 'rgba(0,0,0,0.25)' : 'rgba(255,255,255,0.06)'}; border-left:3px solid ${borderColor}; border-radius:8px; padding:10px 12px; display:flex; flex-direction:column; gap:4px; transition:all 0.2s">
         <div style="display:flex; justify-content:space-between; align-items:flex-start">
-          <div style="font-size:0.82rem; font-weight:800; color:var(--cream); display:flex; align-items:center; gap:6px">
+          <div class="ff-notif-title" style="font-size:0.82rem; font-weight:800; color:var(--cream); display:flex; align-items:center; gap:6px">
             <span>${iconMap[n.type] || '🔔'}</span>
             <span>${escapeHtml(n.title)}</span>
           </div>
           <span style="font-size:0.68rem; color:var(--text-muted)">${relTime}</span>
         </div>
-        <div style="font-size:0.76rem; color:rgba(255,255,255,0.78); line-height:1.35">
+        <div class="ff-notif-msg" style="font-size:0.76rem; color:rgba(255,255,255,0.78); line-height:1.35">
           ${escapeHtml(n.message)}
         </div>
         ${n.action ? `
@@ -3001,49 +3019,64 @@ function formatRelativeTime(ts) {
   return new Date(ts).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' });
 }
 
-function notify(text) {
+// Toasts: one stack in the corner, newest at the bottom, a colour and icon per kind
+// (success / error / warning / info), click or × to close. Errors stay longer.
+// notify(text, kind): kind may be omitted; then it is read from the leading emoji (❌ ⚠️ ✅ …).
+const FF_TOAST_ICON = { success: '✓', error: '!', warning: '!', info: 'i' };
+function toastKind(text, kind) {
+  const k = String(kind || '').toLowerCase();
+  if (k === 'success' || k === 'ok') return 'success';
+  if (k === 'error' || k === 'er' || k === 'danger' || k === 'fail') return 'error';
+  if (k === 'warning' || k === 'warn') return 'warning';
+  if (k === 'info') return 'info';
+  const t = String(text || '').replace(/<[^>]*>/g, '').trim();
+  if (/^(❌|⛔|🚫|✖)/u.test(t) || /\b(failed|error|could not|not allowed)\b/i.test(t)) return 'error';
+  if (/^(⚠️|⚠|⏳)/u.test(t)) return 'warning';
+  if (/^(✅|✔|✓|🎉|💾|🟢)/u.test(t) || /\b(saved|success|updated|done)\b/i.test(t)) return 'success';
+  return 'info';
+}
+function notify(text, kind) {
   try {
     const notifEl = document.getElementById('notifications');
     if (notifEl) {
-      notifEl.setAttribute('title', text);
+      notifEl.setAttribute('title', String(text || '').replace(/<[^>]*>/g, ''));
       notifEl.style.transform = 'scale(1.25)';
       setTimeout(() => { notifEl.style.transform = 'scale(1)'; }, 300);
     }
-
-    // Create toast notification
+    let stack = document.getElementById('ff-toasts');
+    if (!stack) {
+      stack = document.createElement('div');
+      stack.id = 'ff-toasts';
+      stack.setAttribute('role', 'status');
+      stack.setAttribute('aria-live', 'polite');
+      document.body.appendChild(stack);
+    }
+    const k = toastKind(text, kind);
+    // the same message twice in a row: keep one
+    const last = stack.lastElementChild;
+    if (last && last.dataset.raw === String(text)) { last.dataset.time = Date.now().toString(); return; }
     const toast = document.createElement('div');
-    toast.className = 'toast-msg';
+    toast.className = `toast-msg ff-t-${k}`;
     toast.dataset.time = Date.now().toString();
-    toast.style.position = 'fixed';
-    toast.style.bottom = '24px';
-    toast.style.right = '24px';
-    toast.style.background = 'linear-gradient(135deg, rgba(13,38,24,0.96), rgba(6,18,12,0.98))';
-    toast.style.border = '1.5px solid var(--gold)';
-    toast.style.color = 'var(--cream)';
-    toast.style.padding = '12px 18px';
-    toast.style.borderRadius = '10px';
-    toast.style.boxShadow = '0 8px 30px rgba(0,0,0,0.6)';
-    toast.style.zIndex = '99999';
-    toast.style.fontSize = '0.88rem';
-    toast.style.display = 'flex';
-    toast.style.alignItems = 'center';
-    toast.style.gap = '8px';
-    toast.innerHTML = text;
-
-    document.body.appendChild(toast);
-    setTimeout(() => {
-      toast.style.opacity = '0';
-      toast.style.transition = 'opacity 0.4s ease';
-      setTimeout(() => toast.remove(), 400);
-    }, 3500);
+    toast.dataset.raw = String(text);
+    if (k === 'error') toast.setAttribute('role', 'alert');
+    const ico = document.createElement('span'); ico.className = 'ff-t-ico'; ico.textContent = FF_TOAST_ICON[k];
+    const body = document.createElement('div'); body.className = 'ff-t-txt'; body.innerHTML = text;
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'ff-t-x'; x.setAttribute('aria-label', 'Close'); x.textContent = '×';
+    toast.append(ico, body, x);
+    const close = () => { toast.classList.add('ff-out'); setTimeout(() => toast.remove(), 350); };
+    toast.addEventListener('click', close);
+    stack.appendChild(toast);
+    while (stack.children.length > 4) stack.firstElementChild.remove();
+    setTimeout(close, k === 'error' ? 7000 : 4000);
   } catch (err) {
     console.warn('Toast notify warning:', err);
   }
 }
 window.notify = notify;
 
-function showToast(msg) {
-  notify(msg);
+function showToast(msg, kind) {
+  notify(msg, kind);
 }
 window.showToast = showToast;
 

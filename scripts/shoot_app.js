@@ -35,7 +35,7 @@ const get = (p) => new Promise((resolve, reject) => { http.get(BASE + p, (res) =
       await page.waitForTimeout(1500);
       await page.screenshot({ path: path.join(OUT, `app_${vp.n}_1_first.png`) });
       const skip = page.getByText('Skip', { exact: true });
-      if (await skip.isVisible().catch(() => false)) { await skip.click(); await page.waitForTimeout(1200); }
+      if (await page.locator('#onb.show').count()) { await skip.click(); await page.waitForTimeout(1200); }
       await page.screenshot({ path: path.join(OUT, `app_${vp.n}_2_home.png`) });
       await page.evaluate(() => window.scrollTo(0, 700));
       await page.waitForTimeout(500);
