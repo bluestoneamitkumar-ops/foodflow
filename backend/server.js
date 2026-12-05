@@ -11659,6 +11659,16 @@ app.use((req, res) => {
 
 server.listen(PORT, () => {
   try { ensureMultiTenantColumns(); } catch (mtErr) { console.warn('Multi-tenant migration note:', mtErr.message); }
+  // Phase 1: numbered migrations, each run behind a verified full copy of the database (backend/migrations).
+  // Runs before any request is served (better-sqlite3 is synchronous). A failed migration stops the server
+  // rather than serving on a half-changed schema; the error names the copy to restore from.
+  try {
+    const mig = require('./migrations').applyPending(db, { Database: require('better-sqlite3'), dbPath: DB_PATH });
+    if (mig.applied.length) console.log(`✅ [Migrations] Applied: ${mig.applied.join(', ')}`);
+  } catch (migErr) {
+    console.error(`❌ [Migrations] ${migErr.message}`);
+    process.exit(1);
+  }
   console.log(`\n🍵 Townside Cafe Multi-Tenant SaaS Management System`);
   console.log(`📡 API Server: http://localhost:${PORT}`);
   console.log(`🔌 WebSocket:  ws://localhost:${PORT}/ws`);
