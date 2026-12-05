@@ -879,6 +879,11 @@ function setupSaasRoutes(app, deps) {
           ? db.prepare('SELECT id FROM staff WHERE id = ? AND cafe_id = ?').get(requestedStaffId, cafeId)
           : null;
         const validStaffId = validStaffRow ? validStaffRow.id : null;
+        // Phase 3a: a customer must belong to this business; the bill time must be a real, recent time
+        const validCustomer = tx.customer_id ? db.prepare('SELECT id FROM customers WHERE id = ? AND cafe_id = ?').get(tx.customer_id, cafeId) : null;
+        const madeAt = Date.parse(tx.created_at || '');
+        const createdAt = Number.isFinite(madeAt) && madeAt <= Date.now() + 5 * 60000 && madeAt >= Date.now() - 45 * 86400000
+          ? new Date(madeAt).toISOString().replace('T', ' ').slice(0, 19) : null;
 
         const saveOfflineTx = db.transaction(() => {
           const info = db.prepare(`
@@ -889,11 +894,11 @@ function setupSaasRoutes(app, deps) {
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'pending', COALESCE(?, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
           `).run(
             cafeId, branchId, clientUuid, orderNumber, tx.type || 'dine_in', tx.table_id || null,
-            tx.customer_name || 'Walk-in Guest', tx.customer_phone || null, tx.customer_id || null,
+            tx.customer_name || 'Walk-in Guest', tx.customer_phone || null, validCustomer ? validCustomer.id : null,
             computed.calculatedSubtotal, computed.finalTax, computed.finalDiscount, computed.finalTotal,
             computed.paymentStatus, tx.payment_method || 'cash', tx.payment_details || 'OFFLINE-SYNCED',
             computed.amountPaid, computed.amountDue, tx.estimated_prep_time || 15,
-            validStaffId, tx.notes || null, tx.created_at || null
+            validStaffId, tx.notes || null, createdAt
           );
           const orderId = info.lastInsertRowid;
           // Phase 2e (BUG-23): an offline bill keeps its till round-off as its own line too
@@ -903,7 +908,7 @@ function setupSaasRoutes(app, deps) {
             db.prepare('INSERT INTO payments (cafe_id, order_id, amount, method, reference, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
               .run(cafeId, orderId, computed.amountPaid, tx.payment_method || 'cash', `OFFLINE:${clientUuid}`, validStaffId);
           }
-          auditLog(req.authUser?.id, req.authUser?.name, 'OFFLINE_SYNC_ORDER', 'order', orderId, null, { client_order_uuid: clientUuid }, `Synced offline bill ${orderNumber}`);
+          auditLog(req.authUser?.id, req.authUser?.name, 'OFFLINE_SYNC_ORDER', 'order', orderId, null, { client_order_uuid: clientUuid, offline_ref: tx.offline_ref ? String(tx.offline_ref).slice(0, 40) : null }, `Synced offline bill ${orderNumber}${tx.offline_ref ? ` (made offline as ${String(tx.offline_ref).slice(0, 40)})` : ''}`);
           return { orderId, orderNumber };
         });
 
