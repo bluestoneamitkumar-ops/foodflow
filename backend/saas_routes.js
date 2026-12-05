@@ -896,6 +896,8 @@ function setupSaasRoutes(app, deps) {
             validStaffId, tx.notes || null, tx.created_at || null
           );
           const orderId = info.lastInsertRowid;
+          // Phase 2e (BUG-23): an offline bill keeps its till round-off as its own line too
+          try { db.prepare('UPDATE orders SET round_off = ? WHERE id = ? AND cafe_id = ?').run(Number(computed.roundOff) || 0, orderId, cafeId); } catch (_) { }
           insertOrderItemsAndDeductStock(orderId, orderNumber, computed.orderItems, 'pending', cafeId, branchId);
           if (computed.amountPaid > 0) {
             db.prepare('INSERT INTO payments (cafe_id, order_id, amount, method, reference, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')

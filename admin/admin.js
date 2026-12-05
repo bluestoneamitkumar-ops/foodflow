@@ -13190,6 +13190,12 @@ function renderReceipt(orderId, order, orderNumber) {
             <span>+₹${dip.toFixed(2)}</span>
           </div>
         ` : ''}
+        ${Math.abs(Number(order.round_off) || 0) >= 0.01 ? `
+          <div style="display:flex; justify-content:space-between; margin-bottom:2px">
+            <span>Round-off:</span>
+            <span>${Number(order.round_off) < 0 ? '−' : '+'}₹${Math.abs(Number(order.round_off)).toFixed(2)}</span>
+          </div>
+        ` : ''}
         <div style="display:flex; justify-content:space-between; font-size:14.5px; font-weight:900; margin-top:4px; border-top:1.5px solid #000; padding-top:4px">
           <span>NET PAYABLE:</span>
           <span>₹${total.toFixed(2)}</span>
