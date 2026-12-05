@@ -4598,7 +4598,7 @@ app.post('/api/orders', async (req, res) => {
     return res.status(400).json({ error: 'Cart is empty' });
   }
 
-  const isStaffAuthorized = !!(req.authUser && security.hasPermission(req.authUser.role, 'pos', req.authUser.is_super_admin));
+  const isStaffAuthorized = !!(req.authUser && security.hasPermission(req.authUser.role, 'pos', req.authUser.is_super_admin, cafeId));
   let computed;
   try {
     computed = prepareOrderItemsAndTotals(req.body, cafeId, isStaffAuthorized);
@@ -4607,6 +4607,10 @@ app.post('/api/orders', async (req, res) => {
   }
 
   const { orderItems, calculatedSubtotal, finalDiscount, finalTax, finalTotal, amountPaid, paymentStatus, amountDue } = computed;
+  // Phase 1 (1.3): a signed-in role without 'orders:payment' (e.g. waiter) can take the order but not the money
+  if (req.authUser && Number(amountPaid) > 0 && !security.hasPermission(req.authUser.role, 'orders:payment', req.authUser.is_super_admin, cafeId)) {
+    return res.status(403).json({ error: `Role '${req.authUser.role}' cannot take payments (requires orders:payment)` });
+  }
   let orderBranchId;
   try {
     orderBranchId = await branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id, tableId: table_id });
@@ -4771,6 +4775,16 @@ app.put('/api/orders/:id', async (req, res) => {
     const allowedRiderStatuses = new Set(['active', 'out_for_delivery', 'delivered', 'completed']);
     if (status !== undefined && !allowedRiderStatuses.has(String(status).toLowerCase())) {
       return res.status(403).json({ error: 'Riders cannot void, cancel, or set disallowed order status' });
+    }
+  }
+  // Phase 1 (1.3): payments and cancellations through an order edit need their own permissions
+  if (req.authUser && !isRider && !req.authUser.is_super_admin) {
+    const can = (perm) => security.hasPermission(req.authUser.role, perm, false, cafeId);
+    if (amount_paid !== undefined && Number(amount_paid) > (Number(order.amount_paid) || 0) && !can('orders:payment')) {
+      return res.status(403).json({ error: `Role '${req.authUser.role}' cannot take payments (requires orders:payment)` });
+    }
+    if (status !== undefined && ['voided', 'cancelled', 'refunded'].includes(String(status).toLowerCase()) && !can('orders:cancel')) {
+      return res.status(403).json({ error: `Role '${req.authUser.role}' cannot cancel orders (requires orders:cancel)` });
     }
   }
 
@@ -7989,6 +8003,11 @@ liveBackup = initLiveBackup({
 });
 // Phase 1 (task 1.2): a business owner downloads only their own business's data (full backups are Super Admin only)
 require('./tenantExport').registerTenantExport(app, db, { auditLog });
+// Phase 1 (task 1.3): roles and permissions are read from the database (falls back to the built-in matrix
+// until migration 002 has run) and managed per business through /api/roles.
+const rbac = require('./rbac').createRbac(db);
+security.setRoleResolver(rbac.permissionsFor, rbac.isAssignable);
+require('./roles_routes').registerRolesRoutes(app, db, { rbac, security, auditLog });
 
 
 
@@ -11669,6 +11688,8 @@ server.listen(PORT, () => {
   try {
     const mig = require('./migrations').applyPending(db, { Database: require('better-sqlite3'), dbPath: DB_PATH });
     if (mig.applied.length) console.log(`✅ [Migrations] Applied: ${mig.applied.join(', ')}`);
+    rbac.resetReady();
+    rbac.invalidate();
   } catch (migErr) {
     console.error(`❌ [Migrations] ${migErr.message}`);
     process.exit(1);

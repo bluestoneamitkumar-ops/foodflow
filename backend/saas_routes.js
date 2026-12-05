@@ -755,7 +755,8 @@ function setupSaasRoutes(app, deps) {
     }
     const phone = String(req.body?.phone || '').replace(/\D/g, '');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Valid invitee email required' });
-    if (!security.ROLE_PERMISSIONS[role] || role === 'superadmin') return res.status(400).json({ error: 'Invalid role selected' });
+    if (!security.isAssignableRole(cafeId, role)) return res.status(400).json({ error: 'Invalid role selected' });
+    if (role === 'owner' && !canGrantOwner(req)) return res.status(403).json({ error: 'Only the business owner can add another owner' });
 
     const inviteToken = security.generateOpaqueToken(24);
     const info = db.prepare(`
@@ -805,12 +806,20 @@ function setupSaasRoutes(app, deps) {
     res.json({ success: true, token: sess.token, user: sess.user, cafe: sess.cafe });
   });
 
+  function canGrantOwner(req) {
+    return !!(req.authUser && (req.authUser.is_super_admin || String(req.authUser.role).toLowerCase() === 'owner'));
+  }
+
   app.put('/api/team/:userId/role', (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const role = String(req.body?.role || '').toLowerCase();
-    if (!security.ROLE_PERMISSIONS[role] || role === 'superadmin') return res.status(400).json({ error: 'Invalid role' });
+    if (!security.isAssignableRole(cafeId, role)) return res.status(400).json({ error: 'Invalid role' });
     const user = db.prepare('SELECT id, cafe_id, role FROM users WHERE id = ? AND cafe_id = ?').get(req.params.userId, cafeId);
     if (!user) return res.status(404).json({ error: 'Team member not found' });
+    // Phase 1 (1.3): only an owner (or Super Admin) can make or unmake an owner
+    if ((role === 'owner' || String(user.role).toLowerCase() === 'owner') && !canGrantOwner(req)) {
+      return res.status(403).json({ error: 'Only the business owner can change an owner' });
+    }
     // Phase 6: branch_id omitted = keep; '' / 'all' / null = all branches; a number must be a branch of this business
     if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'branch_id')) {
       const raw = req.body.branch_id;
@@ -824,7 +833,12 @@ function setupSaasRoutes(app, deps) {
     } else {
       db.prepare('UPDATE users SET role = ? WHERE id = ? AND cafe_id = ?').run(role, user.id, cafeId);
     }
-    res.json({ success: true });
+    // The role is fixed into a session at sign-in, so a changed role signs that person out everywhere.
+    let signedOut = 0;
+    if (String(user.role).toLowerCase() !== role) {
+      signedOut = db.prepare('UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND cafe_id = ? AND revoked_at IS NULL').run(Date.now(), user.id, cafeId).changes;
+    }
+    res.json({ success: true, sessions_signed_out: signedOut });
   });
 
   app.delete('/api/team/:userId', (req, res) => {

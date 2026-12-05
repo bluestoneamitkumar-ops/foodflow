@@ -579,7 +579,7 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
       }
 
       lockout.clearFailures(db, pinLockKey);
-      const userRole = staffMember ? String(staffMember.role || 'staff').toLowerCase() : 'owner';
+      const userRole = staffMember ? (String(staffMember.role || 'staff').trim().toLowerCase().replace(/\s+/g, '_') || 'staff') : 'owner'; // "Branch Manager" -> branch_manager
       const userName = staffMember ? staffMember.name : `${ targetCafe.name } (Owner)`;
 
       const user = {
