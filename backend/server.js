@@ -7976,7 +7976,9 @@ app.post('/api/feedback', (req, res) => {
 
 // ── Live Auto-Backup & Update Snapshot Add-on ──
 const { initLiveBackup } = require('./liveBackup');
-const BACKUP_DIR = path.join(__dirname, 'backups');
+// Phase 1: backups live beside the database file. For the real backend/cafe.db that is backend/backups, as before;
+// a test server on a temp copy now keeps its snapshots beside the copy instead of rotating out the real backups.
+const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
 liveBackup = initLiveBackup({
   app,
   db,
@@ -7985,6 +7987,8 @@ liveBackup = initLiveBackup({
   broadcast,
   auditLog
 });
+// Phase 1 (task 1.2): a business owner downloads only their own business's data (full backups are Super Admin only)
+require('./tenantExport').registerTenantExport(app, db, { auditLog });
 
 
 

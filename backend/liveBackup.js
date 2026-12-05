@@ -296,13 +296,23 @@ function initLiveBackup({ app, db, dbPath, backupDir, broadcast, auditLog }) {
         'root = sys.argv[1]',
         'out_zip = sys.argv[2]',
         'clean_db = sys.argv[3]',
-        'excl_dirs = {"node_modules", "_backups", "temp_chrome", "scratch", ".git", "auth_info_baileys", "backups", "aws-live-backup"}',
+        'excl_dirs = {"node_modules", "_backups", "temp_chrome", "scratch", ".git", "auth_info_baileys", "auth_info_cafes", "backups", "aws-live-backup", ".wwebjs_auth", ".wwebjs_cache"}',
+        // Phase 1 (S-02): never ship secrets or WhatsApp session keys inside a project ZIP
+        'def is_secret(rel_cur, fn):',
+        '    low = fn.lower()',
+        '    if low == ".env" or (low.startswith(".env.") and low != ".env.example"): return True',
+        '    if low.endswith((".pem", ".key", ".p12", ".pfx")): return True',
+        '    if low.startswith("auth_info") or low.startswith("baileys_auth") or low.startswith("wa_session"): return True',
+        '    parts = rel_cur.replace("\\\\", "/").split("/")',
+        '    return any(p.startswith("auth_info") or p.startswith("baileys_auth") or p.startswith("wa_session") for p in parts)',
         'with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:',
         '    for cur, dirs, files in os.walk(root):',
         '        rel_cur = os.path.relpath(cur, root)',
-        '        dirs[:] = [d for d in dirs if d not in excl_dirs and "_bak_" not in d and "_old_" not in d]',
+        '        dirs[:] = [d for d in dirs if d not in excl_dirs and "_bak_" not in d and "_old_" not in d and not d.startswith("auth_info")]',
         '        for fn in files:',
         '            if ".bak_" in fn or fn.endswith(".tar.gz") or fn.endswith(".zip") or fn.endswith(".tmp") or fn.endswith("-wal") or fn.endswith("-shm"):',
+        '                continue',
+        '            if is_secret(rel_cur, fn):',
         '                continue',
         '            if rel_cur == "backend" and fn == "cafe.db":',
         '                continue',
@@ -618,8 +628,11 @@ function initLiveBackup({ app, db, dbPath, backupDir, broadcast, auditLog }) {
     if (!security.hasPermission(req.authUser.role, 'backup', req.authUser.is_super_admin)) {
       return res.status(403).json({ error: 'Permission denied: backup access required' });
     }
-    if (!req.authUser.is_super_admin && String(req.authUser.cafe_id || '') !== 'townside') {
-      return res.status(403).json({ error: 'Full-database backup & restore is restricted to Platform SuperAdmin' });
+    // Phase 1 (S-01): a full backup holds EVERY business's data, so only the Platform Super Admin may list,
+    // download, restore or delete one. No business, Townside included, is special here. A business owner
+    // downloads their own data with GET /api/business/export instead.
+    if (!req.authUser.is_super_admin) {
+      return res.status(403).json({ error: 'Full-database backup & restore is restricted to Platform SuperAdmin. Use "Export my business data" for your own data.' });
     }
     next();
   }
@@ -844,17 +857,26 @@ function initLiveBackup({ app, db, dbPath, backupDir, broadcast, auditLog }) {
     }
   });
 
-  app.post('/api/backup/restore', (req, res) => {
+  app.post('/api/backup/restore', async (req, res) => {
     const safe = sanitizeFilename(req.body?.filename);
     if (!safe) return res.status(400).json({ error: 'Valid filename required' });
     const srcPath = path.join(backupDir, safe);
     if (!fs.existsSync(srcPath)) return res.status(404).json({ error: 'Backup file not found' });
     try {
+      // Phase 1: never overwrite the live file with a plain file copy (it ignores the WAL and open connections).
+      // 1) the backup must pass an integrity check, 2) a pre-restore snapshot must succeed, 3) the pages are
+      // copied with SQLite's online backup API, which locks the live database correctly while it writes.
+      let usable = false;
+      try { usable = verifyDbFile(srcPath); } catch (_) { usable = false; }
+      if (!usable) return res.status(400).json({ error: `Backup ${safe} failed the integrity check; nothing was restored` });
       try {
         createLiveBackup({ trigger: 'pre_restore', actorName: req.body?.actor_name || 'Admin', note: `Before restoring ${safe}` });
-      } catch (_) { }
-      db.pragma('wal_checkpoint(TRUNCATE)');
-      fs.copyFileSync(srcPath, dbPath);
+      } catch (snapErr) {
+        return res.status(500).json({ error: `Could not save a pre-restore snapshot (${snapErr.message}); nothing was restored` });
+      }
+      const Database = require('better-sqlite3');
+      const src = new Database(srcPath, { readonly: true, fileMustExist: true });
+      try { await src.backup(dbPath); } finally { src.close(); }
       if (typeof auditLog === 'function') {
         auditLog(null, req.body?.actor_name || 'Admin', 'RESTORE', 'database', null, null, { filename: safe }, `Restored database from ${safe}`, safe);
       }

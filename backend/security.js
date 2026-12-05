@@ -880,7 +880,7 @@ const ROLE_PERMISSIONS = {
     'pos', 'orders', 'kds', 'menu', 'categories', 'inventory', 'recipes',
     'suppliers', 'purchases', 'wastage', 'expenses', 'staff', 'attendance',
     'salary', 'customers', 'offers', 'marketing', 'reports', 'audit',
-    'settings', 'themes', 'whatsapp', 'upi', 'backup', 'users', 'passcode', 'ai', 'feedback'
+    'settings', 'themes', 'whatsapp', 'upi', 'backup', 'users', 'passcode', 'ai', 'feedback', 'export'
   ]),
   manager: new Set([
     'pos', 'orders', 'kds', 'menu', 'categories', 'inventory', 'recipes',
@@ -1033,6 +1033,7 @@ function getRequiredPermissionForRequest(req) {
     }
     return 'backup';
   }
+  if (p === '/api/business/export') return 'export';
   if (p.startsWith('/api/audit')) return 'audit';
   if (p.startsWith('/api/auth/sessions') || p === '/api/auth/logout' || p === '/api/auth/logout-all' || p === '/api/auth/resend-verification') return 'authenticated_self';
   if (p.startsWith('/api/auth/passcode') || p.includes('passcode') || p === '/api/auth/transfer-rights') {
