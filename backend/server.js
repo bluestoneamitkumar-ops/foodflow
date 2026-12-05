@@ -4481,6 +4481,8 @@ setupSaasRoutes(app, {
 });
 require('./branches').ensureBranchSchema(db);
 require('./branch_routes').setupBranchRoutes(app, { db, branchSvc, auditLog, broadcast, getActiveCafeId });
+// Phase 3b: live multi-branch owner dashboard
+require('./owner_live_routes').setupOwnerLiveRoutes(app, { db, branchSvc });
 
 const dispatchedCustomerSlipOrders = new Set();
 
