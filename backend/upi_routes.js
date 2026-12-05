@@ -280,7 +280,7 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
 
       // Tenant comes from the verified request context, never from the body. Only signed-in staff with
       // UPI permission may preview a different VPA (settings screen); the public always gets the configured one.
-      const canOverride = !!(req.authUser && security.hasPermission(req.authUser.role, 'upi', req.authUser.is_super_admin));
+      const canOverride = !!(req.authUser && security.hasPermission(req.authUser.role, 'upi', req.authUser.is_super_admin, req.cafeId));
       const cfg = getUPIConfig(req.cafeId || cafe_id);
       const activeVpa = String((canOverride && upi_id) || cfg.upi_id || '').trim();
       const activeMerchant = String((canOverride && upi_merchant_name) || cfg.upi_merchant_name || 'Cafe').trim();
@@ -375,7 +375,7 @@ function setupUPIRoutes(app, db, waGateway, broadcast, auditLog) {
     try {
       const amount = parseFloat(req.query.amount || 0);
       const orderId = req.query.order_id || ('ORD-' + Date.now());
-      const canOverride = !!(req.authUser && security.hasPermission(req.authUser.role, 'upi', req.authUser.is_super_admin));
+      const canOverride = !!(req.authUser && security.hasPermission(req.authUser.role, 'upi', req.authUser.is_super_admin, req.cafeId));
       const cfg = getUPIConfig(req.cafeId || req.query.cafe_id);
       const activeVpa = String((canOverride && (req.query.vpa || req.query.upi_id)) || cfg.upi_id || '').trim();
       const activeMerchant = String((canOverride && (req.query.pn || req.query.merchant_name)) || cfg.upi_merchant_name || 'Cafe').trim();

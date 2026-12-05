@@ -17,6 +17,17 @@ const SYSTEM_AUTH_DIR = path.join(__dirname, 'auth_info_baileys');
 const CAFE_AUTH_ROOT = path.join(__dirname, 'auth_info_cafes');
 
 const sessions = new Map();
+
+/**
+ * WHATSAPP_DISABLE_AUTO_INIT=1 (or WHATSAPP_DISABLED=1) switches the WhatsApp gateway fully off:
+ * no session at start-up, no session on "connect", no session folder opened, no network.
+ * Every test server sets it, so `npm test` can never attach to the business's real WhatsApp
+ * session (the auth folders live in backend/ and are shared, they are not copied with the temp DB).
+ */
+function isGatewayDisabled() {
+  const on = (v) => /^(1|true|yes|on)$/i.test(String(v || '').trim());
+  return on(process.env.WHATSAPP_DISABLE_AUTO_INIT) || on(process.env.WHATSAPP_DISABLED);
+}
 let globalStatusCallback = null;
 let globalIncomingHandler = null;
 
@@ -190,6 +201,11 @@ function createGatewaySession(scopeKey, authDir) {
   }
 
   async function init(resetAttempts = true) {
+    if (isGatewayDisabled()) {
+      status = 'disabled';
+      notifyStatusChange();
+      return false;
+    }
     if (resetAttempts) reconnectAttempts = 0;
     try {
       await ensureBaileysLoaded();
@@ -679,6 +695,11 @@ async function initAllSavedGateways(onStatusChange = null, onIncomingMessage = n
   if (onStatusChange) globalStatusCallback = onStatusChange;
   if (onIncomingMessage) globalIncomingHandler = onIncomingMessage;
 
+  if (isGatewayDisabled()) {
+    console.log('[WA Gateway] Disabled by WHATSAPP_DISABLE_AUTO_INIT / WHATSAPP_DISABLED: no WhatsApp session started.');
+    return false;
+  }
+
   // 1. Always initialize System Auth Gateway
   await getSystemGateway().init(true);
 
@@ -717,6 +738,7 @@ function isAuthorizedGatewayPhone(rawPhone, cafeId = null) {
 }
 
 module.exports = {
+  isGatewayDisabled,
   // Multi-session / Dual-repo APIs
   getSystemGateway,
   getCafeGateway,

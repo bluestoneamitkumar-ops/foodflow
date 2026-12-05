@@ -524,7 +524,11 @@ function createSessionRecord(db, { user, cafe = null, ttlMs = SESSION_TTL_MS, re
     is_super_admin: Boolean(platformAdmin),
     ...(platformAdmin ? { platform_admin_id: user.platform_admin_id } : {}),
     cafe_id: user.cafe_id || cafe?.id || 'townside',
-    cafe_name: user.cafe_name || cafe?.name || ''
+    cafe_name: user.cafe_name || cafe?.name || '',
+    // Phase 1 (1.4): who signed in — 'user' (email account), 'staff' (staff PIN / rider) or 'owner_pin'
+    ...((user.kind || user.staff_id) ? { kind: String(user.kind || 'staff') } : {}),
+    ...(user.staff_id ? { staff_id: Number(user.staff_id) } : {}),
+    ...(user.membership_id ? { membership_id: Number(user.membership_id) } : {})
   };
   const safeCafe = cafe ? sanitizeCafePublic(cafe) : null;
   const ua = req ? String(req.get?.('user-agent') || '').slice(0, 180) : '';
@@ -880,13 +884,21 @@ const ROLE_PERMISSIONS = {
     'pos', 'orders', 'kds', 'menu', 'categories', 'inventory', 'recipes',
     'suppliers', 'purchases', 'wastage', 'expenses', 'staff', 'attendance',
     'salary', 'customers', 'offers', 'marketing', 'reports', 'audit',
-    'settings', 'themes', 'whatsapp', 'upi', 'backup', 'users', 'passcode', 'ai', 'feedback'
+    'settings', 'themes', 'whatsapp', 'upi', 'backup', 'users', 'passcode', 'ai', 'feedback', 'export', 'roles'
   ]),
   manager: new Set([
     'pos', 'orders', 'kds', 'menu', 'categories', 'inventory', 'recipes',
     'suppliers', 'purchases', 'wastage', 'expenses', 'staff', 'attendance',
     'salary', 'customers', 'offers', 'marketing', 'reports', 'audit',
-    'settings', 'themes', 'whatsapp', 'upi', 'backup', 'passcode', 'ai', 'feedback'
+    'settings', 'themes', 'whatsapp', 'upi', 'passcode', 'ai', 'feedback'
+  ]),
+  branch_manager: new Set([
+    'pos', 'orders', 'kds', 'menu:read', 'menu:kitchen', 'categories:read', 'inventory', 'recipes:read', 'expenses',
+    'staff:read', 'attendance', 'customers', 'offers:read', 'reports', 'audit', 'passcode', 'feedback', 'whatsapp:dispatch', 'upi'
+  ]),
+  waiter: new Set([
+    'pos', 'orders:read', 'orders:write', 'orders:rider', 'kds:read', 'menu:read', 'categories:read', 'customers',
+    'offers:read', 'attendance:self', 'feedback'
   ]),
   cashier: new Set([
     'pos', 'orders', 'kds', 'menu:read', 'categories:read', 'customers', 'offers:read', 'upi', 'whatsapp:dispatch', 'feedback'
@@ -911,11 +923,43 @@ const ROLE_PERMISSIONS = {
   ])
 };
 
-function hasPermission(role, requiredPerm, isSuperAdmin = false) {
+// Phase 1 (task 1.3): roles and permissions come from the database (backend/rbac.js). The matrix above is
+// only the fallback for a database that has not run migration 002 yet.
+let roleResolver = null;
+let roleAssignable = null;
+function setRoleResolver(fn, assignableFn) {
+  roleResolver = typeof fn === 'function' ? fn : null;
+  roleAssignable = typeof assignableFn === 'function' ? assignableFn : null;
+}
+
+/** A role key that a business may give to a team member (never 'superadmin'). */
+function isAssignableRole(cafeId, role) {
+  const r = String(role || '').toLowerCase();
+  if (!r || r === 'superadmin') return false;
+  if (roleAssignable) {
+    try {
+      const v = roleAssignable(cafeId || null, r);
+      if (v !== null && v !== undefined) return !!v;
+    } catch (_) { }
+  }
+  return !!ROLE_PERMISSIONS[r];
+}
+
+function permissionsForRole(role, cafeId) {
+  const r = String(role || '').toLowerCase();
+  if (roleResolver) {
+    try {
+      const fromDb = roleResolver(cafeId || null, r);
+      if (fromDb !== null && fromDb !== undefined) return fromDb;
+    } catch (_) { }
+  }
+  return ROLE_PERMISSIONS[r] || null;
+}
+
+function hasPermission(role, requiredPerm, isSuperAdmin = false, cafeId = null) {
   if (isSuperAdmin || String(role).toLowerCase() === 'superadmin') return true;
   if (!requiredPerm) return true;
-  const r = String(role || '').toLowerCase();
-  const perms = ROLE_PERMISSIONS[r];
+  const perms = permissionsForRole(role, cafeId);
   if (!perms) return false;
   if (perms.has('*') || perms.has(requiredPerm)) return true;
   // Support broad -> :read or :write fallbacks: e.g., 'orders' grants 'orders:read'
@@ -1033,17 +1077,21 @@ function getRequiredPermissionForRequest(req) {
     }
     return 'backup';
   }
+  if (p === '/api/business/export') return 'export';
   if (p.startsWith('/api/audit')) return 'audit';
   if (p.startsWith('/api/auth/sessions') || p === '/api/auth/logout' || p === '/api/auth/logout-all' || p === '/api/auth/resend-verification') return 'authenticated_self';
   if (p.startsWith('/api/auth/passcode') || p.includes('passcode') || p === '/api/auth/transfer-rights') {
     return isRead ? 'pos' : 'passcode';
   }
   if (p === '/api/auth/change-password' || p === '/api/auth/me') return 'authenticated_self';
+  if ((p === '/api/auth/my-businesses' && isRead) || (p === '/api/auth/switch-business' && m === 'POST')) return 'authenticated_self';
   if (p === '/api/auth/set-dynamic-passcode') return 'passcode';
   // Phase 6: every signed-in role may read which branch it works in (for the header / branch switcher)
   if (p === '/api/branches/context' && isRead) return 'authenticated_self';
   if (p.startsWith('/api/saas/') || p.startsWith('/api/branches')) return isRead ? 'pos' : 'settings';
   if (p.startsWith('/api/team')) return 'users';
+  if (p === '/api/roles' || p.startsWith('/api/roles/')) return isRead ? 'users' : 'roles';
+  if (p === '/api/memberships' || p.startsWith('/api/memberships/')) return 'users';
   // Every signed-in role sees why orders might stop (banner); plans, checkout and invoices stay owner-only
   if (p === '/api/billing/status' && isRead) return 'authenticated_self';
   if (p.startsWith('/api/billing/')) return 'settings';
@@ -1083,7 +1131,14 @@ function getRequiredPermissionForRequest(req) {
     if (req.method.toUpperCase() === 'PUT' && /^\/api\/orders\/[^/]+$/i.test(p)) {
       return 'orders:rider'; // rider allowed ONLY on PUT /api/orders/:id (delivery fields checked further in route)
     }
-    return isRead ? 'orders:read' : 'orders';
+    if (isRead) return 'orders:read';
+    // Phase 1 (task 1.3): money actions have their own keys, so a role (e.g. waiter) can take orders without
+    // taking payments, refunds or cancelling. A role with 'orders' still passes every one of them.
+    if (p.startsWith('/api/refunds')) return 'orders:refund';
+    if (p.startsWith('/api/payments')) return 'orders:payment';
+    if (/^\/api\/orders\/[^/]+\/cancel$/i.test(p)) return 'orders:cancel';
+    if (p === '/api/pos/offline-sync') return 'orders';
+    return 'orders:write';
   }
   if (p === '/api/dashboard/stats') return 'pos';
   if (p === '/api/upload-image' || p === '/api/upload-document') return 'menu';
@@ -1270,7 +1325,7 @@ function createTenantAndAuthMiddleware({ db, tenantStorage, getCustomerFromReq }
       }
       return next();
     }
-    if (!hasPermission(req.authUser.role, perm, req.authUser.is_super_admin)) {
+    if (!hasPermission(req.authUser.role, perm, req.authUser.is_super_admin, req.cafeId)) {
       return res.status(403).json({ error: `Permission denied for role '${req.authUser.role}' (requires ${perm})` });
     }
     return next();
@@ -1312,7 +1367,7 @@ function requireSuperAdmin(req, res, next) {
 function requirePermission(perm) {
   return (req, res, next) => {
     if (!req.authUser) return res.status(401).json({ error: 'Authentication required' });
-    if (!hasPermission(req.authUser.role, perm, req.authUser.is_super_admin)) {
+    if (!hasPermission(req.authUser.role, perm, req.authUser.is_super_admin, req.cafeId)) {
       return res.status(403).json({ error: `Permission denied (requires ${perm})` });
     }
     next();
@@ -1320,6 +1375,9 @@ function requirePermission(perm) {
 }
 
 module.exports = {
+  setRoleResolver,
+  isAssignableRole,
+  permissionsForRole,
   stripTagsFromVisitorInput,
   scrubInheritedTownsideDefaults,
   validatePasscode,

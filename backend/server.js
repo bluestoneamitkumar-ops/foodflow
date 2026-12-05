@@ -45,6 +45,7 @@ const {
 
 init();
 security.initSecuritySchemaAndMigrate(db);
+const memberships = require('./memberships').forDb(db); // Phase 1 (1.4): who belongs to which business
 
 // Ensure WA automation columns exist in settings (backward compat)
 try {
@@ -363,9 +364,23 @@ const handleLoginRequest = (req, res) => {
     try { db.prepare('UPDATE users SET password = ? WHERE id = ?').run(security.hashSecret(password), userRow.id); } catch (_) { }
   }
 
-  const userCafeId = userRow.cafe_id || requestedCafe || 'townside';
-  const role = String(userRow.role || 'staff').toLowerCase();
+  let userCafeId = userRow.cafe_id || requestedCafe || 'townside';
+  let role = String(userRow.role || 'staff').toLowerCase();
   const isSuper = role === 'superadmin';
+  // Phase 1 (1.4): the role comes from the membership in the home business. If that membership is paused or
+  // removed, sign in to another business this person still belongs to, or refuse.
+  let membership = null;
+  if (!isSuper) {
+    const mem = memberships.ensureForUser(userRow);
+    if (mem && mem.status === 'active') membership = mem;
+    else if (mem) {
+      const other = memberships.listForUser(userRow.id)[0];
+      if (!other) return res.status(403).json({ error: 'Your access to this business has been paused or removed. Please contact the owner.' });
+      membership = memberships.forUser(other.cafe_id, userRow.id);
+      userCafeId = other.cafe_id;
+    }
+    if (membership) role = String(membership.role_key).toLowerCase();
+  }
   const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(userCafeId) || { id: userCafeId, name: userCafeId };
   if (!isSuper && ['suspended', 'archived', 'deleted'].includes(cafeRow.status)) {
     return res.status(403).json({ error: 'This business account is not active. Please contact support.' });
@@ -378,7 +393,9 @@ const handleLoginRequest = (req, res) => {
     role,
     is_super_admin: isSuper,
     cafe_id: userCafeId,
-    cafe_name: cafeRow.name || userCafeId
+    cafe_name: cafeRow.name || userCafeId,
+    kind: 'user',
+    ...(membership ? { membership_id: membership.id } : {})
   };
 
   const sess = security.createSessionRecord(db, { user, cafe: cafeRow, req });
@@ -973,6 +990,7 @@ app.post('/api/rider/apply', (req, res) => {
         .run(cafeId, name, 'Delivery Rider', `${phone}@rider.townside`, phone, salary, new Date().toISOString().slice(0, 10), 'active', addressField, `UID:${aadhar}`, emergencyField, hashedPin);
       staffId = info.lastInsertRowid;
     }
+    memberships.syncStaff(staffId);
     const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(cafeId) || { id: cafeId, name: cafeId };
     const sess = security.createSessionRecord(db, {
       user: { id: staffId + 1000, staff_id: staffId, name, phone, role: 'rider', cafe_id: cafeId, cafe_name: cafeRow.name },
@@ -4598,7 +4616,7 @@ app.post('/api/orders', async (req, res) => {
     return res.status(400).json({ error: 'Cart is empty' });
   }
 
-  const isStaffAuthorized = !!(req.authUser && security.hasPermission(req.authUser.role, 'pos', req.authUser.is_super_admin));
+  const isStaffAuthorized = !!(req.authUser && security.hasPermission(req.authUser.role, 'pos', req.authUser.is_super_admin, cafeId));
   let computed;
   try {
     computed = prepareOrderItemsAndTotals(req.body, cafeId, isStaffAuthorized);
@@ -4607,6 +4625,10 @@ app.post('/api/orders', async (req, res) => {
   }
 
   const { orderItems, calculatedSubtotal, finalDiscount, finalTax, finalTotal, amountPaid, paymentStatus, amountDue } = computed;
+  // Phase 1 (1.3): a signed-in role without 'orders:payment' (e.g. waiter) can take the order but not the money
+  if (req.authUser && Number(amountPaid) > 0 && !security.hasPermission(req.authUser.role, 'orders:payment', req.authUser.is_super_admin, cafeId)) {
+    return res.status(403).json({ error: `Role '${req.authUser.role}' cannot take payments (requires orders:payment)` });
+  }
   let orderBranchId;
   try {
     orderBranchId = await branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id, tableId: table_id });
@@ -4771,6 +4793,16 @@ app.put('/api/orders/:id', async (req, res) => {
     const allowedRiderStatuses = new Set(['active', 'out_for_delivery', 'delivered', 'completed']);
     if (status !== undefined && !allowedRiderStatuses.has(String(status).toLowerCase())) {
       return res.status(403).json({ error: 'Riders cannot void, cancel, or set disallowed order status' });
+    }
+  }
+  // Phase 1 (1.3): payments and cancellations through an order edit need their own permissions
+  if (req.authUser && !isRider && !req.authUser.is_super_admin) {
+    const can = (perm) => security.hasPermission(req.authUser.role, perm, false, cafeId);
+    if (amount_paid !== undefined && Number(amount_paid) > (Number(order.amount_paid) || 0) && !can('orders:payment')) {
+      return res.status(403).json({ error: `Role '${req.authUser.role}' cannot take payments (requires orders:payment)` });
+    }
+    if (status !== undefined && ['voided', 'cancelled', 'refunded'].includes(String(status).toLowerCase()) && !can('orders:cancel')) {
+      return res.status(403).json({ error: `Role '${req.authUser.role}' cannot cancel orders (requires orders:cancel)` });
     }
   }
 
@@ -5092,6 +5124,7 @@ app.post('/api/staff', (req, res) => {
   const { name, role, email, phone, salary, join_date, status, address, aadhar, emergency_contact } = req.body;
   const info = db.prepare('INSERT INTO staff (cafe_id, name, role, email, phone, salary, join_date, status, address, aadhar, emergency_contact) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(cafeId, name, role, email || null, phone || null, salary || 0, join_date || null, status || 'active', address || null, aadhar || null, emergency_contact || null);
+  memberships.syncStaff(info.lastInsertRowid);
   broadcast('staff_updated', { cafe_id: cafeId, action: 'created', id: info.lastInsertRowid, name, role });
   res.json({ id: info.lastInsertRowid, cafe_id: cafeId });
 });
@@ -5099,15 +5132,26 @@ app.post('/api/staff', (req, res) => {
 app.put('/api/staff/:id', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { name, role, email, phone, salary, join_date, status, address, aadhar, emergency_contact } = req.body;
-  db.prepare('UPDATE staff SET name=?, role=?, email=?, phone=?, salary=?, join_date=?, status=?, address=?, aadhar=?, emergency_contact=? WHERE id=? AND cafe_id=?')
+  const memBefore = memberships.forStaff(cafeId, req.params.id);
+  const staffUpd = db.prepare('UPDATE staff SET name=?, role=?, email=?, phone=?, salary=?, join_date=?, status=?, address=?, aadhar=?, emergency_contact=? WHERE id=? AND cafe_id=?')
     .run(name, role, email, phone, salary, join_date, status, address, aadhar, emergency_contact, req.params.id, cafeId);
+  // Phase 1 (1.4): keep the membership in step (only for this business's own staff row); a new role or a pause
+  // signs the staff member out
+  const memAfter = staffUpd.changes ? memberships.syncStaff(req.params.id) : null;
+  if (memBefore && memAfter && (memBefore.role_key !== memAfter.role_key || memAfter.status !== 'active')) {
+    memberships.revokeStaffSessions(cafeId, req.params.id);
+  }
   broadcast('staff_updated', { cafe_id: cafeId, action: 'updated', id: req.params.id, name, role });
   res.json({ success: true });
 });
 
 app.delete('/api/staff/:id', (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
-  db.prepare('UPDATE staff SET status = "inactive" WHERE id = ? AND cafe_id = ?').run(req.params.id, cafeId);
+  const staffOff = db.prepare("UPDATE staff SET status = 'inactive' WHERE id = ? AND cafe_id = ?").run(req.params.id, cafeId);
+  if (staffOff.changes && memberships.forStaff(cafeId, req.params.id)) {
+    memberships.syncStaff(req.params.id);
+    memberships.revokeStaffSessions(cafeId, req.params.id);
+  }
   broadcast('staff_updated', { cafe_id: cafeId, action: 'deleted', id: req.params.id });
   res.json({ success: true });
 });
@@ -7976,7 +8020,9 @@ app.post('/api/feedback', (req, res) => {
 
 // ── Live Auto-Backup & Update Snapshot Add-on ──
 const { initLiveBackup } = require('./liveBackup');
-const BACKUP_DIR = path.join(__dirname, 'backups');
+// Phase 1: backups live beside the database file. For the real backend/cafe.db that is backend/backups, as before;
+// a test server on a temp copy now keeps its snapshots beside the copy instead of rotating out the real backups.
+const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
 liveBackup = initLiveBackup({
   app,
   db,
@@ -7985,6 +8031,14 @@ liveBackup = initLiveBackup({
   broadcast,
   auditLog
 });
+// Phase 1 (task 1.2): a business owner downloads only their own business's data (full backups are Super Admin only)
+require('./tenantExport').registerTenantExport(app, db, { auditLog });
+// Phase 1 (task 1.3): roles and permissions are read from the database (falls back to the built-in matrix
+// until migration 002 has run) and managed per business through /api/roles.
+const rbac = require('./rbac').createRbac(db);
+security.setRoleResolver(rbac.permissionsFor, rbac.isAssignable);
+require('./roles_routes').registerRolesRoutes(app, db, { rbac, security, auditLog });
+require('./membership_routes').registerMembershipRoutes(app, db, { security, memberships });
 
 
 
@@ -11659,6 +11713,19 @@ app.use((req, res) => {
 
 server.listen(PORT, () => {
   try { ensureMultiTenantColumns(); } catch (mtErr) { console.warn('Multi-tenant migration note:', mtErr.message); }
+  // Phase 1: numbered migrations, each run behind a verified full copy of the database (backend/migrations).
+  // Runs before any request is served (better-sqlite3 is synchronous). A failed migration stops the server
+  // rather than serving on a half-changed schema; the error names the copy to restore from.
+  try {
+    const mig = require('./migrations').applyPending(db, { Database: require('better-sqlite3'), dbPath: DB_PATH });
+    if (mig.applied.length) console.log(`✅ [Migrations] Applied: ${mig.applied.join(', ')}`);
+    rbac.resetReady();
+    rbac.invalidate();
+    memberships.resetReady();
+  } catch (migErr) {
+    console.error(`❌ [Migrations] ${migErr.message}`);
+    process.exit(1);
+  }
   console.log(`\n🍵 Townside Cafe Multi-Tenant SaaS Management System`);
   console.log(`📡 API Server: http://localhost:${PORT}`);
   console.log(`🔌 WebSocket:  ws://localhost:${PORT}/ws`);

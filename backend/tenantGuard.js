@@ -173,6 +173,8 @@ function installTenantGuard(db, getActiveCafeId, { getScopedCafeId = () => null,
     return origExec(sql);
   };
   db.__rewriteForTenant = rewrite;
+  // Unscoped prepare for whole-database maintenance only (backup checks, migrations): never for request code.
+  db.__rawPrepare = origPrepare;
 }
 
 module.exports = { installTenantGuard, EXCLUDED_TABLES };

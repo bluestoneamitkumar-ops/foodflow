@@ -34,6 +34,12 @@ npm run admin          # http://localhost:5000  (/admin/, /app/, /Menu/, /welcom
 Super Admin: `node scripts/create_super_admin.js --email <email> --name "<name>"`, then `/admin/platform-login.html`.
 Environment variables: see `.env.example` (`AUTH_SECRET`, `NODE_ENV=production` on the server).
 
+## Schema changes (Phase 1+)
+New tables/columns/indexes go in a numbered file `backend/migrations/NNN_name.js` (rules in `backend/migrations/index.js`):
+additive, idempotent, no `'townside'` fallback. The server applies pending migrations at start-up behind a verified full copy
+(`<db folder>/backups/pre-migrate/`). Rehearse on a copy first: `node scripts/migrate.js dry-run --db <copy of cafe.db>`.
+Roll back (server stopped): `node scripts/migrate.js restore --db <file> --from <pre-migrate copy> --yes`.
+
 ## Test
 All test scripts copy `backend/cafe.db` to a temp file and start their own server on a spare port,
 so the real database is never modified.

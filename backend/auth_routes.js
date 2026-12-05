@@ -579,7 +579,18 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
       }
 
       lockout.clearFailures(db, pinLockKey);
-      const userRole = staffMember ? String(staffMember.role || 'staff').toLowerCase() : 'owner';
+      // Phase 1 (1.4): a staff member's role comes from their membership ("Branch Manager" -> branch_manager)
+      let staffMembership = null;
+      if (staffMember) {
+        const mems = require('./memberships').forDb(db);
+        staffMembership = mems.forStaff(staffMember.cafe_id, staffMember.id) || mems.syncStaff(staffMember.id);
+        if (staffMembership && staffMembership.status !== 'active') {
+          return res.status(403).json({ success: false, error: 'Aapka access is business ne rok diya hai. Owner se sampark karein.' });
+        }
+      }
+      const userRole = staffMember
+        ? (staffMembership ? String(staffMembership.role_key) : (String(staffMember.role || 'staff').trim().toLowerCase().replace(/\s+/g, '_') || 'staff'))
+        : 'owner';
       const userName = staffMember ? staffMember.name : `${ targetCafe.name } (Owner)`;
 
       const user = {
@@ -587,6 +598,9 @@ _Antigravity Multi - Cafe SaaS Security Shield_`;
         name: userName,
         phone: cleanPhone,
         role: userRole,
+        kind: staffMember ? 'staff' : 'owner_pin',
+        ...(staffMember ? { staff_id: staffMember.id } : {}),
+        ...(staffMembership ? { membership_id: staffMembership.id } : {}),
         is_super_admin: false,
         cafe_id: targetCafe.id,
         cafe_name: targetCafe.name,

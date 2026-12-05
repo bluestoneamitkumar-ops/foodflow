@@ -305,6 +305,7 @@ async function checkPlanLimit(db, cafeId, resource) {
 function setupSaasRoutes(app, deps) {
   const { db, getActiveCafeId, getCafeSettings, updateCafeSettings, provisionNewCafeData, waGateway, broadcast, auditLog, prepareOrderItemsAndTotals, insertOrderItemsAndDeductStock, generateOrderNumber, branchSvc } = deps;
   const q = asRepo(db);  // Phase 7b-2c: query layer for transactional order writes
+  const mems = require('./memberships').forDb(db);  // Phase 1 (1.4)
 
   ensureSaasSchema(db, updateCafeSettings);
 
@@ -736,7 +737,23 @@ function setupSaasRoutes(app, deps) {
   // ── 6. Team Invitations & Role-Based Memberships ──
   app.get('/api/team', (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
-    const members = db.prepare('SELECT id, name, email, phone, role, cafe_id, branch_id, email_verified, locale, last_login_at, created_at FROM users WHERE cafe_id = ? ORDER BY id ASC').all(cafeId);
+    let members = db.prepare('SELECT id, name, email, phone, role, cafe_id, branch_id, email_verified, locale, last_login_at, created_at FROM users WHERE cafe_id = ? ORDER BY id ASC').all(cafeId);
+    // Phase 1 (1.4): the role and branches come from the membership; people from other businesses who were
+    // invited here appear too; removed people do not.
+    if (mems.tablesReady()) {
+      const rawPrep = db.__rawPrepare || db.prepare.bind(db);
+      const own = new Map(rawPrep('SELECT * FROM memberships WHERE cafe_id = ? AND user_id IS NOT NULL').all(cafeId).map(m => [m.user_id, m]));
+      members = members.filter(u => !own.has(u.id) || own.get(u.id).status !== 'removed').map(u => {
+        const m = own.get(u.id);
+        return m ? { ...u, role: m.role_key, membership_id: m.id, membership_status: m.status, all_branches: !!m.all_branches, branch_ids: m.all_branches ? [] : mems.branchesOf(m.id), home_business: true } : { ...u, home_business: true };
+      });
+      const guests = rawPrep(`SELECT u.id, u.name, u.email, u.phone, m.role_key AS role, m.id AS membership_id, m.status AS membership_status, m.all_branches, u.last_login_at, m.created_at
+        FROM memberships m JOIN users u ON u.id = m.user_id
+        WHERE m.cafe_id = ? AND m.status != 'removed' AND COALESCE(u.cafe_id, '') != ? ORDER BY m.id`).all(cafeId, cafeId);
+      for (const g of guests) {
+        members.push({ ...g, cafe_id: cafeId, all_branches: !!g.all_branches, branch_ids: g.all_branches ? [] : mems.branchesOf(g.membership_id), home_business: false });
+      }
+    }
     const invites = db.prepare("SELECT id, email, phone, role, branch_id, status, expires_at, created_at FROM staff_invitations WHERE cafe_id = ? AND status = 'pending' ORDER BY id DESC").all(cafeId);
     res.json({ success: true, members, pending_invites: invites });
   });
@@ -755,7 +772,8 @@ function setupSaasRoutes(app, deps) {
     }
     const phone = String(req.body?.phone || '').replace(/\D/g, '');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Valid invitee email required' });
-    if (!security.ROLE_PERMISSIONS[role] || role === 'superadmin') return res.status(400).json({ error: 'Invalid role selected' });
+    if (!security.isAssignableRole(cafeId, role)) return res.status(400).json({ error: 'Invalid role selected' });
+    if (role === 'owner' && !canGrantOwner(req)) return res.status(403).json({ error: 'Only the business owner can add another owner' });
 
     const inviteToken = security.generateOpaqueToken(24);
     const info = db.prepare(`
@@ -781,13 +799,32 @@ function setupSaasRoutes(app, deps) {
     const token = String(req.body?.token || '').trim();
     const name = String(req.body?.name || '').trim();
     const password = String(req.body?.password || '').trim();
-    if (!token || name.length < 2 || password.length < 8) {
-      return res.status(400).json({ error: 'Invite token, full name, and password (min 8 chars) required' });
-    }
+    if (!token || !password) return res.status(400).json({ error: 'Invite token and password required' });
     const inv = db.prepare("SELECT * FROM staff_invitations WHERE token_hash = ? AND status = 'pending'").get(security.hashToken(token));
     if (!inv || Date.now() > Number(inv.expires_at)) return res.status(400).json({ error: 'Invitation is invalid or expired' });
-    if (db.prepare('SELECT id FROM users WHERE LOWER(TRIM(email)) = ?').get(inv.email)) {
-      return res.status(409).json({ error: 'Account with this email already exists' });
+    const rawPrep = db.__rawPrepare || db.prepare.bind(db);
+    const existing = rawPrep('SELECT id, name, email, password, role, cafe_id FROM users WHERE LOWER(TRIM(email)) = ?').get(inv.email);
+    if (existing) {
+      // Phase 1 (1.4): someone who already has a FoodFlow account joins this business with their own password.
+      if (!mems.tablesReady()) return res.status(409).json({ error: 'Account with this email already exists' });
+      const rl = security.consumeRateLimit(`accept_invite:${security.getClientIp(req)}:${inv.email}`, 8, 10 * 60 * 1000);
+      if (!rl.allowed) return res.status(429).json({ error: `Too many attempts. Retry in ${rl.retryAfterSec}s.` });
+      if (String(existing.role || '').toLowerCase() === 'superadmin' || !existing.password || !security.verifySecret(password, existing.password).valid) {
+        return res.status(401).json({ error: 'An account with this email already exists. Enter that account\'s password to join.', existing_account: true });
+      }
+      const m = mems.upsertUser(inv.cafe_id, existing.id, inv.role, { branchId: inv.branch_id || null, invitedBy: inv.invited_by || null });
+      db.prepare("UPDATE staff_invitations SET status = 'accepted', accepted_at = ? WHERE id = ?").run(Date.now(), inv.id);
+      const joinCafe = db.prepare('SELECT * FROM cafes WHERE id = ?').get(inv.cafe_id);
+      const joinSess = security.createSessionRecord(db, {
+        user: { id: existing.id, name: existing.name, email: existing.email, role: m.role_key, cafe_id: inv.cafe_id, cafe_name: joinCafe?.name, kind: 'user', membership_id: m.id },
+        cafe: joinCafe,
+        req
+      });
+      if (typeof auditLog === 'function') auditLog(existing.id, existing.name, 'MEMBERSHIP_JOINED', 'membership', m.id, null, JSON.stringify({ role: m.role_key }), `${existing.email} joined as ${m.role_key}`, existing.email);
+      return res.json({ success: true, joined_existing_account: true, token: joinSess.token, user: joinSess.user, cafe: joinSess.cafe });
+    }
+    if (name.length < 2 || password.length < 8) {
+      return res.status(400).json({ error: 'Invite token, full name, and password (min 8 chars) required' });
     }
 
     const uInfo = db.prepare(`
@@ -796,46 +833,101 @@ function setupSaasRoutes(app, deps) {
     `).run(name, inv.email, security.hashSecret(password), inv.role, inv.cafe_id, inv.branch_id || null, inv.phone || '');
 
     db.prepare("UPDATE staff_invitations SET status = 'accepted', accepted_at = ? WHERE id = ?").run(Date.now(), inv.id);
+    const newMem = mems.upsertUser(inv.cafe_id, uInfo.lastInsertRowid, inv.role, { branchId: inv.branch_id || null, invitedBy: inv.invited_by || null });
     const cafeRow = db.prepare('SELECT * FROM cafes WHERE id = ?').get(inv.cafe_id);
     const sess = security.createSessionRecord(db, {
-      user: { id: uInfo.lastInsertRowid, name, email: inv.email, role: inv.role, cafe_id: inv.cafe_id, cafe_name: cafeRow?.name },
+      user: { id: uInfo.lastInsertRowid, name, email: inv.email, role: inv.role, cafe_id: inv.cafe_id, cafe_name: cafeRow?.name, kind: 'user', ...(newMem ? { membership_id: newMem.id } : {}) },
       cafe: cafeRow,
       req
     });
     res.json({ success: true, token: sess.token, user: sess.user, cafe: sess.cafe });
   });
 
+  function canGrantOwner(req) {
+    return !!(req.authUser && (req.authUser.is_super_admin || String(req.authUser.role).toLowerCase() === 'owner'));
+  }
+
+  /** A sign-in account that belongs to this business: home users row, or a membership from another business. */
+  function findTeamMember(cafeId, userId) {
+    const rawPrep = db.__rawPrepare || db.prepare.bind(db);
+    const u = rawPrep('SELECT id, name, email, cafe_id, role, branch_id FROM users WHERE id = ?').get(Number(userId));
+    if (!u) return null;
+    const m = mems.forUser(cafeId, u.id);
+    const home = u.cafe_id === cafeId;
+    if (!home && (!m || m.status === 'removed')) return null;
+    if (home && m && m.status === 'removed') return null;
+    return { user: u, membership: m, home, role: String(m ? m.role_key : u.role).toLowerCase() };
+  }
+
   app.put('/api/team/:userId/role', (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const role = String(req.body?.role || '').toLowerCase();
-    if (!security.ROLE_PERMISSIONS[role] || role === 'superadmin') return res.status(400).json({ error: 'Invalid role' });
-    const user = db.prepare('SELECT id, cafe_id, role FROM users WHERE id = ? AND cafe_id = ?').get(req.params.userId, cafeId);
-    if (!user) return res.status(404).json({ error: 'Team member not found' });
+    if (!security.isAssignableRole(cafeId, role)) return res.status(400).json({ error: 'Invalid role' });
+    const tm = findTeamMember(cafeId, req.params.userId);
+    if (!tm) return res.status(404).json({ error: 'Team member not found' });
+    // Phase 1 (1.3): only an owner (or Super Admin) can make or unmake an owner
+    if ((role === 'owner' || tm.role === 'owner') && !canGrantOwner(req)) {
+      return res.status(403).json({ error: 'Only the business owner can change an owner' });
+    }
     // Phase 6: branch_id omitted = keep; '' / 'all' / null = all branches; a number must be a branch of this business
-    if (req.body && Object.prototype.hasOwnProperty.call(req.body, 'branch_id')) {
+    const branchGiven = !!(req.body && Object.prototype.hasOwnProperty.call(req.body, 'branch_id'));
+    let newBranch = null;
+    if (branchGiven) {
       const raw = req.body.branch_id;
-      let newBranch = null;
       if (raw !== null && raw !== '' && String(raw).toLowerCase() !== 'all') {
         const br = db.prepare("SELECT id FROM branches WHERE id = ? AND cafe_id = ? AND status = 'active'").get(Number(raw), cafeId);
         if (!br) return res.status(400).json({ error: 'Branch not found for this business' });
         newBranch = br.id;
       }
-      db.prepare('UPDATE users SET role = ?, branch_id = ? WHERE id = ? AND cafe_id = ?').run(role, newBranch, user.id, cafeId);
-    } else {
-      db.prepare('UPDATE users SET role = ? WHERE id = ? AND cafe_id = ?').run(role, user.id, cafeId);
     }
-    res.json({ success: true });
+    const userId = tm.user.id;
+    if (tm.home) {
+      // users.role / users.branch_id stay in step for older code
+      if (branchGiven) db.prepare('UPDATE users SET role = ?, branch_id = ? WHERE id = ? AND cafe_id = ?').run(role, newBranch, userId, cafeId);
+      else db.prepare('UPDATE users SET role = ? WHERE id = ? AND cafe_id = ?').run(role, userId, cafeId);
+    }
+    // Phase 1 (1.4): the membership is what sign-in reads
+    if (mems.tablesReady()) {
+      mems.upsertUser(cafeId, userId, role, branchGiven ? { branchId: newBranch } : { keepBranches: true });
+    }
+    // The role is fixed into a session at sign-in, so a changed role signs that person out of this business.
+    let signedOut = 0;
+    if (tm.role !== role) {
+      signedOut = mems.tablesReady()
+        ? mems.revokeUserSessions(cafeId, userId)
+        : db.prepare('UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND cafe_id = ? AND revoked_at IS NULL').run(Date.now(), userId, cafeId).changes;
+    }
+    res.json({ success: true, sessions_signed_out: signedOut });
   });
 
   app.delete('/api/team/:userId', (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
-    if (Number(req.params.userId) === Number(req.authUser?.id)) {
+    if (Number(req.params.userId) === Number(req.authUser?.id) && req.authUser?.kind === 'user') {
       return res.status(400).json({ error: 'Cannot remove your own active user account' });
     }
-    const del = db.prepare('DELETE FROM users WHERE id = ? AND cafe_id = ?').run(req.params.userId, cafeId);
-    if (del.changes === 0) return res.status(404).json({ error: 'Team member not found' });
-    db.prepare('UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND cafe_id = ?').run(Date.now(), req.params.userId, cafeId);
-    res.json({ success: true });
+    if (!mems.tablesReady()) {
+      if (Number(req.params.userId) === Number(req.authUser?.id)) return res.status(400).json({ error: 'Cannot remove your own active user account' });
+      const del = db.prepare('DELETE FROM users WHERE id = ? AND cafe_id = ?').run(req.params.userId, cafeId);
+      if (del.changes === 0) return res.status(404).json({ error: 'Team member not found' });
+      db.prepare('UPDATE auth_sessions SET revoked_at = ? WHERE user_id = ? AND cafe_id = ?').run(Date.now(), req.params.userId, cafeId);
+      return res.json({ success: true });
+    }
+    const tm = findTeamMember(cafeId, req.params.userId);
+    if (!tm) return res.status(404).json({ error: 'Team member not found' });
+    if (tm.role === 'owner' && !canGrantOwner(req)) return res.status(403).json({ error: 'Only the business owner can remove an owner' });
+    const elsewhere = mems.listForUser(tm.user.id).filter(x => x.cafe_id !== cafeId).length;
+    let accountDeleted = false;
+    if (tm.home && !elsewhere) {
+      // The account belongs only to this business: delete it as before (its membership goes with it)
+      db.prepare('DELETE FROM users WHERE id = ? AND cafe_id = ?').run(tm.user.id, cafeId);
+      accountDeleted = true;
+    } else {
+      // The person also works for another business: only their access here ends
+      if (tm.membership) mems.setStatus(tm.membership.id, 'removed');
+      else mems.upsertUser(cafeId, tm.user.id, tm.role, { status: 'removed' });
+    }
+    mems.revokeUserSessions(cafeId, tm.user.id);
+    res.json({ success: true, account_deleted: accountDeleted });
   });
 
   // ── 7. Offline POS Idempotent Sync Protocol ──

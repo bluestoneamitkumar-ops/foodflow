@@ -12525,7 +12525,42 @@ async function refreshLiveBackupPill() {
   } catch (_) { }
 }
 
+// Phase 1 (task 1.2): full-database backups hold every business's data, so only the Platform Super Admin
+// sees the backup tools. A business owner gets "Download my business data" (GET /api/business/export).
+function isPlatformSuperAdminUser() {
+  return Boolean(currentUser && (currentUser.is_super_admin || currentUser.role === 'superadmin'));
+}
+function renderBusinessExportPanel() {
+  const section = document.getElementById('section-backup');
+  if (!section) return;
+  Array.from(section.children).forEach(el => { if (el.id !== 'business-export-panel') el.style.display = 'none'; });
+  let panel = document.getElementById('business-export-panel');
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.id = 'business-export-panel';
+    panel.className = 'card';
+    panel.style.padding = '20px';
+    panel.innerHTML = `
+      <h2 style="margin:0 0 6px">Your business data</h2>
+      <p style="color:var(--text-muted); margin:0 0 14px; font-size:0.9rem">Automatic backups of the whole platform are run by the platform team.
+        You can download a copy of everything that belongs to your business (menu, orders, customers, stock, expenses and more) at any time.
+        Passwords, passcodes and keys are left out.</p>
+      <button class="btn-primary" id="business-export-btn" type="button">⬇️ Download my business data</button>
+      <p id="business-export-status" style="margin:10px 0 0; font-size:0.85rem; color:var(--text-muted)"></p>`;
+    section.appendChild(panel);
+    panel.querySelector('#business-export-btn').addEventListener('click', downloadBusinessExport);
+  }
+  panel.style.display = '';
+}
+async function downloadBusinessExport() {
+  const status = document.getElementById('business-export-status');
+  if (status) status.textContent = 'Preparing your file…';
+  const ok = await triggerPosBlobDownload(`${API}/business/export`, `business_export_${new Date().toISOString().slice(0, 10)}.json`);
+  if (status) status.textContent = ok ? 'Downloaded.' : 'Could not download. Only the business owner can export data.';
+}
+
 async function loadBackup() {
+  if (!isPlatformSuperAdminUser()) { renderBusinessExportPanel(); return; }
   try {
     const [bRes, aRes, sRes] = await Promise.all([
       fetch(`${API}/backup`).then(r => r.json()),

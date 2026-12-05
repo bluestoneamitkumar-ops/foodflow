@@ -5,7 +5,7 @@
     "start": "node backend/server.js",
     "admin": "node backend/server.js",
     "menu-static": "node server.js",
-    "test": "node scripts/test_foodflow_auth.js && node scripts/test_foodflow_tenancy.js && node scripts/test_phase0_security.js && node scripts/test_saas_full.js && node backend/phase8_test.js && node scripts/e2e_townside.js && node scripts/e2e_second_tenant.js && node scripts/test_foodflow_console.js && node scripts/test_cross_tenant_all_apis.js && node scripts/test_themes.js && node scripts/test_phase4a_ui.js && node scripts/test_phase4b_defaults.js && node scripts/test_phase5_billing.js && node scripts/test_phase6_branches.js && node scripts/test_phase7_postgres.js && node scripts/test_phase7_billing_pg.js && node scripts/test_premium_ui.js && node scripts/test_xss_escape.js && node scripts/test_phase2_money.js && node scripts/test_phase2_stock_data.js && node scripts/test_phase2_small.js && node scripts/test_phase2e_indexes.js && node scripts/test_phase2e_roundoff.js && node scripts/test_phase3a_offline.js && node scripts/test_phase3b_branches_live.js && node scripts/test_login_roles.js && node scripts/test_phase7_branches_pg.js",
+    "test": "node scripts/test_foodflow_auth.js && node scripts/test_foodflow_tenancy.js && node scripts/test_phase0_security.js && node scripts/test_saas_full.js && node backend/phase8_test.js && node scripts/e2e_townside.js && node scripts/e2e_second_tenant.js && node scripts/test_foodflow_console.js && node scripts/test_cross_tenant_all_apis.js && node scripts/test_themes.js && node scripts/test_phase4a_ui.js && node scripts/test_phase4b_defaults.js && node scripts/test_phase5_billing.js && node scripts/test_phase6_branches.js && node scripts/test_phase7_postgres.js && node scripts/test_phase7_billing_pg.js && node scripts/test_premium_ui.js && node scripts/test_xss_escape.js && node scripts/test_phase2_money.js && node scripts/test_phase2_stock_data.js && node scripts/test_phase2_small.js && node scripts/test_phase2e_indexes.js && node scripts/test_phase2e_roundoff.js && node scripts/test_phase3a_offline.js && node scripts/test_phase3b_branches_live.js && node scripts/test_login_roles.js && node scripts/test_phase7_branches_pg.js && node scripts/test_phase1_whatsapp_off.js && node scripts/test_phase1_migrations.js && node scripts/test_phase1_backups.js && node scripts/test_phase1_roles.js && node scripts/test_phase1_memberships.js && node scripts/test_phase1_branch_access.js",
     "test:auth": "node scripts/test_foodflow_auth.js",
     "test:security": "node scripts/test_phase0_security.js",
     "test:saas": "node scripts/test_saas_full.js",
@@ -36,7 +36,14 @@
     "test:roundoff": "node scripts/test_phase2e_roundoff.js",
     "test:offline": "node scripts/test_phase3a_offline.js",
     "test:branches-live": "node scripts/test_phase3b_branches_live.js",
-    "test:login-roles": "node scripts/test_login_roles.js"
+    "test:login-roles": "node scripts/test_login_roles.js",
+    "test:wa-off": "node scripts/test_phase1_whatsapp_off.js",
+    "test:migrations": "node scripts/test_phase1_migrations.js",
+    "test:backups": "node scripts/test_phase1_backups.js",
+    "test:roles": "node scripts/test_phase1_roles.js",
+    "test:memberships": "node scripts/test_phase1_memberships.js",
+    "test:branch-access": "node scripts/test_phase1_branch_access.js",
+    "migrate": "node scripts/migrate.js"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.0-rc14",
