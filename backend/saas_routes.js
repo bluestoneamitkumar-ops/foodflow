@@ -20,6 +20,7 @@ const payGateway = require('./services/paymentGateway');
 const billing = require('./billing');
 const platformConsole = require('./platform_console');
 const env = require('./config/env');
+const { asRepo } = require('./db/repo');
 
 function ensureSaasSchema(db, updateCafeSettings) {
   db.exec(`
@@ -303,6 +304,7 @@ async function checkPlanLimit(db, cafeId, resource) {
 
 function setupSaasRoutes(app, deps) {
   const { db, getActiveCafeId, getCafeSettings, updateCafeSettings, provisionNewCafeData, waGateway, broadcast, auditLog, prepareOrderItemsAndTotals, insertOrderItemsAndDeductStock, generateOrderNumber, branchSvc } = deps;
+  const q = asRepo(db);  // Phase 7b-2c: query layer for transactional order writes
 
   ensureSaasSchema(db, updateCafeSettings);
 
@@ -885,34 +887,33 @@ function setupSaasRoutes(app, deps) {
         const createdAt = Number.isFinite(madeAt) && madeAt <= Date.now() + 5 * 60000 && madeAt >= Date.now() - 45 * 86400000
           ? new Date(madeAt).toISOString().replace('T', ' ').slice(0, 19) : null;
 
-        const saveOfflineTx = db.transaction(() => {
-          const info = db.prepare(`
+        // Phase 7b-2c: the synced bill, its items, stock and payment commit together (repo.tx)
+        const saved = await q.tx(async (t) => {
+          const info = await t.run(`
             INSERT INTO orders
             (cafe_id, branch_id, client_order_uuid, order_number, type, table_id, customer_name, customer_phone, customer_id,
              subtotal, tax, discount, total, payment_status, payment_method, payment_details, amount_paid, amount_due,
              estimated_prep_time, staff_id, notes, status, kitchen_status, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'pending', COALESCE(?, CURRENT_TIMESTAMP), CURRENT_TIMESTAMP)
-          `).run(
+          `, [
             cafeId, branchId, clientUuid, orderNumber, tx.type || 'dine_in', tx.table_id || null,
             tx.customer_name || 'Walk-in Guest', tx.customer_phone || null, validCustomer ? validCustomer.id : null,
             computed.calculatedSubtotal, computed.finalTax, computed.finalDiscount, computed.finalTotal,
             computed.paymentStatus, tx.payment_method || 'cash', tx.payment_details || 'OFFLINE-SYNCED',
             computed.amountPaid, computed.amountDue, tx.estimated_prep_time || 15,
             validStaffId, tx.notes || null, createdAt
-          );
+          ]);
           const orderId = info.lastInsertRowid;
           // Phase 2e (BUG-23): an offline bill keeps its till round-off as its own line too
-          try { db.prepare('UPDATE orders SET round_off = ? WHERE id = ? AND cafe_id = ?').run(Number(computed.roundOff) || 0, orderId, cafeId); } catch (_) { }
-          insertOrderItemsAndDeductStock(orderId, orderNumber, computed.orderItems, 'pending', cafeId, branchId);
+          try { await t.run('UPDATE orders SET round_off = ? WHERE id = ? AND cafe_id = ?', [Number(computed.roundOff) || 0, orderId, cafeId]); } catch (_) { }
+          await insertOrderItemsAndDeductStock(orderId, orderNumber, computed.orderItems, 'pending', cafeId, branchId, t);
           if (computed.amountPaid > 0) {
-            db.prepare('INSERT INTO payments (cafe_id, order_id, amount, method, reference, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
-              .run(cafeId, orderId, computed.amountPaid, tx.payment_method || 'cash', `OFFLINE:${clientUuid}`, validStaffId);
+            await t.run('INSERT INTO payments (cafe_id, order_id, amount, method, reference, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)',
+              [cafeId, orderId, computed.amountPaid, tx.payment_method || 'cash', `OFFLINE:${clientUuid}`, validStaffId]);
           }
           auditLog(req.authUser?.id, req.authUser?.name, 'OFFLINE_SYNC_ORDER', 'order', orderId, null, { client_order_uuid: clientUuid, offline_ref: tx.offline_ref ? String(tx.offline_ref).slice(0, 40) : null }, `Synced offline bill ${orderNumber}${tx.offline_ref ? ` (made offline as ${String(tx.offline_ref).slice(0, 40)})` : ''}`);
           return { orderId, orderNumber };
         });
-
-        const saved = saveOfflineTx();
         synced.push({ client_order_uuid: clientUuid, server_order_id: saved.orderId, order_number: saved.orderNumber, total: computed.finalTotal });
       } catch (e) {
         errors.push({ client_order_uuid: clientUuid, error: e.message });

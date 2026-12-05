@@ -115,6 +115,7 @@ const { resolveCafeContext, authorizeApiRequest, authorizeSlipRequest } = securi
 app.use('/api', resolveCafeContext, authorizeApiRequest);
 // Phase 6: which branch this request works on (backend/branches.js)
 const branchSvc = require('./branches').createBranchService(db);
+const q = require('./db/repo').asRepo(db);
 app.use('/api', branchSvc.middleware);
 // Phase 5: after a plan's 7-day grace, new orders are refused; menu-item plan limit (backend/billing.js)
 app.use('/api', require('./billing').subscriptionGate(db));
@@ -4411,33 +4412,34 @@ function prepareOrderItemsAndTotals(body, cafeId, isStaffAuthorized = false) {
 }
 
 const MAX_ROUND_OFF = 1;
-function saveRoundOff(orderId, cafeId, roundOff) {
-  try { db.prepare('UPDATE orders SET round_off = ? WHERE id = ? AND cafe_id = ?').run(Number(roundOff) || 0, orderId, cafeId); } catch (_) {}
+// Phase 2e (BUG-23): the till round-off is kept on the bill itself (see prepareOrderItemsAndTotals)
+async function saveRoundOff(orderId, cafeId, roundOff, t = q) {
+  try { await t.run('UPDATE orders SET round_off = ? WHERE id = ? AND cafe_id = ?', [Number(roundOff) || 0, orderId, cafeId]); } catch (_) {}
 }
 
-function insertOrderItemsAndDeductStock(orderId, orderNumber, items, initialItemStatus, cafeId, branchId = null) {
+// Phase 7b-2c: runs inside the caller's repo transaction (t). Stock moves go through the async branch service.
+async function insertOrderItemsAndDeductStock(orderId, orderNumber, items, initialItemStatus, cafeId, branchId = null, t = q) {
   const activeCafe = cafeId || getActiveCafeId('townside');
   // Phase 6: stock comes out of the order's own branch
-  // TEMPORARY sync helper (see branches.js): this runs inside a synchronous order transaction
-  const stockBranch = branchId || branchSvc.primaryIdSync(activeCafe);
-  const insertItem = db.prepare('INSERT INTO order_items (cafe_id, order_id, menu_item_id, name, qty, unit_price, line_total, kitchen_status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
-  const insertCust = db.prepare('INSERT INTO order_item_customizations (cafe_id, order_item_id, customization_type, name, price_adjustment) VALUES (?, ?, ?, ?, ?)');
+  const stockBranch = branchId || await branchSvc.primaryId(activeCafe, t);
 
   for (const it of items) {
-    const itemInfo = insertItem.run(activeCafe, orderId, it.menu_item_id, it.name, it.qty, it.unit_price, it.line_total, initialItemStatus, it.notes || null);
+    const itemInfo = await t.run('INSERT INTO order_items (cafe_id, order_id, menu_item_id, name, qty, unit_price, line_total, kitchen_status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [activeCafe, orderId, it.menu_item_id, it.name, it.qty, it.unit_price, it.line_total, initialItemStatus, it.notes || null]);
     for (const cust of (it.customizations || [])) {
-      insertCust.run(activeCafe, itemInfo.lastInsertRowid, cust.customization_type || 'addon', cust.name, cust.price_adjustment || 0);
+      await t.run('INSERT INTO order_item_customizations (cafe_id, order_item_id, customization_type, name, price_adjustment) VALUES (?, ?, ?, ?, ?)',
+        [activeCafe, itemInfo.lastInsertRowid, cust.customization_type || 'addon', cust.name, cust.price_adjustment || 0]);
     }
     // Phase 2c (BUG-16): a combo (id 900000 + combo_offers.id) deducts the recipes of the dishes inside it
     const stockLines = [];
     const planned = ('stock_dish_id' in it) || ('stock_combo_id' in it);
     // Dish ids can pass 900000 too (Townside's do), so a high id is a combo only when no dish has it
-    const isDishId = !planned && it.menu_item_id && db.prepare('SELECT 1 FROM menu_items WHERE id = ? AND cafe_id = ?').get(it.menu_item_id, activeCafe);
+    const isDishId = !planned && it.menu_item_id && await t.get('SELECT 1 FROM menu_items WHERE id = ? AND cafe_id = ?', [it.menu_item_id, activeCafe]);
     const comboId = planned ? it.stock_combo_id : ((!isDishId && Number(it.menu_item_id) >= 900000) ? Number(it.menu_item_id) - 900000 : null);
     if (planned && it.stock_dish_id) {
       stockLines.push({ dishId: it.stock_dish_id, qty: it.qty });
     } else if (comboId) {
-      const combo = db.prepare('SELECT items_json FROM combo_offers WHERE id = ? AND cafe_id = ?').get(comboId, activeCafe);
+      const combo = await t.get('SELECT items_json FROM combo_offers WHERE id = ? AND cafe_id = ?', [comboId, activeCafe]);
       let parts = [];
       try { parts = JSON.parse((combo && combo.items_json) || '[]'); } catch (_) { parts = []; }
       for (const part of (Array.isArray(parts) ? parts : [])) {
@@ -4448,21 +4450,21 @@ function insertOrderItemsAndDeductStock(orderId, orderNumber, items, initialItem
       stockLines.push({ dishId: it.menu_item_id, qty: it.qty });
     }
     for (const line of stockLines) {
-      const recipe = db.prepare('SELECT * FROM recipes WHERE menu_item_id = ? AND cafe_id = ?').get(line.dishId, activeCafe);
+      const recipe = await t.get('SELECT * FROM recipes WHERE menu_item_id = ? AND cafe_id = ?', [line.dishId, activeCafe]);
       if (!recipe) continue;
-      const ingredients = db.prepare('SELECT * FROM recipe_ingredients WHERE recipe_id = ?').all(recipe.id);
+      const ingredients = await t.all('SELECT * FROM recipe_ingredients WHERE recipe_id = ?', [recipe.id]);
       for (const ing of ingredients) {
-        const invItem = db.prepare('SELECT * FROM inventory_items WHERE id = ? AND cafe_id = ?').get(ing.inventory_item_id, activeCafe);
+        const invItem = await t.get('SELECT * FROM inventory_items WHERE id = ? AND cafe_id = ?', [ing.inventory_item_id, activeCafe]);
         if (invItem) {
-          branchSvc.addStockSync(activeCafe, stockBranch, ing.inventory_item_id, -(ing.quantity * line.qty));
-          db.prepare('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
-            .run(activeCafe, stockBranch, ing.inventory_item_id, 'out', ing.quantity * line.qty, `Order #${orderNumber}`, orderId);
+          await branchSvc.addStock(activeCafe, stockBranch, ing.inventory_item_id, -(ing.quantity * line.qty), t);
+          await t.run('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [activeCafe, stockBranch, ing.inventory_item_id, 'out', ing.quantity * line.qty, `Order #${orderNumber}`, orderId]);
         }
       }
     }
   }
   try {
-    db.prepare('UPDATE orders SET stock_deducted = 1 WHERE id = ? AND cafe_id = ?').run(orderId, activeCafe);
+    await t.run('UPDATE orders SET stock_deducted = 1 WHERE id = ? AND cafe_id = ?', [orderId, activeCafe]);
   } catch (_) {}
 }
 
@@ -4625,21 +4627,22 @@ app.post('/api/orders', async (req, res) => {
   }
   const orderNumber = generateOrderNumber(cafeId);
 
-  const insertOrder = db.transaction((data) => {
+  // Phase 7b-2c: the bill, its items, stock, ticket, timer, payment and customer stats commit together (repo.tx)
+  const insertOrder = (data) => q.tx(async (t) => {
     const isScheduled = !!data.scheduled_for;
     const initialKitchenStatus = isScheduled ? 'scheduled' : 'pending';
     const initialItemStatus = isScheduled ? 'scheduled' : 'pending';
 
-    const info = db.prepare(`INSERT INTO orders (cafe_id, branch_id, order_number, type, table_id, customer_name, customer_phone, customer_id, subtotal, tax, discount, total, payment_status, payment_method, payment_details, amount_paid, amount_due, estimated_prep_time, staff_id, notes, status, kitchen_status, scheduled_for, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`)
-      .run(cafeId, orderBranchId, data.orderNumber, data.type, data.table_id || null, data.customer_name || null, data.customer_phone || null, data.customer_id || null,
+    const info = await t.run(`INSERT INTO orders (cafe_id, branch_id, order_number, type, table_id, customer_name, customer_phone, customer_id, subtotal, tax, discount, total, payment_status, payment_method, payment_details, amount_paid, amount_due, estimated_prep_time, staff_id, notes, status, kitchen_status, scheduled_for, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [cafeId, orderBranchId, data.orderNumber, data.type, data.table_id || null, data.customer_name || null, data.customer_phone || null, data.customer_id || null,
         data.subtotal, data.tax, data.discount, data.total, data.paymentStatus, data.payment_method || null, data.payment_details || null,
-        data.amountPaid, data.amountDue, data.estimated_prep_time || 15, data.staff_id || null, data.notes || null, initialKitchenStatus, data.scheduled_for || null);
+        data.amountPaid, data.amountDue, data.estimated_prep_time || 15, data.staff_id || null, data.notes || null, initialKitchenStatus, data.scheduled_for || null]);
 
     const orderId = info.lastInsertRowid;
-    saveRoundOff(orderId, cafeId, data.roundOff);
+    await saveRoundOff(orderId, cafeId, data.roundOff, t);
 
-    insertOrderItemsAndDeductStock(orderId, data.orderNumber, data.items, initialItemStatus, cafeId, orderBranchId);
+    await insertOrderItemsAndDeductStock(orderId, data.orderNumber, data.items, initialItemStatus, cafeId, orderBranchId, t);
 
     // Kitchen ticket
     const ticketItems = data.items.map(it => ({
@@ -4650,27 +4653,27 @@ app.post('/api/orders', async (req, res) => {
       customizations: it.customizations || []
     }));
     const readyAt = isScheduled ? data.scheduled_for : new Date(Date.now() + ((data.estimated_prep_time || 15) * 60000)).toISOString();
-    db.prepare('INSERT INTO kitchen_tickets (cafe_id, branch_id, order_id, ticket_number, items, priority, estimated_ready_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(cafeId, orderBranchId, orderId, `#${data.orderNumber}`, JSON.stringify(ticketItems), 'normal', readyAt, initialKitchenStatus);
+    await t.run('INSERT INTO kitchen_tickets (cafe_id, branch_id, order_id, ticket_number, items, priority, estimated_ready_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      [cafeId, orderBranchId, orderId, `#${data.orderNumber}`, JSON.stringify(ticketItems), 'normal', readyAt, initialKitchenStatus]);
 
     // Timer
-    db.prepare('INSERT INTO timers (cafe_id, order_id, table_id, type, duration_seconds, started_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(cafeId, orderId, data.table_id || null, 'prep', (data.estimated_prep_time || 15) * 60, new Date().toISOString(), isScheduled ? 'paused' : 'running');
+    await t.run('INSERT INTO timers (cafe_id, order_id, table_id, type, duration_seconds, started_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [cafeId, orderId, data.table_id || null, 'prep', (data.estimated_prep_time || 15) * 60, new Date().toISOString(), isScheduled ? 'paused' : 'running']);
 
     // Update table status
     if (data.table_id) {
-      db.prepare('UPDATE tables SET status = ?, current_order_id = ? WHERE id = ? AND cafe_id = ?').run('occupied', orderId, data.table_id, cafeId);
+      await t.run('UPDATE tables SET status = ?, current_order_id = ? WHERE id = ? AND cafe_id = ?', ['occupied', orderId, data.table_id, cafeId]);
     }
 
     // Initial payment
     if (data.amountPaid > 0) {
-      db.prepare('INSERT INTO payments (cafe_id, order_id, amount, method, reference, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
-        .run(cafeId, orderId, data.amountPaid, data.payment_method || 'cash', data.payment_details || null, data.staff_id || null);
+      await t.run('INSERT INTO payments (cafe_id, order_id, amount, method, reference, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)',
+        [cafeId, orderId, data.amountPaid, data.payment_method || 'cash', data.payment_details || null, data.staff_id || null]);
     }
 
     // Update customer stats
     if (data.customer_id) {
-      db.prepare('UPDATE customers SET total_orders = total_orders + 1, total_spent = total_spent + ? WHERE id = ? AND cafe_id = ?').run(data.total, data.customer_id, cafeId);
+      await t.run('UPDATE customers SET total_orders = total_orders + 1, total_spent = total_spent + ? WHERE id = ? AND cafe_id = ?', [data.total, data.customer_id, cafeId]);
     }
 
     auditLog(data.staff_id, data.staff_name, 'order_created', 'order', orderId, null, { cafe_id: cafeId, order_number: data.orderNumber, type: data.type, total: data.total });
@@ -4680,7 +4683,7 @@ app.post('/api/orders', async (req, res) => {
 
   try {
     const staff = staff_id ? db.prepare('SELECT name FROM staff WHERE id = ? AND cafe_id = ?').get(staff_id, cafeId) : null;
-    const result = insertOrder({ orderNumber, type, table_id, customer_name, customer_phone, customer_id: orderCustomerId, subtotal: calculatedSubtotal, tax: finalTax, discount: finalDiscount, total: finalTotal, roundOff: computed.roundOff, paymentStatus, payment_method, payment_details, amountPaid, amountDue, estimated_prep_time, staff_id, staff_name: staff ? staff.name : null, items: orderItems, notes, scheduled_for });
+    const result = await insertOrder({ orderNumber, type, table_id, customer_name, customer_phone, customer_id: orderCustomerId, subtotal: calculatedSubtotal, tax: finalTax, discount: finalDiscount, total: finalTotal, roundOff: computed.roundOff, paymentStatus, payment_method, payment_details, amountPaid, amountDue, estimated_prep_time, staff_id, staff_name: staff ? staff.name : null, items: orderItems, notes, scheduled_for });
     const tracking_token = security.makeTrackingToken(db, 'order', result.orderId, cafeId);
     const slip_token = security.makeTrackingToken(db, 'slip', result.orderNumber || result.orderId, cafeId);
     broadcast('order_created', { cafe_id: cafeId, branch_id: orderBranchId, id: result.orderId, order_number: result.orderNumber, type, total: finalTotal, table_id, scheduled_for, payment_status: paymentStatus, is_paid: paymentStatus === 'paid' });
@@ -4754,7 +4757,7 @@ app.post('/api/orders', async (req, res) => {
   }
 });
 
-app.put('/api/orders/:id', (req, res) => {
+app.put('/api/orders/:id', async (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { status, kitchen_status, table_id, customer_name, customer_phone, customer_id, estimated_prep_time, staff_id, notes, items, payment_method, amount_paid, scheduled_for } = req.body;
   const order = db.prepare('SELECT * FROM orders WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
@@ -4796,9 +4799,10 @@ app.put('/api/orders/:id', (req, res) => {
     const itemKitchenStatus = scheduled_for ? 'scheduled' : (finalKitchenStatus === 'preparing' || finalKitchenStatus === 'ready' || finalKitchenStatus === 'served' ? finalKitchenStatus : 'pending');
 
     try {
-      const updateOrderTx = db.transaction(() => {
+      // Phase 7b-2c: the whole edit commits or rolls back together (repo.tx)
+      const updateOrderTx = () => q.tx(async (t) => {
         // Restore net deducted stock from prior items cleanly before replacing items
-        const priorMovements = db.prepare('SELECT inventory_item_id, branch_id, type, quantity FROM stock_movements WHERE reference_id = ? AND cafe_id = ?').all(orderId, cafeId);
+        const priorMovements = await t.all('SELECT inventory_item_id, branch_id, type, quantity FROM stock_movements WHERE reference_id = ? AND cafe_id = ?', [orderId, cafeId]);
         const netByInv = new Map();
         for (const m of priorMovements) {
           const key = `${m.inventory_item_id}|${m.branch_id || order.branch_id || ''}`;
@@ -4808,12 +4812,12 @@ app.put('/api/orders/:id', (req, res) => {
         for (const [key, netQty] of netByInv.entries()) {
           if (netQty > 0) {
             const [invId, brId] = key.split('|');
-            branchSvc.addStockSync(cafeId, brId ? Number(brId) : null, Number(invId), netQty);
+            await branchSvc.addStock(cafeId, brId ? Number(brId) : null, Number(invId), netQty, t);
           }
         }
-        db.prepare('DELETE FROM stock_movements WHERE reference_id = ? AND cafe_id = ?').run(orderId, cafeId);
-        db.prepare('DELETE FROM order_item_customizations WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = ? AND cafe_id = ?)').run(orderId, cafeId);
-        db.prepare('DELETE FROM order_items WHERE order_id = ? AND cafe_id = ?').run(orderId, cafeId);
+        await t.run('DELETE FROM stock_movements WHERE reference_id = ? AND cafe_id = ?', [orderId, cafeId]);
+        await t.run('DELETE FROM order_item_customizations WHERE order_item_id IN (SELECT id FROM order_items WHERE order_id = ? AND cafe_id = ?)', [orderId, cafeId]);
+        await t.run('DELETE FROM order_items WHERE order_id = ? AND cafe_id = ?', [orderId, cafeId]);
 
         const nextType = req.body.type || order.type;
         const nextTableId = table_id !== undefined ? (table_id || null) : order.table_id;
@@ -4825,11 +4829,11 @@ app.put('/api/orders/:id', (req, res) => {
         const nextNotes = notes !== undefined ? notes : order.notes;
         const nextSched = scheduled_for !== undefined ? (scheduled_for || null) : order.scheduled_for;
 
-        db.prepare(`UPDATE orders SET type = ?, table_id = ?, customer_name = ?, customer_phone = ?, customer_id = ?, subtotal = ?, tax = ?, discount = ?, total = ?, payment_status = ?, payment_method = ?, amount_paid = ?, amount_due = ?, estimated_prep_time = ?, notes = ?, scheduled_for = ?, status = ?, kitchen_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?`)
-          .run(nextType, nextTableId, nextCustName, nextCustPhone, nextCustId, calculatedSubtotal, finalTax, finalDiscount, finalTotal, paymentStatus, nextPayMethod, effectivePaid, amountDue, nextEstPrep, nextNotes, nextSched, finalStatus, finalKitchenStatus, orderId, cafeId);
-        saveRoundOff(orderId, cafeId, computed.roundOff);
+        await t.run(`UPDATE orders SET type = ?, table_id = ?, customer_name = ?, customer_phone = ?, customer_id = ?, subtotal = ?, tax = ?, discount = ?, total = ?, payment_status = ?, payment_method = ?, amount_paid = ?, amount_due = ?, estimated_prep_time = ?, notes = ?, scheduled_for = ?, status = ?, kitchen_status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?`,
+          [nextType, nextTableId, nextCustName, nextCustPhone, nextCustId, calculatedSubtotal, finalTax, finalDiscount, finalTotal, paymentStatus, nextPayMethod, effectivePaid, amountDue, nextEstPrep, nextNotes, nextSched, finalStatus, finalKitchenStatus, orderId, cafeId]);
+        await saveRoundOff(orderId, cafeId, computed.roundOff, t);
 
-        insertOrderItemsAndDeductStock(orderId, order.order_number, orderItems, itemKitchenStatus, cafeId, order.branch_id || null);
+        await insertOrderItemsAndDeductStock(orderId, order.order_number, orderItems, itemKitchenStatus, cafeId, order.branch_id || null, t);
 
         const ticketItems = orderItems.map(it => ({
           name: it.name,
@@ -4839,36 +4843,36 @@ app.put('/api/orders/:id', (req, res) => {
           customizations: it.customizations || []
         }));
         const readyAt = nextSched || new Date(Date.now() + (nextEstPrep * 60000)).toISOString();
-        const existingTicket = db.prepare('SELECT id FROM kitchen_tickets WHERE order_id = ? AND cafe_id = ?').get(orderId, cafeId);
+        const existingTicket = await t.get('SELECT id FROM kitchen_tickets WHERE order_id = ? AND cafe_id = ?', [orderId, cafeId]);
         if (existingTicket) {
-          db.prepare('UPDATE kitchen_tickets SET items = ?, estimated_ready_at = ? WHERE order_id = ? AND cafe_id = ?').run(JSON.stringify(ticketItems), readyAt, orderId, cafeId);
+          await t.run('UPDATE kitchen_tickets SET items = ?, estimated_ready_at = ? WHERE order_id = ? AND cafe_id = ?', [JSON.stringify(ticketItems), readyAt, orderId, cafeId]);
         } else {
-          db.prepare('INSERT INTO kitchen_tickets (cafe_id, branch_id, order_id, ticket_number, items, priority, estimated_ready_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-            .run(cafeId, order.branch_id || null, orderId, `#${order.order_number}`, JSON.stringify(ticketItems), 'normal', readyAt, finalKitchenStatus);
+          await t.run('INSERT INTO kitchen_tickets (cafe_id, branch_id, order_id, ticket_number, items, priority, estimated_ready_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [cafeId, order.branch_id || null, orderId, `#${order.order_number}`, JSON.stringify(ticketItems), 'normal', readyAt, finalKitchenStatus]);
         }
 
         if (order.table_id && Number(order.table_id) !== Number(nextTableId)) {
-          db.prepare("UPDATE tables SET status = 'free', current_order_id = NULL WHERE id = ? AND current_order_id = ? AND cafe_id = ?").run(order.table_id, orderId, cafeId);
+          await t.run("UPDATE tables SET status = 'free', current_order_id = NULL WHERE id = ? AND current_order_id = ? AND cafe_id = ?", [order.table_id, orderId, cafeId]);
         }
         if (finalStatus === 'completed' || finalStatus === 'voided') {
           if (nextTableId) {
-            db.prepare("UPDATE tables SET status = 'free', current_order_id = NULL WHERE id = ? AND current_order_id = ? AND cafe_id = ?").run(nextTableId, orderId, cafeId);
+            await t.run("UPDATE tables SET status = 'free', current_order_id = NULL WHERE id = ? AND current_order_id = ? AND cafe_id = ?", [nextTableId, orderId, cafeId]);
           }
-          db.prepare("UPDATE timers SET status = 'ended', ended_at = CURRENT_TIMESTAMP WHERE order_id = ? AND status = 'running'").run(orderId);
+          await t.run("UPDATE timers SET status = 'ended', ended_at = CURRENT_TIMESTAMP WHERE order_id = ? AND status = 'running'", [orderId]);
         } else if (nextTableId) {
-          db.prepare("UPDATE tables SET status = 'occupied', current_order_id = ? WHERE id = ? AND cafe_id = ?").run(orderId, nextTableId, cafeId);
+          await t.run("UPDATE tables SET status = 'occupied', current_order_id = ? WHERE id = ? AND cafe_id = ?", [orderId, nextTableId, cafeId]);
         }
 
         const deltaPaid = Math.round((effectivePaid - prevPaid) * 100) / 100;
         if (deltaPaid > 0) {
-          db.prepare('INSERT INTO payments (cafe_id, order_id, amount, method, reference, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)')
-            .run(cafeId, orderId, deltaPaid, nextPayMethod || 'cash', req.body.payment_details || null, staff_id || null);
+          await t.run('INSERT INTO payments (cafe_id, order_id, amount, method, reference, recorded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)',
+            [cafeId, orderId, deltaPaid, nextPayMethod || 'cash', req.body.payment_details || null, staff_id || null]);
         }
 
         auditLog(staff_id || null, req.body.staff_name || null, 'order_updated', 'order', orderId, { total: order.total, payment_status: order.payment_status }, { cafe_id: cafeId, total: finalTotal, payment_status: paymentStatus });
       });
 
-      updateOrderTx();
+      await updateOrderTx();
       broadcast('order_updated', { cafe_id: cafeId, id: orderId, order_number: order.order_number, status: finalStatus, kitchen_status: finalKitchenStatus, payment_status: paymentStatus, total: finalTotal });
       if (paymentStatus === 'paid' && order.payment_status !== 'paid') {
         setTimeout(() => { dispatchPostPaymentCustomerNotifications(orderId).catch(() => { }); }, 250);
@@ -4920,7 +4924,7 @@ app.put('/api/orders/:id', (req, res) => {
   res.json({ success: true, id: Number(req.params.id), order_number: order.order_number });
 });
 
-app.post('/api/orders/:id/cancel', (req, res) => {
+app.post('/api/orders/:id/cancel', async (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { reason, staff_id } = req.body;
   const order = db.prepare('SELECT * FROM orders WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
@@ -4929,28 +4933,29 @@ app.post('/api/orders/:id/cancel', (req, res) => {
 
   // Phase 2c (BUG-15): stock, bill status, table, timer and customer stats change together or not at all
   let movements = [];
-  const cancelTx = db.transaction(() => {
-    const fresh = db.prepare('SELECT status FROM orders WHERE id = ? AND cafe_id = ?').get(order.id, cafeId);
-    if (!fresh || ['completed', 'voided'].includes(fresh.status)) { const e = new Error('Cannot cancel this order'); e.statusCode = 400; throw e; }
-    // Idempotent Stock Reversal on Cancel:
-    movements = db.prepare("SELECT * FROM stock_movements WHERE reference_id = ? AND type = 'out' AND cafe_id = ?").all(order.id, cafeId);
-    for (const sm of movements) {
-      const smBranch = sm.branch_id || order.branch_id || null;
-      branchSvc.addStockSync(cafeId, smBranch, sm.inventory_item_id, Number(sm.quantity));
-      db.prepare("INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, 'in', ?, ?, ?)")
-        .run(cafeId, smBranch, sm.inventory_item_id, sm.quantity, `Order #${order.order_number} Cancelled / Stock Restored`, order.id);
-    }
+  try {
+    await q.tx(async (t) => {
+      const fresh = await t.get('SELECT status FROM orders WHERE id = ? AND cafe_id = ?', [order.id, cafeId]);
+      if (!fresh || ['completed', 'voided'].includes(fresh.status)) { const e = new Error('Cannot cancel this order'); e.statusCode = 400; throw e; }
+      // Idempotent Stock Reversal on Cancel:
+      movements = await t.all("SELECT * FROM stock_movements WHERE reference_id = ? AND type = 'out' AND cafe_id = ?", [order.id, cafeId]);
+      for (const sm of movements) {
+        const smBranch = sm.branch_id || order.branch_id || null;
+        await branchSvc.addStock(cafeId, smBranch, sm.inventory_item_id, Number(sm.quantity), t);
+        await t.run("INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, 'in', ?, ?, ?)",
+          [cafeId, smBranch, sm.inventory_item_id, sm.quantity, `Order #${order.order_number} Cancelled / Stock Restored`, order.id]);
+      }
 
-    db.prepare("UPDATE orders SET status = 'voided', kitchen_status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?").run(order.id, cafeId);
-    if (order.table_id) db.prepare("UPDATE tables SET status = 'free', current_order_id = NULL WHERE id = ? AND current_order_id = ? AND cafe_id = ?").run(order.table_id, order.id, cafeId);
-    db.prepare("UPDATE timers SET status = 'ended', ended_at = CURRENT_TIMESTAMP WHERE order_id = ? AND status = 'running'").run(order.id);
-    // Phase 2c (BUG-09): the cancelled bill no longer counts as a visit or as spend
-    if (order.customer_id) {
-      db.prepare('UPDATE customers SET total_orders = MAX(0, COALESCE(total_orders, 0) - 1), total_spent = MAX(0, COALESCE(total_spent, 0) - ?) WHERE id = ? AND cafe_id = ?')
-        .run(Number(order.total) || 0, order.customer_id, cafeId);
-    }
-  });
-  try { cancelTx(); } catch (e) { return res.status(e.statusCode || 500).json({ error: e.statusCode ? e.message : 'Could not cancel the order' }); }
+      await t.run("UPDATE orders SET status = 'voided', kitchen_status = 'cancelled', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND cafe_id = ?", [order.id, cafeId]);
+      if (order.table_id) await t.run("UPDATE tables SET status = 'free', current_order_id = NULL WHERE id = ? AND current_order_id = ? AND cafe_id = ?", [order.table_id, order.id, cafeId]);
+      await t.run("UPDATE timers SET status = 'ended', ended_at = CURRENT_TIMESTAMP WHERE order_id = ? AND status = 'running'", [order.id]);
+      // Phase 2c (BUG-09): the cancelled bill no longer counts as a visit or as spend
+      if (order.customer_id) {
+        await t.run('UPDATE customers SET total_orders = MAX(0, COALESCE(total_orders, 0) - 1), total_spent = MAX(0, COALESCE(total_spent, 0) - ?) WHERE id = ? AND cafe_id = ?',
+          [Number(order.total) || 0, order.customer_id, cafeId]);
+      }
+    });
+  } catch (e) { return res.status(e.statusCode || 500).json({ error: e.statusCode ? e.message : 'Could not cancel the order' }); }
   auditLog(staff_id || null, req.body?.staff_name || null, 'cancel_order', 'order', req.params.id, null, { reason, stock_restored_count: movements.length });
   broadcast('order_cancelled', { cafe_id: cafeId, id: req.params.id, reason });
   res.json({ success: true });
@@ -5374,26 +5379,30 @@ app.put('/api/purchase-orders/:id', async (req, res) => {
   }
   if (po.status === 'cancelled' && status === 'received') return res.status(400).json({ error: 'A cancelled purchase order cannot be received' });
 
-  const updatePo = db.transaction(() => {
-  db.prepare('UPDATE purchase_orders SET status=?, received_date=?, amount_paid=?, payment_status=?, payment_method=?, notes=? WHERE id=? AND cafe_id=?')
-    .run(status || po.status, received_date || po.received_date, paid, payment_status || po.payment_status, payment_method || po.payment_method, notes ?? po.notes, req.params.id, cafeId);
+  // Phase 7b-2c: the receive runs in repo.tx (async), so stock goes through the async branch service
+  try {
+    await q.tx(async (t) => {
+      await t.run('UPDATE purchase_orders SET status=?, received_date=?, amount_paid=?, payment_status=?, payment_method=?, notes=? WHERE id=? AND cafe_id=?',
+        [status || po.status, received_date || po.received_date, paid, payment_status || po.payment_status, payment_method || po.payment_method, notes ?? po.notes, req.params.id, cafeId]);
 
-  if (status === 'received' && po.status !== 'received') {
-    const poItems = db.prepare('SELECT * FROM purchase_order_items WHERE po_id = ?').all(req.params.id);
-    for (const item of poItems) {
-      if (item.inventory_item_id) {
-        // Phase 6: goods arrive at the branch that ordered them
-        const poBranch = po.branch_id || null;
-        db.prepare('UPDATE inventory_items SET cost_per_unit = ? WHERE id = ? AND cafe_id = ?').run(item.unit_cost, item.inventory_item_id, cafeId);
-        branchSvc.addStockSync(cafeId, poBranch, item.inventory_item_id, Number(item.quantity));  // TEMPORARY sync helper: inside updatePo (sync transaction)
-        db.prepare('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .run(cafeId, poBranch, item.inventory_item_id, 'in', item.quantity, `Purchase Order #${po.po_number}`, req.params.id);
+      if (status === 'received' && po.status !== 'received') {
+        const poItems = await t.all('SELECT * FROM purchase_order_items WHERE po_id = ?', [req.params.id]);
+        for (const item of poItems) {
+          if (item.inventory_item_id) {
+            // Phase 6: goods arrive at the branch that ordered them
+            const poBranch = po.branch_id || null;
+            await t.run('UPDATE inventory_items SET cost_per_unit = ? WHERE id = ? AND cafe_id = ?', [item.unit_cost, item.inventory_item_id, cafeId]);
+            await branchSvc.addStock(cafeId, poBranch, item.inventory_item_id, Number(item.quantity), t);
+            await t.run('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+              [cafeId, poBranch, item.inventory_item_id, 'in', item.quantity, `Purchase Order #${po.po_number}`, req.params.id]);
+          }
+        }
       }
-    }
+    });
+    res.json({ success: true });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Could not update purchase order' });
   }
-  });
-  updatePo();
-  res.json({ success: true });
 });
 
 app.delete('/api/purchase-orders/:id', (req, res) => {
