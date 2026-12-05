@@ -23,6 +23,16 @@ const crypto = require('crypto');
 const Database = require('better-sqlite3');
 
 const INTEGER_TYPES = /INT/i;
+
+/**
+ * Columns declared INTEGER in SQLite that the application also writes TEXT into (SQLite's affinity
+ * allows it; PostgreSQL does not). Stored as TEXT in PostgreSQL; numeric values are converted to
+ * their decimal string so the copy and its digest stay exact. Found by the branches parity suite:
+ * branch transfers write "TR-<id>" into stock_movements.reference_id. Extend this list only after
+ * checking the code that writes the column.
+ */
+const TEXT_COERCED = { stock_movements: ['reference_id'] };
+const isTextCoerced = (table, column) => (TEXT_COERCED[table] || []).includes(column);
 const REAL_TYPES = /REAL|FLOA|DOUB/i;
 
 function quoteIdent(name) {
@@ -119,7 +129,7 @@ function buildSchema(sqlite) {
     const autoinc = singleIntPk && /AUTOINCREMENT/i.test(sql);
 
     const lines = cols.map(c => {
-      let type = pgType(c.type);
+      let type = isTextCoerced(name, c.name) ? 'TEXT' : pgType(c.type);
       let line = `${quoteIdent(c.name)} ${type}`;
       if (singleIntPk && c.pk && autoinc) {
         line = `${quoteIdent(c.name)} BIGSERIAL`;
@@ -162,7 +172,7 @@ function buildSchema(sqlite) {
       const cname = `fk_${name}_${id}`;
       fkDdl.push(`ALTER TABLE ${quoteIdent(name)} ADD CONSTRAINT ${quoteIdent(cname)} FOREIGN KEY (${g.cols.map(quoteIdent).join(', ')}) REFERENCES ${quoteIdent(g.table)} (${refs.map(quoteIdent).join(', ')}) ON DELETE ${normaliseAction(g.on_delete)} ON UPDATE ${normaliseAction(g.on_update)};`);
     }
-    info[name] = { columns: cols.map(c => ({ name: c.name, type: pgType(c.type), sqlite: String(c.type || '').toUpperCase(), serial: !!(autoinc && c.pk) })) };
+    info[name] = { columns: cols.map(c => ({ name: c.name, type: isTextCoerced(name, c.name) ? 'TEXT' : pgType(c.type), sqlite: String(c.type || '').toUpperCase(), serial: !!(autoinc && c.pk), coerce: isTextCoerced(name, c.name) })) };
   }
 
   // Plain (non-unique, non-PK) indexes, straight from SQLite: their syntax is compatible.
@@ -176,6 +186,7 @@ function buildSchema(sqlite) {
 
 function normaliseValue(v, col) {
   if (v === null || v === undefined) return null;
+  if (col.coerce && typeof v === 'number') return String(v);
   if (col.type === 'TEXT') {
     if (typeof v !== 'string') throw new TypeError(`type mismatch: ${col.name} is TEXT but holds ${typeof v}`);
     return v;
@@ -285,6 +296,7 @@ async function verify({ sqlitePath, client, report }) {
       const hashes = res.rows.map(row => rowHash(colDefs.map(c => {
         const v = row[c.name];
         // int8 comes back as string unless the caller parsed it; the copy stored Number values
+        if (c.coerce) return v === null || v === undefined ? null : String(v);
         return c.type === 'BIGINT' && typeof v === 'string' ? Number(v) : (v === undefined ? null : v);
       })));
       const expected = report.tables[name];

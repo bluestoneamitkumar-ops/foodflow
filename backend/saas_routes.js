@@ -837,7 +837,7 @@ function setupSaasRoutes(app, deps) {
   });
 
   // ── 7. Offline POS Idempotent Sync Protocol ──
-  app.post('/api/pos/offline-sync', (req, res) => {
+  app.post('/api/pos/offline-sync', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const txList = Array.isArray(req.body?.transactions) ? req.body.transactions : [];
     if (!txList.length) return res.status(400).json({ error: 'transactions array required' });
@@ -868,7 +868,7 @@ function setupSaasRoutes(app, deps) {
         let branchId;
         try {
           branchId = branchSvc
-            ? branchSvc.resolveWriteBranch(req, { requested: tx.branch_id, tableId: tx.table_id })
+            ? await branchSvc.resolveWriteBranch(req, { requested: tx.branch_id, tableId: tx.table_id })
             : null;
         } catch (brErr) {
           errors.push({ client_order_uuid: clientUuid, error: brErr.message });
@@ -946,7 +946,7 @@ function setupSaasRoutes(app, deps) {
     res.json({ success: true, cutoff_date: cutoff, expired, expiring_soon, total_alerts: batches.length });
   });
 
-  app.post('/api/inventory/:id/batches', (req, res) => {
+  app.post('/api/inventory/:id/batches', async (req, res) => {
     const cafeId = req.cafeId || getActiveCafeId('townside');
     const item = db.prepare('SELECT * FROM inventory_items WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
     if (!item) return res.status(404).json({ error: 'Inventory item not found' });
@@ -965,7 +965,7 @@ function setupSaasRoutes(app, deps) {
     db.prepare('UPDATE inventory_items SET next_expiry_date = CASE WHEN ? IS NOT NULL AND (next_expiry_date IS NULL OR ? < next_expiry_date) THEN ? ELSE next_expiry_date END WHERE id = ? AND cafe_id = ?')
       .run(expiryDate, expiryDate, expiryDate, item.id, cafeId);
     // Phase 6: a new batch adds stock to the branch it arrived at
-    if (branchSvc) branchSvc.addStock(cafeId, batchBranch, item.id, quantity);
+    if (branchSvc) await branchSvc.addStock(cafeId, batchBranch, item.id, quantity);
     else db.prepare('UPDATE inventory_items SET current_stock = current_stock + ? WHERE id = ? AND cafe_id = ?').run(quantity, item.id, cafeId);
 
     res.status(201).json({ success: true, batch: db.prepare('SELECT * FROM inventory_batches WHERE id = ?').get(info.lastInsertRowid) });

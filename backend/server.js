@@ -2725,7 +2725,7 @@ function runSmartCafeEngine(prompt, mode, menuItems, currentTheme) {
 }
 
 // ── Dashboard stats ──
-app.get('/api/dashboard/stats', (req, res) => {
+app.get('/api/dashboard/stats', async (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   // Phase 6: B = branch condition for orders/tables/expenses/kitchen ('' = all branches)
   const bScope = branchSvc.scopeFor(req);
@@ -2740,7 +2740,7 @@ app.get('/api/dashboard/stats', (req, res) => {
   const todayOrders = db.prepare(`SELECT COUNT(*) as c FROM orders WHERE cafe_id = ?${B} AND date(created_at) = ? AND status != 'voided'`).get(cafeId, ...BP, today).c || 0;
   const yesterdayOrders = db.prepare(`SELECT COUNT(*) as c FROM orders WHERE cafe_id = ?${B} AND date(created_at) = ? AND status != 'voided'`).get(cafeId, ...BP, yesterday).c || 0;
 
-  const branchInventory = branchSvc.overlayInventory(cafeId, bScope.isAll ? branchSvc.makeScope(cafeId, null, false) : bScope,
+  const branchInventory = await branchSvc.overlayInventory(cafeId, bScope.isAll ? branchSvc.makeScope(cafeId, null, false, bScope.primaryId) : bScope,
     db.prepare('SELECT * FROM inventory_items WHERE cafe_id = ? AND active = 1').all(cafeId));
   const branchLowStock = branchInventory.filter(r => Number(r.current_stock) <= Number(r.min_stock || 0)).sort((a, b) => a.current_stock - b.current_stock);
   const stats = {
@@ -3596,38 +3596,38 @@ app.post('/api/pos/claim-bonus', (req, res) => {
 });
 
 // ── Inventory ──
-app.get('/api/inventory', (req, res) => {
+app.get('/api/inventory', async (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const rows = db.prepare('SELECT i.*, s.name as supplier_name FROM inventory_items i LEFT JOIN suppliers s ON i.supplier_id = s.id WHERE i.cafe_id = ? AND i.active = 1 ORDER BY i.name').all(cafeId);
   // Phase 6: each branch sees its own stock; "all branches" shows the total and a per-branch split
-  res.json(branchSvc.overlayInventory(cafeId, branchSvc.scopeFor(req), rows));
+  res.json(await branchSvc.overlayInventory(cafeId, branchSvc.scopeFor(req), rows));
 });
 
-app.get('/api/inventory/low-stock', (req, res) => {
+app.get('/api/inventory/low-stock', async (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const scope = branchSvc.scopeFor(req);
   if (scope.isAll || scope.isPrimary) {
     const rows = db.prepare("SELECT * FROM inventory_items WHERE cafe_id = ? AND current_stock <= min_stock AND active = 1 ORDER BY current_stock").all(cafeId);
     return res.json(scope.isAll ? rows : rows.map(r => ({ ...r, branch_id: scope.primaryId })));
   }
-  const rows = branchSvc.overlayInventory(cafeId, scope, db.prepare('SELECT * FROM inventory_items WHERE cafe_id = ? AND active = 1').all(cafeId));
+  const rows = await branchSvc.overlayInventory(cafeId, scope, db.prepare('SELECT * FROM inventory_items WHERE cafe_id = ? AND active = 1').all(cafeId));
   res.json(rows.filter(r => Number(r.current_stock) <= Number(r.min_stock || 0)).sort((a, b) => a.current_stock - b.current_stock));
 });
 
-app.post('/api/inventory', (req, res) => {
+app.post('/api/inventory', async (req, res) => {
   const cafeId = getActiveCafeId('townside');
   const { name, unit, current_stock, min_stock, cost_per_unit, supplier, supplier_id, actor_id, actor_name } = req.body;
   const invScope = branchSvc.scopeFor(req);
   const openingInBranch = !invScope.isPrimary;
   const info = db.prepare('INSERT INTO inventory_items (cafe_id, name, unit, current_stock, min_stock, cost_per_unit, supplier, supplier_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
     .run(cafeId, name, unit || 'pcs', openingInBranch ? 0 : (current_stock || 0), min_stock || 0, cost_per_unit || 0, supplier || null, supplier_id || null);
-  if (openingInBranch && Number(current_stock) > 0) branchSvc.setStock(cafeId, invScope.id, info.lastInsertRowid, Number(current_stock));
+  if (openingInBranch && Number(current_stock) > 0) await branchSvc.setStock(cafeId, invScope.id, info.lastInsertRowid, Number(current_stock));
   auditLog(actor_id, actor_name, 'create_inventory_item', 'inventory', info.lastInsertRowid, null, req.body, `Added stock item "${name}" (Stock: ${current_stock} ${unit}, Cost: ₹${cost_per_unit})`, name);
   broadcast('inventory_created', { cafe_id: cafeId, id: info.lastInsertRowid, name });
   res.json({ id: info.lastInsertRowid, cafe_id: cafeId });
 });
 
-app.put('/api/inventory/:id', (req, res) => {
+app.put('/api/inventory/:id', async (req, res) => {
   const cafeId = getActiveCafeId('townside');
   const { name, unit, current_stock, min_stock, cost_per_unit, supplier, supplier_id, active, actor_id, actor_name } = req.body;
   const oldItem = db.prepare('SELECT * FROM inventory_items WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
@@ -3636,9 +3636,9 @@ app.put('/api/inventory/:id', (req, res) => {
   if (invScope.isPrimary) {
     // Primary branch (or "all branches"): unchanged behaviour. In "all" view current_stock shown was a total, so keep the primary count.
     let primaryStock = current_stock;
-    if (invScope.isAll && branchSvc.listActive(cafeId).length > 1) {
+    if (invScope.isAll && (await branchSvc.listActive(cafeId)).length > 1) {
       // "All branches" shows a total; a changed total cannot say which branch changed
-      const shown = branchSvc.overlayInventory(cafeId, invScope, [oldItem])[0].current_stock;
+      const shown = (await branchSvc.overlayInventory(cafeId, invScope, [oldItem]))[0].current_stock;
       if (current_stock !== undefined && current_stock !== null && Math.abs(Number(current_stock) - Number(shown)) > 1e-9) {
         return res.status(400).json({ error: 'Choose a branch at the top to change its stock (All branches shows the total).' });
       }
@@ -3649,8 +3649,8 @@ app.put('/api/inventory/:id', (req, res) => {
   } else {
     db.prepare('UPDATE inventory_items SET name=?, unit=?, cost_per_unit=?, supplier=?, supplier_id=?, active=? WHERE id=? AND cafe_id=?')
       .run(name, unit, cost_per_unit, supplier, supplier_id || null, active ? 1 : 0, req.params.id, cafeId);
-    if (current_stock !== undefined && current_stock !== null) branchSvc.setStock(cafeId, invScope.id, oldItem.id, Number(current_stock));
-    if (min_stock !== undefined && min_stock !== null) branchSvc.setMinStock(cafeId, invScope.id, oldItem.id, Number(min_stock));
+    if (current_stock !== undefined && current_stock !== null) await branchSvc.setStock(cafeId, invScope.id, oldItem.id, Number(current_stock));
+    if (min_stock !== undefined && min_stock !== null) await branchSvc.setMinStock(cafeId, invScope.id, oldItem.id, Number(min_stock));
   }
 
   const changes = [];
@@ -3681,7 +3681,7 @@ function positiveQuantity(v) {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-app.post('/api/inventory/:id/adjust', (req, res) => {
+app.post('/api/inventory/:id/adjust', async (req, res) => {
   const cafeId = getActiveCafeId('townside');
   const { type, reason, reference_id, actor_id, actor_name } = req.body;
   if (!['in', 'out', 'waste'].includes(type)) return res.status(400).json({ error: 'Choose stock in, stock out or wastage' });
@@ -3691,7 +3691,7 @@ app.post('/api/inventory/:id/adjust', (req, res) => {
   if (!item) return res.status(404).json({ error: 'Item not found' });
   const change = type === 'in' ? quantity : -quantity;
   const adjBranch = branchSvc.scopeFor(req).writeId;
-  const { before: stockBefore, after: newStock } = branchSvc.addStock(cafeId, adjBranch, item.id, change);
+  const { before: stockBefore, after: newStock } = await branchSvc.addStock(cafeId, adjBranch, item.id, change);
   db.prepare('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .run(cafeId, adjBranch, req.params.id, type, quantity, reason || null, reference_id || null);
   item.current_stock = stockBefore;
@@ -3923,11 +3923,11 @@ app.get('/api/tables', (req, res) => {
   res.json(rows);
 });
 
-app.post('/api/tables', (req, res) => {
+app.post('/api/tables', async (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { table_number, capacity } = req.body;
   let tableBranchId;
-  try { tableBranchId = branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id }); }
+  try { tableBranchId = await branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id }); }
   catch (brErr) { return res.status(brErr.statusCode || 400).json({ error: brErr.message }); }
   const info = db.prepare('INSERT INTO tables (cafe_id, branch_id, table_number, capacity) VALUES (?, ?, ?, ?)').run(cafeId, tableBranchId, table_number, capacity || 4);
   broadcast('table_created', { cafe_id: cafeId, branch_id: tableBranchId, id: info.lastInsertRowid, table_number });
@@ -4418,7 +4418,8 @@ function saveRoundOff(orderId, cafeId, roundOff) {
 function insertOrderItemsAndDeductStock(orderId, orderNumber, items, initialItemStatus, cafeId, branchId = null) {
   const activeCafe = cafeId || getActiveCafeId('townside');
   // Phase 6: stock comes out of the order's own branch
-  const stockBranch = branchId || branchSvc.primaryId(activeCafe);
+  // TEMPORARY sync helper (see branches.js): this runs inside a synchronous order transaction
+  const stockBranch = branchId || branchSvc.primaryIdSync(activeCafe);
   const insertItem = db.prepare('INSERT INTO order_items (cafe_id, order_id, menu_item_id, name, qty, unit_price, line_total, kitchen_status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   const insertCust = db.prepare('INSERT INTO order_item_customizations (cafe_id, order_item_id, customization_type, name, price_adjustment) VALUES (?, ?, ?, ?, ?)');
 
@@ -4453,7 +4454,7 @@ function insertOrderItemsAndDeductStock(orderId, orderNumber, items, initialItem
       for (const ing of ingredients) {
         const invItem = db.prepare('SELECT * FROM inventory_items WHERE id = ? AND cafe_id = ?').get(ing.inventory_item_id, activeCafe);
         if (invItem) {
-          branchSvc.addStock(activeCafe, stockBranch, ing.inventory_item_id, -(ing.quantity * line.qty));
+          branchSvc.addStockSync(activeCafe, stockBranch, ing.inventory_item_id, -(ing.quantity * line.qty));
           db.prepare('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
             .run(activeCafe, stockBranch, ing.inventory_item_id, 'out', ing.quantity * line.qty, `Order #${orderNumber}`, orderId);
         }
@@ -4587,7 +4588,7 @@ async function dispatchPostPaymentCustomerNotifications(orderId) {
 
 app.locals.dispatchPostPaymentCustomerNotifications = dispatchPostPaymentCustomerNotifications;
 
-app.post('/api/orders', (req, res) => {
+app.post('/api/orders', async (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { type, table_id, customer_name, customer_phone, customer_id, items, payment_method, payment_details, staff_id, estimated_prep_time, notes, scheduled_for } = req.body;
 
@@ -4606,7 +4607,7 @@ app.post('/api/orders', (req, res) => {
   const { orderItems, calculatedSubtotal, finalDiscount, finalTax, finalTotal, amountPaid, paymentStatus, amountDue } = computed;
   let orderBranchId;
   try {
-    orderBranchId = branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id, tableId: table_id });
+    orderBranchId = await branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id, tableId: table_id });
   } catch (brErr) {
     return res.status(brErr.statusCode || 400).json({ error: brErr.message });
   }
@@ -4807,7 +4808,7 @@ app.put('/api/orders/:id', (req, res) => {
         for (const [key, netQty] of netByInv.entries()) {
           if (netQty > 0) {
             const [invId, brId] = key.split('|');
-            branchSvc.addStock(cafeId, brId ? Number(brId) : null, Number(invId), netQty);
+            branchSvc.addStockSync(cafeId, brId ? Number(brId) : null, Number(invId), netQty);
           }
         }
         db.prepare('DELETE FROM stock_movements WHERE reference_id = ? AND cafe_id = ?').run(orderId, cafeId);
@@ -4935,7 +4936,7 @@ app.post('/api/orders/:id/cancel', (req, res) => {
     movements = db.prepare("SELECT * FROM stock_movements WHERE reference_id = ? AND type = 'out' AND cafe_id = ?").all(order.id, cafeId);
     for (const sm of movements) {
       const smBranch = sm.branch_id || order.branch_id || null;
-      branchSvc.addStock(cafeId, smBranch, sm.inventory_item_id, Number(sm.quantity));
+      branchSvc.addStockSync(cafeId, smBranch, sm.inventory_item_id, Number(sm.quantity));
       db.prepare("INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, 'in', ?, ?, ?)")
         .run(cafeId, smBranch, sm.inventory_item_id, sm.quantity, `Order #${order.order_number} Cancelled / Stock Restored`, order.id);
     }
@@ -5334,7 +5335,7 @@ app.get('/api/purchase-orders/:id', (req, res) => {
   res.json(po);
 });
 
-app.post('/api/purchase-orders', (req, res) => {
+app.post('/api/purchase-orders', async (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { supplier_id, supplier_name, order_date, expected_date, notes, items, created_by } = req.body;
   for (const it of (items || [])) {
@@ -5349,7 +5350,7 @@ app.post('/api/purchase-orders', (req, res) => {
   const total = subtotal;
 
   let poBranchId;
-  try { poBranchId = branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id }); }
+  try { poBranchId = await branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id }); }
   catch (brErr) { return res.status(brErr.statusCode || 400).json({ error: brErr.message }); }
   const info = db.prepare('INSERT INTO purchase_orders (cafe_id, branch_id, po_number, supplier_id, supplier_name, order_date, expected_date, status, subtotal, total, notes, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(cafeId, poBranchId, poNumber, supplier_id || null, supplier_name || null, order_date, expected_date || null, 'pending', subtotal, total, notes || null, created_by || null);
@@ -5360,7 +5361,7 @@ app.post('/api/purchase-orders', (req, res) => {
   res.json({ id: poId, cafe_id: cafeId, po_number: poNumber });
 });
 
-app.put('/api/purchase-orders/:id', (req, res) => {
+app.put('/api/purchase-orders/:id', async (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { status, received_date, amount_paid, payment_status, payment_method, notes } = req.body;
   const po = db.prepare('SELECT * FROM purchase_orders WHERE id = ? AND cafe_id = ?').get(req.params.id, cafeId);
@@ -5384,7 +5385,7 @@ app.put('/api/purchase-orders/:id', (req, res) => {
         // Phase 6: goods arrive at the branch that ordered them
         const poBranch = po.branch_id || null;
         db.prepare('UPDATE inventory_items SET cost_per_unit = ? WHERE id = ? AND cafe_id = ?').run(item.unit_cost, item.inventory_item_id, cafeId);
-        branchSvc.addStock(cafeId, poBranch, item.inventory_item_id, Number(item.quantity));
+        branchSvc.addStockSync(cafeId, poBranch, item.inventory_item_id, Number(item.quantity));  // TEMPORARY sync helper: inside updatePo (sync transaction)
         db.prepare('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason, reference_id) VALUES (?, ?, ?, ?, ?, ?, ?)')
           .run(cafeId, poBranch, item.inventory_item_id, 'in', item.quantity, `Purchase Order #${po.po_number}`, req.params.id);
       }
@@ -5418,13 +5419,13 @@ app.get('/api/expenses', (req, res) => {
   res.json(db.prepare(sql).all(...params));
 });
 
-app.post('/api/expenses', (req, res) => {
+app.post('/api/expenses', async (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { category, amount, description, date, staff_id, receipt_number, payment_method, reference_no, notes, status, approved_by } = req.body;
   if (!category || !amount) return res.status(400).json({ error: 'Category and Amount are required' });
   if (positiveQuantity(amount) === null) return res.status(400).json({ error: 'Amount must be a number above 0' });
   let expenseBranchId;
-  try { expenseBranchId = branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id }); }
+  try { expenseBranchId = await branchSvc.resolveWriteBranch(req, { requested: req.body?.branch_id }); }
   catch (brErr) { return res.status(brErr.statusCode || 400).json({ error: brErr.message }); }
 
   const catExists = db.prepare('SELECT id FROM expense_categories WHERE cafe_id = ? AND LOWER(name) = LOWER(?)').get(cafeId, category.trim());
@@ -5949,7 +5950,7 @@ app.get('/api/reports/csv/:type', (req, res) => {
 });
 
 // ── Wastage ──
-app.post('/api/inventory/waste', (req, res) => {
+app.post('/api/inventory/waste', async (req, res) => {
   const cafeId = req.cafeId || getActiveCafeId('townside');
   const { inventory_item_id, reason } = req.body;
   const quantity = positiveQuantity(req.body.quantity);
@@ -5957,7 +5958,7 @@ app.post('/api/inventory/waste', (req, res) => {
   const item = db.prepare('SELECT * FROM inventory_items WHERE id = ? AND cafe_id = ?').get(inventory_item_id, cafeId);
   if (!item) return res.status(404).json({ error: 'Item not found' });
   const wasteBranch = branchSvc.scopeFor(req).writeId;
-  const { after: newStock } = branchSvc.addStock(cafeId, wasteBranch, item.id, -quantity);
+  const { after: newStock } = await branchSvc.addStock(cafeId, wasteBranch, item.id, -quantity);
   db.prepare('INSERT INTO stock_movements (cafe_id, branch_id, inventory_item_id, type, quantity, reason) VALUES (?, ?, ?, ?, ?, ?)').run(cafeId, wasteBranch, inventory_item_id, 'waste', quantity, reason || null);
   broadcast('inventory_wasted', { cafe_id: cafeId, id: inventory_item_id, new_stock: newStock });
   res.json({ success: true, new_stock: newStock });
